@@ -3,9 +3,12 @@
   var $ = function (id) { return document.getElementById(id); };
   var session = "";
   try { session = sessionStorage.getItem("cr_session") || ""; } catch (e) { session = ""; }
-  var last = null, abortSse = null, held = {}, strobeTimer = null, wake = null, previewTimer = null, previewUrl = "";
+  var last = null, abortSse = null, strobeTimer = null, wake = null;
+  var target = "bg", quant = true, dropAt = "next_one";
+  try { quant = sessionStorage.getItem("cr_quant") !== "0"; dropAt = sessionStorage.getItem("cr_dropat") === "now" ? "now" : "next_one"; } catch (e) { /* valeurs par defaut */ }
 
   function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* tant pis */ } }
+  function keep(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* rien */ } }
 
   function api(path, body) {
     return fetch(path, {
@@ -13,8 +16,7 @@
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + session },
       body: JSON.stringify(body || {})
     }).then(function (r) {
-      if (r.status === 401) { lost("Connexion remplacee ou fermee"); return null; }
-      if (!r.ok) { return r.json().then(function (j) { 0; }, function () { 0; }); }
+      if (r.status === 401) { lost("Connection replaced or closed"); return null; }
       return null;
     }).catch(function () { setDot(false); reconnect(); });
   }
@@ -54,12 +56,12 @@
         return r.json().then(function (j) {
           if (r.ok && j.session) {
             session = j.session;
-            try { sessionStorage.setItem("cr_session", session); } catch (e) { /* rien */ }
+            keep("cr_session", session);
             showApp(); openSse(); return;
           }
-          showLogin(r.status === 429 ? "Trop d'essais, patiente un peu" : (j.error || "Code incorrect"));
+          showLogin(r.status === 429 ? "Too many tries, wait a bit" : (j.error || "Wrong code"));
         });
-      }).catch(function () { showLogin("Ordi injoignable (meme Wi-Fi ?)"); });
+      }).catch(function () { showLogin("Computer unreachable (same Wi-Fi?)"); });
   }
 
   // ---- flux d'etat (SSE lu par fetch : EventSource ne sait pas envoyer d'en-tete)
@@ -68,7 +70,7 @@
     var ctl = new AbortController();
     abortSse = ctl; openedAt = Date.now();
     fetch("/events", { headers: { "Authorization": "Bearer " + session }, signal: ctl.signal }).then(function (r) {
-      if (r.status === 401) { lost("Connexion fermee"); return; }
+      if (r.status === 401) { lost("Connection closed"); return; }
       lastEvent = Date.now();
       setDot(true);
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
@@ -95,19 +97,109 @@
       else if (l.indexOf("data:") === 0) data += l.slice(5).trim();
     });
     if (name === "state") { try { render(JSON.parse(data)); } catch (e) { /* trame illisible */ } }
-    else if (name === "bye") lost("Un autre telephone a pris la main");
+    else if (name === "bye") lost("Another phone took over");
+  }
+
+  // ---- curseurs : valeur du PC en repere (orange) ; un doigt pose loin du repere ne bouge rien tant qu'il ne l'a pas franchi (« soft takeover »)
+  function pct(v) { return Math.round(v * 100) + "%"; }
+  var FADERS_LIVE = [["hue_master", "HUE", 0, 360, function (v) { return Math.round(v) + "°"; }], ["sensitivity", "KICK", 0.25, 4, function (v) { return v.toFixed(2); }],
+                     ["react_master", "REACT", 0, 2, pct], ["fx_master", "FX", 0, 2, pct]];
+  var FADERS_SETUP = [["overlay_master", "OVERLAY", 0, 1, pct], ["bg_master", "BG", 0, 1, pct], ["tempo", "TEMPO", 0, 2, pct], ["strobe_dark", "DARK", 0.05, 1, pct],
+                      ["build_time", "BUILD TIME", 2, 60, function (v) { return Math.round(v) + " s"; }], ["drop_amount", "DROP POWER", 0, 1.5, pct]];
+  var faders = {};
+  function makeFader(box, cfg) {
+    var key = cfg[0], lo = cfg[2], hi = cfg[3], fmt = cfg[4];
+    var wrap = document.createElement("div"); wrap.className = "fader";
+    var lab = document.createElement("div"); lab.className = "lab";
+    var nm = document.createElement("span"); nm.textContent = cfg[1];
+    var out = document.createElement("output"); lab.appendChild(nm); lab.appendChild(out);
+    var fd = document.createElement("div"); fd.className = "fd";
+    var fill = document.createElement("div"); fill.className = "fill";
+    var pc = document.createElement("div"); pc.className = "pc"; pc.hidden = true;
+    fd.appendChild(fill); fd.appendChild(pc); wrap.appendChild(lab); wrap.appendChild(fd); box.appendChild(wrap);
+    var f = { cur: lo, active: false, engaged: false, side: 1, until: 0, timer: null, sent: 0 };
+    faders[key] = f;
+    function show(v, shown) { fill.style.width = (100 * (v - lo) / (hi - lo)) + "%"; out.textContent = fmt(shown === undefined ? v : shown); }
+    f.show = function (v) { if (!f.active && Date.now() > f.until) { f.cur = v; show(v); pc.hidden = true; } };
+    function valueAt(e) {
+      var r = fd.getBoundingClientRect(), t = (e.clientX - r.left) / r.width;
+      return lo + Math.min(1, Math.max(0, t)) * (hi - lo);
+    }
+    function send() { f.timer = null; f.sent = Date.now(); api("/api/master", { key: key, value: f.cur }); }
+    function apply(v) {
+      f.cur = v; show(v);
+      var wait = 66 - (Date.now() - f.sent);
+      if (wait <= 0) send(); else if (!f.timer) f.timer = setTimeout(send, wait);
+    }
+    fd.addEventListener("pointerdown", function (e) {
+      e.preventDefault(); fd.setPointerCapture(e.pointerId);
+      var v = valueAt(e);
+      f.active = true; f.engaged = Math.abs(v - f.cur) <= 0.12 * (hi - lo); f.side = (v - f.cur) >= 0 ? 1 : -1;
+      if (f.engaged) apply(v);
+      else { pc.style.left = (100 * (f.cur - lo) / (hi - lo)) + "%"; pc.hidden = false; }
+    });
+    fd.addEventListener("pointermove", function (e) {
+      if (!f.active) return;
+      var v = valueAt(e);
+      if (!f.engaged && (v - f.cur) * f.side <= 0) { f.engaged = true; pc.hidden = true; buzz(10); }
+      if (f.engaged) apply(v);
+    });
+    function end() { if (!f.active) return; f.active = false; f.until = Date.now() + 600; if (f.timer) { clearTimeout(f.timer); send(); } pc.hidden = true; }
+    ["pointerup", "pointercancel"].forEach(function (ev) { fd.addEventListener(ev, end); });
+  }
+  FADERS_LIVE.forEach(function (c) { makeFader($("faders-live"), c); });
+  FADERS_SETUP.forEach(function (c) { makeFader($("faders-setup"), c); });
+
+  // ---- memoires : dix boutons crees une fois
+  var memBtns = [];
+  for (var mi = 1; mi <= 10; mi++) {
+    (function (n) {
+      var b = document.createElement("button"), num = document.createElement("b"), nm = document.createElement("small");
+      num.textContent = String(n); nm.textContent = "empty"; b.appendChild(num); b.appendChild(nm);
+      b.addEventListener("click", function () { buzz(20); api("/api/memory", { slot: n }); });
+      $("mems").appendChild(b); memBtns.push(nm);
+    })(mi);
   }
 
   // ---- affichage
-  var dragging = {};
+  function lines(el, text) {
+    el.textContent = "";
+    String(text || "").split(/\s\|\s|\n/).forEach(function (t) {
+      t = t.trim(); if (!t || t === "-") return;
+      var li = document.createElement("li"); li.textContent = t; el.appendChild(li);
+    });
+  }
+  function padOn(st, fx) {
+    if (fx === "halo" || fx === "lightning") return !!st.fx[fx];
+    if (target === "logo") return !!st.fx.logo[fx];
+    if (target === "both") return !!(st.fx.bg[fx] && st.fx.logo[fx]);
+    return !!st.fx.bg[fx];
+  }
   function render(st) {
     last = st;
-    $("bpm").textContent = st.bpm ? st.bpm + " BPM" : "-- BPM";
-    $("phase").textContent = st.phase ? (st.phase.label || st.phase.name || "...") : "...";
-    var pctBuild = Math.round(Math.min(Math.max(st.build, 0), 1) * 100);
-    $("climb").textContent = st.build > 0 ? "MONTEE " + pctBuild + " %" : "calme";
-    $("climb").className = "chip" + (st.build > 0 ? " on" : "");
-    $("title").textContent = st.projection ? st.set.name || "CASUAL REMOTE" : "projection fermee";
+    $("bpm").textContent = st.bpm ? String(st.bpm) : "--";
+    $("phase").textContent = st.phase ? String(st.phase.label || st.phase.name || "-").toUpperCase() : "-";
+    $("title").textContent = st.projection ? (st.set.name || "CASUAL REMOTE") : "PROJECTION CLOSED";
+    var cells = $("bar8").children, n = st.bar ? st.bar.n : 0;
+    $("barnum").firstChild.nodeValue = st.bar ? String(st.bar.n) : "--";
+    for (var i = 0; i < cells.length; i++) cells[i].className = i < n ? "on" : "";
+    // build / drop
+    var p = Math.round(Math.min(Math.max(st.build, 0), 1) * 100), armedDrop = st.armed.indexOf("drop") >= 0;
+    $("build-sub").textContent = st.build > 0 ? p + " %" : "START THE CLIMB";
+    $("buildbar").style.height = p + "%";
+    $("drop-sub").textContent = armedDrop ? "ARMED - TAP TO CANCEL" : (dropAt === "next_one" ? "ON NEXT 1" : "NOW");
+    $("drop").className = "huge red" + (armedDrop ? " armed" : "");
+    // pads
+    Array.prototype.forEach.call($("pads").children, function (b) {
+      var fx = b.dataset.fx, armed = st.armed.indexOf(fx) >= 0;
+      b.className = (padOn(st, fx) ? "on" : "") + (armed ? " armed" : "");
+    });
+    var qb = $("quant");
+    qb.textContent = quant ? (st.bar ? "QUANTIZE ON 1" : "QUANTIZE: NO GRID") : "QUANTIZE OFF";
+    qb.className = "chip-btn" + (quant ? (st.bar ? " on" : " warn") : "");
+    // curseurs
+    Object.keys(st.masters).forEach(function (k) { if (faders[k]) faders[k].show(st.masters[k]); });
+    // scenes
     var box = $("scenes"), sig = JSON.stringify(st.set.scenes);
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig; box.textContent = "";
@@ -115,54 +207,27 @@
         var b = document.createElement("button");
         b.dataset.i = sc.i;
         if (sc.t) { var im = document.createElement("img"); im.className = "thumb"; im.alt = ""; b.appendChild(im); thumb(im, sc.i, sc.t); }
-        var n = document.createElement("span"); n.className = "num"; n.textContent = String(sc.i + 1);
-        b.appendChild(n); b.appendChild(document.createTextNode(sc.n));
+        var num = document.createElement("span"); num.className = "num"; num.textContent = String(sc.i + 1);
+        b.appendChild(num); b.appendChild(document.createTextNode(sc.n));
         box.appendChild(b);
       });
     }
     Array.prototype.forEach.call(box.children, function (b) { b.className = (Number(b.dataset.i) === st.set.active) ? "on" : ""; });
     $("vj-toggle").textContent = st.vj.running ? "■ VJ" : "▶ VJ";
-    $("vj-toggle").className = "big " + (st.vj.running ? "amber" : "green");
-    $("lock").textContent = st.vj.locked ? "Verrou ●" : "Verrou";
-    $("lock").className = "big amber" + (st.vj.locked ? " lit" : "");
-    $("rnd-mode").className = "big amber" + (st.vj.random ? " lit" : "");
-    $("remaining").textContent = st.vj.running ? st.vj.remaining : (st.vj.locked ? "scene verrouillee" : "VJ en pause");
-    Object.keys(st.masters).forEach(function (k) {
-      var el = $("m-" + k);
-      if (!el) return;
-      if (!dragging[k]) el.value = st.masters[k];
-      var o = $("o-" + k);
-      if (o) o.textContent = Math.round(st.masters[k] * 100) + "%";
-    });
+    $("vj-toggle").className = "big line" + (st.vj.running ? " lit" : "");
+    $("lock").textContent = st.vj.locked ? "LOCK ●" : "LOCK";
+    $("lock").className = "big line" + (st.vj.locked ? " lit" : "");
+    $("rnd-mode").className = "big line" + (st.vj.random ? " lit" : "");
+    $("remaining").textContent = st.vj.running ? st.vj.remaining : (st.vj.locked ? "SCENE LOCKED" : "VJ PAUSED");
+    (st.memories || []).forEach(function (name, i) { if (memBtns[i]) memBtns[i].textContent = name || "empty"; });
+    // setup
     Object.keys(st.autos).forEach(function (k) { var el = $("a-" + k); if (el) el.checked = !!st.autos[k]; });
-    $("v-phase").textContent = st.voyants.phase || "";
-    $("v-strobe").textContent = st.voyants.strobe || "";
-    $("v-sources").textContent = st.voyants.sources || "";
-    (st.memories || []).forEach(function (n, i) {
-      var b = $("mem-" + (i + 1));
-      b.textContent = "";
-      var num = document.createElement("b"); num.textContent = String(i + 1);
-      var nm = document.createElement("small"); nm.textContent = n || "vide";
-      b.appendChild(num); b.appendChild(nm);
-    });
-    if (st.build > 0) climbing = true;
-    else if (Date.now() - tappedAt > 1500) { climbing = false; disarm(); }
-    showClimb();
-    $("buildbar").style.width = Math.round(st.build * 100) + "%";
+    lines($("v-phase"), st.voyants.phase); lines($("v-strobe"), st.voyants.strobe); lines($("v-sources"), st.voyants.sources);
     if (document.activeElement !== $("text")) $("text").value = st.text;
-    $("preview-on").checked = !!st.preview.on;
-    $("preview-note").textContent = st.preview.note || "";
-    // l'apercu est visible d'office (une fois par session) sauf si l'operateur l'a coupe ; l'ordi le met en pause tout seul si le GPU est charge
-    if (!previewAsked) {
-      previewAsked = true;
-      var off = false; try { off = sessionStorage.getItem("cr_prev") === "off"; } catch (e) { off = false; }
-      if (!st.preview.on && !off) api("/api/preview", { on: true });
-    }
-    managePreview(st.preview.on);
   }
 
   // ---- vignettes des scenes : une image par scene, recuperee avec le jeton (une a la fois), gardee tant que son fichier ne change pas
-  var thumbCache = {}, thumbChain = Promise.resolve(), previewAsked = false;
+  var thumbCache = {}, thumbChain = Promise.resolve();
   function thumb(img, i, token) {
     var key = i + ":" + token;
     if (thumbCache[key]) { img.src = thumbCache[key]; return; }
@@ -182,7 +247,7 @@
     else if (b.dataset.tab) tab(b.dataset.tab);
   });
   function tab(name) {
-    ["scenes", "macro", "boum", "infos"].forEach(function (t) { $("tab-" + t).hidden = (t !== name); });
+    ["live", "scenes", "memory", "setup"].forEach(function (t) { $("tab-" + t).hidden = (t !== name); });
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) { b.className = (b.dataset.tab === name) ? "on" : ""; });
     buzz(10);
   }
@@ -195,36 +260,41 @@
   tap("rnd-mode", function () { api("/api/random", { action: "toggle" }); });
   tap("rnd-draw", function () { api("/api/random", { action: "draw" }); });
   tap("one", function () { api("/api/one"); });
-  [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].forEach(function (n) { tap("mem-" + n, function () { api("/api/memory", { slot: n }); }); });
   tap("send-text", function () { api("/api/text", { text: $("text").value }); });
   ["auto_phase", "strobe_auto", "bpm_auto"].forEach(function (k) {
     $("a-" + k).addEventListener("change", function (e) { api("/api/auto", { key: k, value: e.target.checked }); });
   });
-  $("preview-on").addEventListener("change", function (e) {
-    try { sessionStorage.setItem("cr_prev", e.target.checked ? "on" : "off"); } catch (x) { /* rien */ }
-    api("/api/preview", { on: e.target.checked });
-  });
-  // confirmation du drop : coche par defaut, retenue pour la session
-  var confirmDrop = true;
-  try { confirmDrop = sessionStorage.getItem("cr_confirm") !== "0"; } catch (e) { confirmDrop = true; }
-  $("confirm-drop").checked = confirmDrop;
-  $("confirm-drop").addEventListener("change", function (e) {
-    confirmDrop = e.target.checked;
-    try { sessionStorage.setItem("cr_confirm", confirmDrop ? "1" : "0"); } catch (x) { /* rien */ }
+
+  // choix de la couche visee par les pads et du moment du drop
+  function segment(id, attr, set) {
+    $(id).addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      set(b.dataset[attr]); buzz(10);
+      Array.prototype.forEach.call($(id).children, function (x) { x.className = (x === b) ? "on" : ""; });
+      if (last) render(last);
+    });
+  }
+  segment("target", "target", function (v) { target = v; });
+  segment("drop-at", "at", function (v) { dropAt = v; keep("cr_dropat", v); });
+  Array.prototype.forEach.call($("drop-at").children, function (b) { b.className = (b.dataset.at === dropAt) ? "on" : ""; });
+  $("quant").addEventListener("click", function () { quant = !quant; keep("cr_quant", quant ? "1" : "0"); buzz(10); if (last) render(last); });
+
+  // pads : bascule ; un pad arme pour le prochain 1 s'annule d'un second appui
+  $("pads").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b || !last) return;
+    var fx = b.dataset.fx;
+    buzz(20);
+    if (last.armed.indexOf(fx) >= 0) { api("/api/cancel", { what: fx }); return; }
+    api("/api/fx", { fx: fx, on: !padOn(last, fx), target: target, at: quant ? "next_one" : "now" });
   });
 
-  // curseurs : 15 envois par seconde au plus, le dernier est toujours envoye
-  ["react_master", "fx_master", "overlay_master", "bg_master", "hue_master", "tempo"].forEach(function (k) {
-    var el = $("m-" + k), timer = null, pending = false, lastSent = 0;
-    function send() { timer = null; pending = false; lastSent = Date.now(); api("/api/master", { key: k, value: Number(el.value) }); }
-    el.addEventListener("input", function () {
-      dragging[k] = true;
-      var o = $("o-" + k); if (o) o.textContent = Math.round(el.value * 100) + "%";
-      var wait = 66 - (Date.now() - lastSent);
-      if (wait <= 0) send(); else if (!timer) { pending = true; timer = setTimeout(send, wait); }
-    });
-    el.addEventListener("change", function () { if (timer) { clearTimeout(timer); } send(); setTimeout(function () { dragging[k] = false; }, 600); });
+  // build : lance la montee ; drop : au prochain 1 (arme, un second appui annule) ou tout de suite
+  tap("build", function () { if (!last || last.build <= 0) api("/api/build", { action: "start" }); });
+  $("drop").addEventListener("click", function () {
+    if (last && last.armed.indexOf("drop") >= 0) { buzz(20); api("/api/cancel", { what: "drop" }); return; }
+    buzz([60, 40, 120]); api("/api/build", { action: "drop", at: dropAt });
   });
+  $("drop").addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
   // strobe maintenu : on renvoie « appui » toutes les 500 ms, l'ordi relache seul sans nouvelles
   var sb = $("strobe");
@@ -234,42 +304,6 @@
   ["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) { sb.addEventListener(ev, strobeOff); });
   document.addEventListener("visibilitychange", function () { if (document.hidden) strobeOff(); });
   sb.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-
-  // montee : appui court = lancer (ou relacher si deja en cours), appui long (0,4 s) = DROP
-  var dr = $("drop"), climbing = false, tappedAt = 0, armed = false, armTimer = null;
-  function disarm() { armed = false; if (armTimer) { clearTimeout(armTimer); armTimer = null; } }
-  function showClimb() {
-    var pct = climbing && last ? Math.round(Math.min(Math.max(last.build, 0), 1) * 100) : 0;
-    dr.firstChild.nodeValue = climbing ? (armed ? "REAPPUIE = DROP" : "DROP  " + pct + " %") : "MONTEE";
-    dr.lastChild.textContent = climbing ? (armed ? "pour confirmer" : (confirmDrop ? "2 appuis pour lacher" : "appuie pour lacher")) : "appuie pour monter";
-    dr.className = "huge " + (climbing ? "amber" : "pink") + (armed ? " armed" : "");
-    dr.style.backgroundImage = climbing ? "linear-gradient(90deg, #ff3d9a " + pct + "%, #ffc633 " + pct + "%)" : "";
-  }
-  dr.addEventListener("click", function () {
-    tappedAt = Date.now();
-    if (climbing && confirmDrop && !armed) {
-      armed = true; buzz(40); armTimer = setTimeout(function () { disarm(); showClimb(); }, 2500);       // 1er appui : arme, 2,5 s pour confirmer
-    } else if (climbing) {
-      disarm(); buzz([60, 40, 120]); api("/api/build", { action: "drop" }); climbing = false;
-    } else { buzz(20); api("/api/build", { action: "start" }); climbing = true; }
-    showClimb();
-  });
-  dr.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-
-  // ---- apercu (facultatif) : une image toutes les 5 s, recuperee avec le jeton puis affichee en blob
-  function managePreview(on) {
-    var img = $("preview");
-    if (!on) { clearInterval(previewTimer); previewTimer = null; img.hidden = true; return; }
-    if (previewTimer) return;
-    function pull() {
-      fetch("/preview.jpg", { headers: { "Authorization": "Bearer " + session } }).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
-        if (!b) return;
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = URL.createObjectURL(b); img.src = previewUrl; img.hidden = false;
-      }).catch(function () { /* pas d'image cette fois */ });
-    }
-    pull(); previewTimer = setInterval(pull, 5000);
-  }
 
   // ---- ecran allume
   function keepAwake() {

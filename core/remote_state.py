@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 
-from core import remote_auth
+from core import remote_auth, remote_fx
 
-VERSION = 1
+VERSION = 2            # 2 : pads deffets (fx, armed), compteur de mesure (bar), plus dapercu (#180)
 MAX_NAME = 60
 MAX_LINE = 160
 MAX_SCENES = 200
@@ -35,11 +35,22 @@ def _num(value, digits: int = 3) -> float:
     return round(v, digits)
 
 
+def _fx(fx) -> dict:
+    """Etat des pads, nettoye : seules les cles connues, des booleens."""
+    fx = fx or {}
+    out = {}
+    for layer in ("bg", "logo"):
+        src = fx.get(layer) or {}
+        out[layer] = {k: bool(src.get(k)) for k in remote_fx.LAYER_FX}
+    out["halo"] = bool(fx.get("halo"))
+    out["lightning"] = bool(fx.get("lightning"))
+    return out
+
+
 def build_state(*, set_name="", scenes=(), active=None, vj_running=False, vj_remaining="", locked=False, randomizer=False, phase=None, bpm=None,
-                voyants=None, masters=None, autos=None, text="", projection_open=False, msg="", build=0.0, preview_on=False,
-                preview_note="", memories=()) -> dict:
+                voyants=None, masters=None, autos=None, text="", projection_open=False, msg="", build=0.0, memories=(), fx=None, bar=None, armed=()) -> dict:
     """Etat complet. `scenes` : suite de (rang, nom[, jeton de vignette : nom du fichier d'apercu, "" = aucune]) ; `phase` : dict du `PhaseTracker.snapshot()` ou None ; `voyants` : textes deja formes
-    (`phase_why`, `strobe`, `sources`) ; `masters` : cle -> valeur ; `autos` : cle -> bool."""
+    (`phase_why`, `strobe`, `sources`) ; `masters` : cle -> valeur ; `autos` : cle -> bool ; `fx` : `core.remote_fx.fx_states` ; `bar` : (mesure 1..8, temps 1..4) ou None sans grille ; `armed` : cles des demandes\n    en attente du prochain 1."""
     rows = [{"i": int(t[0]), "n": clean(t[1], MAX_NAME), "t": clean(t[2], 40) if len(t) > 2 else ""} for t in list(scenes)[:MAX_SCENES]]
     ph = None
     if phase:
@@ -59,7 +70,9 @@ def build_state(*, set_name="", scenes=(), active=None, vj_running=False, vj_rem
         "msg": clean(msg),
         "build": _num(build, 2),
         "memories": [clean(m, 24) for m in list(memories)[:remote_auth.MEMORY_SLOTS]],
-        "preview": {"on": bool(preview_on), "note": clean(preview_note, 60)},
+        "fx": _fx(fx),
+        "bar": None if not bar else {"n": int(bar[0]), "beat": int(bar[1])},
+        "armed": sorted(clean(k, 12) for k in list(armed)[:12]),
     }
 
 

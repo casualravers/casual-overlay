@@ -18,7 +18,7 @@ import secrets
 import time
 from collections import deque
 
-from core import params_schema
+from core import params_schema, remote_fx
 
 PRIVATE_NETS = tuple(ipaddress.ip_network(n) for n in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "169.254.0.0/16", "::1/128", "fe80::/10", "fc00::/7"))
@@ -29,7 +29,8 @@ LOGIN_BLOCK_S = 300.0          # blocage apres trop d'essais rates
 COMMANDS_PER_S = 30            # commandes par seconde et par session
 MAX_TEXT = 200                 # longueur du texte du logo
 MAX_BODY = 4096                # taille maximale d'un corps de requete
-MASTER_KEYS = ("react_master", "fx_master", "overlay_master", "bg_master", "tempo", "hue_master")
+MASTER_KEYS = ("react_master", "fx_master", "overlay_master", "bg_master", "tempo", "hue_master",
+               "sensitivity", "strobe_dark", "build_time", "drop_amount")      # les 4 derniers : Kick (ecran Live) et reglages du strobe / montee / drop (Setup, #180)
 AUTO_KEYS = ("auto_phase", "strobe_auto", "bpm_auto")
 VJ_ACTIONS = ("toggle", "next", "back")
 BUILD_ACTIONS = ("start", "drop")
@@ -165,7 +166,18 @@ def _random(body):
 
 
 def _build(body):
-    return {"action": _choice(body, "action", BUILD_ACTIONS)}
+    """`at` : « now » (par defaut) ou « next_one » (le drop part sur le prochain 1 de la grille)."""
+    at = _choice(body, "at", remote_fx.AT_VALUES) if "at" in body else "now"
+    return {"action": _choice(body, "action", BUILD_ACTIONS), "at": at}
+
+
+def _fx(body):
+    return {"fx": _choice(body, "fx", remote_fx.FX_KEYS), "on": _flag(body, "on"), "target": _choice(body, "target", remote_fx.TARGETS),
+            "at": _choice(body, "at", remote_fx.AT_VALUES)}
+
+
+def _cancel(body):
+    return {"what": _choice(body, "what", remote_fx.FX_KEYS + (remote_fx.DROP_KEY,))}
 
 
 def _master(body):
@@ -193,10 +205,6 @@ def _auto(body):
     return {"key": _choice(body, "key", AUTO_KEYS), "value": _flag(body, "value")}
 
 
-def _preview(body):
-    return {"on": _flag(body, "on")}
-
-
 def _none(body):
     return {}
 
@@ -204,7 +212,7 @@ def _none(body):
 # nom -> validateur. C'est LA liste blanche : le serveur refuse tout autre nom (404) et le pont n'execute que ces commandes.
 COMMANDS = {
     "scene": _scene, "vj": _vj, "lock": _none, "save": _none, "strobe": _strobe, "build": _build, "random": _random, "master": _master, "memory": _memory,
-    "one": _none, "text": _text, "auto": _auto, "preview": _preview,
+    "one": _none, "text": _text, "auto": _auto, "fx": _fx, "cancel": _cancel,
 }
 
 
