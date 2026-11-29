@@ -111,7 +111,7 @@ TABLE: tuple[Param, ...] = (
     _p("sync_lead_ms", 0.0, 0.0, 200.0, scope="room", doc="Avance manuelle (ms) : sur un morceau regulier, les effets « sur kick » partent ce temps AVANT le kick detecte pour que la lumiere tombe avec le son ; 0 = on reagit a la detection. Utilisee seulement si sync_lead_auto = 0."),
     _p("sync_lead_auto", 1.0, 0.0, 1.0, scope="room", doc="Avance automatique (1, defaut) : estimee en direct (core.latency : son mesure + detection + image + affichage suppose) ; 0 = le curseur sync_lead_ms."),
     _p("sync_lead_est", 0.0, 0.0, 200.0, scope="state", doc="Avance estimee (ms), ecrite par la boucle de rendu (core.latency.LeadEstimator) ; etat du moment, jamais sauve."),
-    _p("strobe_dark", 1.0, 0.05, 1.0, scope="room", doc="Seuil de luminosite du strobe : il ne blanchit que les parties de l'image plus sombres que ce seuil (1 = toute l'image)."),
+    _p("strobe_dark", 0.15, 0.05, 1.0, scope="room", doc="Seuil de luminosite du strobe : il ne blanchit que les parties de l'image plus sombres que ce seuil (1 = toute l'image ; defaut 0,15 depuis 2026-11-28)."),
     _p("strobe_kind", "strobe", choices=("strobe", "foudre"), scope="room", doc="Ce que fait le strobe : eclairs blancs (strobe) ou arbre de lumiere fractal declenche par les kicks (foudre)."),
     _p("foudre_amount", 0.7, 0.0, 1.5, scope="room", doc="Foudre : intensite de la lumiere."),
     _p("foudre_reach", 1.0, 0.4, 1.5, scope="room", doc="Foudre : portee des branches (1 = jusqu'au bord de l'image)."),
@@ -191,7 +191,7 @@ TABLE: tuple[Param, ...] = (
     _p("holo_speed", 0.15, 0.0, 0.5, doc="Vitesse de l'animation (ondes, derive des etoiles). Plage 0..0,5 depuis #260 (les valeurs d'usage ne depassaient pas 0,3)."),
     _p("holo_react", 0.0, 0.0, 2.0, doc="0 = pas audioreactif ; > 0 : intensite au kick, vitesse aux basses."),
     # Irregularites des anneaux (#256) : bruit ajoute au champ du halo (core.holo.wobble_v) ; 0 = anneaux parfaits, comme avant
-    _p("holo_wobble", 0.0, 0.0, 1.0, doc="Halo : irregularite des anneaux (0 = parfaits, comme avant ; chaque anneau a sa propre deformation)."),
+    _p("holo_wobble", 0.0, 0.0, 3.0, doc="Halo : irregularite des anneaux (0 = parfaits, comme avant ; chaque anneau a sa propre deformation ; jusqu'a 1 : irregularites discretes, de 1 a 3 : formes fluides puis psychedeliques)."),
     _p("holo_wobble_speed", 1.0, 0.0, 2.0, doc="Halo : vitesse des irregularites des anneaux (0 = figees)."),
     # La reaction au son de chaque reglage du halo (#247) est sa ligne de routage `lg_holo_<nom>` (pastille a droite du curseur, #259) : plus de reglage a part
     # Fonte acide du logo

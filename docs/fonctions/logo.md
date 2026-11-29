@@ -109,6 +109,17 @@ son contour reste fidele, #240). Reglages `holo_wobble` (0..1, defaut **0** = an
 defaut). Reaction au son : ligne `lg_holo_wobble` (pastille a droite du curseur, #259 ; K = 1, plafonnee a 1 ; **elle multiplie l'irregularite : a 0 elle reste a 0**).
 Amplitude et frequence choisies a l'oeil sur une capture (0,35 = discret, 0,8 = net sans etre brouillon), a revoir sur le projecteur. Spec :
 docs/plans/2026-11-27-halo-irregularite-256-design.md.
+
+**Irregularite poussee, circulation vers l'exterieur (#263)** : `holo_wobble` va de **0 a 3** (table, curseur a reponse en puissance 2, automation, plafond de la reaction au son
+`REACT_MAX`). Jusqu'a 1 : l'amplitude et les frequences de #256 (verifie pixel a pixel contre `main` a `t = 0`, image et champ identiques) ; de 1 a 3 (`e = (a - 1) / 2`) :
+amplitude croissante (`core.holo.wobble_amp` : `WOBBLE_AMP x (min(a, 1) + WOBBLE_EXTRA x e)`, jusqu'a x3 ; les lignes de niveau se plient, fusionnent, se separent),
+**deformation du domaine** du bruit (`WOBBLE_WARP x e` : marbrure, tourbillons) et **seconde octave** (frequence double, poids 0,5 e) ; cout nul quand a <= 1 (branche `e > 0`).
+**Circulation** : le temps avance le 3e axe du bruit (`z = v x WOBBLE_RING_K + WOBBLE_FLOW x t`, v decroit vers la portee) : les irregularites passent d'un anneau au suivant
+vers l'EXTERIEUR (~un anneau toutes les 2,5 s a la vitesse 1, `WOBBLE_FLOW` 0,9) ; la translation ecran fixe de #256 est supprimee ; `WOBBLE_TIME` vaut 1 (secondes de bruit par
+seconde a la vitesse 1). Pas de modulo ni de periode (bruit de valeur 3D ; float32 tient des heures). Mesures (`check_holo_flux`, texels du champ a 1/4 de l'ecran) : decalage
+de la perturbation de +3 vers l'exterieur en 0,6 s ; champ a t + 1 / 10 / 30 / 60 / 600 s toujours different ; deformation moyenne x2,2 a 3 par rapport a 1. Contour du sujet
+(`wobble_mask`) et logo inchanges. A regler a l'oeil : flux, amplitude, marbrure (capture a 0 / 1 / 2 / 3 : discret, organique, liquide irise, marbre brise). Hors perimetre : la
+deformation du fond reste radiale (pas perpendiculaire aux anneaux tres deformes). Spec : docs/plans/2026-11-28-halo-psy-263-design.md.
 - Additif : la lumiere ne fonce jamais le fond, mais la **deformation** se voit aussi sur un fond sombre.
 - Plus de marge transparente sur les textures du logo (l'ancien `LOGO_PAD`) : elle n'avait de sens que
   pour le chrome, et le logo retrouve exactement son echantillonnage d'avant.
@@ -280,7 +291,7 @@ case `~`, bouton de courbe, presets sinus/triangle/carre/dents de scie/aleatoire
   noyait le texte et saturait des zones en blanc, vu sur un montage a quatre instants.
 - `auto_master` (case "Automations actives", touche T, `--no-automation`) fige toutes les
   valeurs sans toucher aux cases individuelles ; a la reprise chaque courbe repart de son debut.
-  Bouton "Ambiance par defaut" : remet les courbes et interrupteurs d'origine.
+  (Le bouton « Ambiance par defaut », qui remettait les courbes et interrupteurs d'origine, a ete supprime le 2026-11-28 ; `default_automation()` reste utilise par la lecture des reglages.)
 - Sauvegarde : `_automation` (cases, points, periodes) et `auto_master` sont dans
   `~/.audio2wave/gl_params.json` (P / "Sauver reglages"), completes par les valeurs par defaut
   pour toute cle absente ou invalide (`merge_automation`). Les presets d'audio2wave ne les

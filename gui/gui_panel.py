@@ -29,6 +29,7 @@ def install(c):
     apply_entry = c.apply_entry
     tab_aff = c.tab_aff
     apply_scene = c.apply_scene
+    capture_scene_now = c.capture_scene_now
     LIBRARY_DEFAULT = not os.environ.get("CASUAL_NO_EXPAND")       # bibliotheque ouverte au lancement (les tests partent d'un panneau replie)
     bg_clear = c.bg_clear
     current_index = c.current_index
@@ -534,14 +535,16 @@ def install(c):
             scene_msg.set(f"'{name}' rangee : '{new}'")
             refresh_scene_bar()
 
-        def menu_at(e) -> None:
-            name = scene_at(e.y)
-            if name is None:
-                return
-            tv.selection_set(tv.identify_row(e.y))
+        def library_menu(name: str) -> tk.Menu:
+            """Menu clic droit d'une scene de la bibliotheque (construit a part de son affichage : les verifications l'inspectent sans le faire apparaitre)."""
             starred = any(x["name"] == name and x.get("star") for x in scene_book.list())
             m = tk.Menu(tv, tearoff=0)
             m.add_command(label="Jouer cette scene", command=lambda: apply_scene(name))
+            # Mettre a jour la scene avec l'etat actuel : la meme action que le clic droit d'une entree du set (la scene est remplacee dans tous les sets, son apercu
+            # est refait). Seulement pour la scene qui joue : on n'ecrase pas une autre scene par l'etat de celle-ci.
+            playing = str(getattr(s, "active_scene", "") or "").lower() == name.lower()
+            m.add_command(label="Mettre a jour la scene avec l'etat actuel" if playing else "Mettre a jour avec l'etat actuel (seulement la scene qui joue)",
+                          state="normal" if playing else "disabled", command=lambda: capture_scene_now(name))
             m.add_separator()
             m.add_command(label="Ajouter a la fin du set", command=lambda: add_at(name, None))
             m.add_command(label="Retirer des favoris" if starred else "Mettre en favori", command=lambda: star_now(name))
@@ -550,13 +553,21 @@ def install(c):
             m.add_command(label="Supprimer la scene...", command=lambda: ask_delete_scene(name))
             if any(x["name"] == name and x.get("temp") for x in scene_book.list()):
                 m.add_command(label="Garder (n'est plus provisoire)", command=lambda: keep_now(name))
-            m.tk_popup(e.x_root, e.y_root)
+            return m
+
+        def menu_at(e) -> None:
+            name = scene_at(e.y)
+            if name is None:
+                return
+            tv.selection_set(tv.identify_row(e.y))
+            library_menu(name).tk_popup(e.x_root, e.y_root)
 
         tv.bind("<ButtonPress-1>", press, add="+")
         tv.bind("<B1-Motion>", motion)
         tv.bind("<ButtonRelease-1>", release)
         tv.bind("<Double-Button-1>", double, add="+")
         tv.bind("<Button-3>", menu_at)
+        lib["menu"] = library_menu                                # pour les verifications (menu clic droit)
 
         def delete_selected(_e=None) -> str:
             """Touche Suppr : supprime la scene selectionnee de la bibliotheque (apres confirmation)."""

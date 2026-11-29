@@ -47,6 +47,7 @@ def install(c):
     scene_ui = c.scene_ui
     sync_widgets = c.sync_widgets
     tab_aff = c.tab_aff
+    tab_sync = c.tab_sync
     toggle_scene_lock = c.toggle_scene_lock
     update_lock_button = c.update_lock_button
     update_vj_button = c.update_vj_button
@@ -88,6 +89,11 @@ def install(c):
         if key == "tempo" and float(params.get("bpm_auto", 0.0)) >= 0.5 and not detected_bpm() and not tap_state["bpm"]:
             return "-- BPM"
         return f"{value:.{dec}f}{unit}"
+
+    def block_view(raw: str) -> str:
+        """Le texte d'un voyant, un element par ligne (un « | » = une ligne) ; « - » si rien a dire (#250)."""
+        items = explain.lines_of("x : " + (raw or ""))[1]
+        return "\n".join(items) if items else "-"
 
     def sources_line() -> str:
         info = s.status.get("phase_info") or {}
@@ -564,10 +570,10 @@ def install(c):
             slider(f, (6, 0), "drop_amount", "Drop", 0, 150, 5, 100.0, "%", 100,
                    "Force de l'impact du Drop (0 % = aucun effet, 100 % = normal, jusqu'a 150 %). Double-clic sur le nom : retour a 100 %.")
             sinfo = tk.Label(f, text="strobe auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
-            dark = slider(f, (4, 0), "strobe_dark", "Sombre", 5, 100, 5, 100.0, "%", 100,
+            dark = slider(f, (4, 0), "strobe_dark", "Sombre", 5, 100, 5, 15.0, "%", 100,
                           "Les eclairs ne blanchissent que les parties SOMBRES de l'image : seuil de luminosite (100 % = toute l'image, plus bas = seulement ce qui est plus "
                           "sombre que ce seuil, les parties claires ne bougent pas). S'applique a tous les eclairs : le bouton, ceux de la montee et le strobe auto "
-                          "(dont l'accent discret de groove est deja limite a 50 %). Double-clic sur le nom : retour a 100 %. Sans objet en mode Foudre.")
+                          "(dont l'accent discret de groove est deja limite a 50 %). Defaut 15 %. Double-clic sur le nom : retour a 15 %. Sans objet en mode Foudre.")
             reach = slider(f, (3, 3), "foudre_reach", "Portee", 40, 150, 5, 100.0, "%", 100,
                            "Foudre : jusqu'ou vont les branches (100 % = jusqu'au bord de l'image).")
             amount = slider(f, (4, 3), "foudre_amount", "Intensite", 0, 150, 5, 100.0, "%", 70,
@@ -608,15 +614,20 @@ def install(c):
 
         new_tab("Live", fill_1)
 
-        # ---- Audio : sensibilite du kick (voyant) et mode silence
+        # ---- Son : detecteur (kick, phases), ce que le son pilote en trois blocs lisibles (#250), entree audio et synchro (cadre persistant `tab_sync`, pose ici)
+
         def fill_2(f) -> None:
-            slider(f, 0, "sensitivity", "Kick", 0.25, 4.0, 0.05, 1.0, "", 1.0,
+            top = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+            top.pack(side="top", fill="x")
+            top.columnconfigure(1, weight=1)
+            top.columnconfigure(4, weight=1)
+            slider(top, 0, "sensitivity", "Kick", 0.25, 4.0, 0.05, 1.0, "", 1.0,
                    "Sensibilite du detecteur de kick (comme les fleches haut / bas dans la fenetre de rendu) : plus haut = detecte des kicks plus faibles.", dec=2)
-            led = vj_ui["led"] = tk.Label(f, text=" \u25cf kick ", bg=a2w.GUI_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 9, "bold"))
+            led = vj_ui["led"] = tk.Label(top, text=" \u25cf kick ", bg=a2w.GUI_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 9, "bold"))
             led.grid(row=0, column=3, columnspan=2, sticky="w", padx=6)
             Tooltip(led, "Voyant : s'allume a chaque kick detecte.")
             sil = tk.IntVar(value=int(float(params["auto_phase"]) >= 0.5))
-            cb = tk.Checkbutton(f, text="Phases auto", variable=sil, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
+            cb = tk.Checkbutton(top, text="Phases auto", variable=sil, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
                                 activebackground=a2w.GUI_PANEL_BG, command=lambda: params.__setitem__("auto_phase", float(sil.get())))
             cb.grid(row=1, column=0, columnspan=2, sticky="w", padx=6)
             vars_["auto_phase"] = sil
@@ -624,32 +635,48 @@ def install(c):
                         "animations (le visuel ne s'eteint jamais), la montee et le pic donnent plus de reactivite et d'effets, la cassure ralentit. "
                         "Les phases sont reconnues a l'energie, aux kicks et a la repartition des frequences ; les seuils s'adaptent au morceau et au micro. "
                         "C'est aussi elles qui lancent la Montee (phase montee) et le Drop (passage au pic) automatiques : flash et retour au normal.")
-            phase = tk.Label(f, text="phase : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w")
+            phase = tk.Label(top, text="phase : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, anchor="w", font=("Segoe UI", 13, "bold"))
             phase.grid(row=1, column=3, columnspan=2, sticky="w", padx=6)
             vj_ui["phase"] = phase
-            sources = tk.Label(f, text="sources : -\neffets : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
-            sources.grid(row=2, column=0, columnspan=6, sticky="w", padx=6, pady=(4, 0))
-            vj_ui["sources"] = sources
-            Tooltip(sources, "Partie du son qui pilote le fond et le logo (menus « reagit a » de l'onglet Effets). Sur Auto, elle change avec la phase : "
-                             "groove = fond sur les basses et logo sur les aigus, montee = mediums et frappes, cassure = seul le logo reagit, pic = tout sur le kick. "
-                             "La 2e ligne dit ce qui fait bouger chaque effet (ondulation, choc, glitch, aberration) : en auto chaque effet a sa propre source, et ceux qui n'ont rien a dire restent au repos.")
-            effects = tk.Label(f, text="phases auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
-            effects.grid(row=3, column=0, columnspan=6, sticky="w", padx=6, pady=(2, 0))
-            vj_ui["phase_fx"] = effects
-            Tooltip(effects, "Ce que la phase du morceau change a tes reglages en ce moment (multiplicateurs lisses) : vitesse des animations, reactivite au son, "
-                             "intensite des effets, luminosite du fond et derive de teinte. x1,00 = rien ne change.")
 
-            why = tk.Label(f, text="mesures : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
-            why.grid(row=4, column=0, columnspan=6, sticky="w", padx=6, pady=(2, 0))
-            vj_ui["phase_why"] = why
-            Tooltip(why, "Ce que le detecteur de phases mesure, pour comprendre (ou regler) sa decision : kicks par seconde (>= 1,2 = groove), "
-                         "energie par rapport a la moyenne des passages a kicks (x1,2 ou plus = pic), et gain des mediums + aigus sur 8 s et 20 s "
-                         "(montee quand ca grimpe vite, x1,5 en 8 s ou x1,8 en 20 s).")
+            def block(row: int, key: str, title: str, tip: str) -> None:
+                """Un bloc d'information : titre en gras, puis un element par ligne, couleur et taille normales (pas le gris attenue)."""
+                box_ = tk.Frame(top, bg=a2w.GUI_PANEL_BG)
+                box_.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(6, 0))
+                head = tk.Label(box_, text=title, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, anchor="w", font=("Segoe UI", 10, "bold"))
+                head.pack(side="top", anchor="w")
+                body = tk.Label(box_, text="-", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, anchor="w", justify="left", wraplength=420, font=("Segoe UI", 10))
+                body.pack(side="top", anchor="w", padx=(10, 0))
+                vj_ui[key] = body
+                vj_ui[key + "_title"] = head
+                Tooltip(box_, tip)
+                Tooltip(head, tip)
+                Tooltip(body, tip)
 
-        new_tab("Audio", fill_2)
+            block(2, "sources", "Sources", "Partie du son qui pilote le fond et le logo (menus « reagit a » de l'onglet Effets). Sur Auto, elle change avec la phase : "
+                                           "groove = fond sur les basses et logo sur les aigus, montee = mediums et frappes, cassure = seul le logo reagit, pic = tout sur le kick. "
+                                           "Les dernieres lignes disent ce qui fait bouger chaque effet (ondulation, choc, glitch, aberration) : en auto chaque effet a sa propre source, et ceux qui n'ont rien a dire restent au repos.")
+            block(3, "phase_fx", "Effets des phases", "Ce que la phase du morceau change a tes reglages en ce moment (multiplicateurs lisses) : vitesse des animations, reactivite au son, "
+                                                       "intensite des effets, luminosite du fond et derive de teinte. x1,00 = rien ne change.")
+            block(4, "phase_why", "Mesures", "Ce que le detecteur de phases mesure, pour comprendre (ou regler) sa decision : kicks par seconde (>= 1,2 = groove), "
+                                             "energie par rapport a la moyenne des passages a kicks (x1,2 ou plus = pic), et gain des mediums + aigus sur 8 s et 20 s "
+                                             "(montee quand ca grimpe vite, x1,5 en 8 s ou x1,8 en 20 s).")
+            outer = getattr(tab_sync, "_scroll_outer", tab_sync)           # entree audio + synchro : construits avec la fenetre, poses ici
+            outer.pack(in_=f, side="top", fill="both", expand=True, pady=(6, 0))
+            outer.lift()
 
+        new_tab("Son", fill_2, scroll=False)
         # ---- Composition : symetries et deformations
+        def sub_frame(f, row: int) -> tk.Frame:
+            """Un bloc d une page a deux sections : meme grille de colonnes que l onglet."""
+            sub = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+            sub.grid(row=row, column=0, columnspan=6, sticky="we")
+            sub.columnconfigure(1, weight=1)
+            sub.columnconfigure(4, weight=1)
+            return sub
+
         def fill_3(f) -> None:
+            f = sub_frame(f, 0)
             radios(f, "comp_sym", SYM_MODES, row=0, span=6, tip="Symetrie appliquee a toute l'image : miroir gauche / haut, quatre quadrants, kaleidoscope.")
             slider(f, (1, 0), "comp_seg", "Segments", 2, 16, 1, 1.0, "", 6, "Nombre de segments du kaleidoscope.")
             slider(f, (2, 0), "comp_rot", "Rotation", -90, 90, 1, 1.0, "\u00b0/s", 0, "Rotation du kaleidoscope, en degres par seconde.")
@@ -657,10 +684,10 @@ def install(c):
             slider(f, (2, 3), "comp_trail", "Trainee", 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
             slider(f, (3, 0), "comp_warp", "Deform", 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
 
-        new_tab("Compo", fill_3)
 
         # ---- Auto : cycle de teinte, respiration
         def fill_4(f) -> None:
+            f = sub_frame(f, 1)
             slider(f, 0, "hue_cycle", "Cycle teinte", -90, 90, 1, 1.0, "\u00b0/s", 0, "La teinte tourne toute seule, en degres par seconde (0 = fixe, negatif = sens inverse).")
             slider(f, 4, "hue_spectrum", "Teinte audio", 0, 100, 1, 100.0, "%", 0, "La teinte suit la musique : les graves gardent les couleurs chaudes d'origine, les aigus les tirent vers le froid (0 = aucun effet).")
             slider(f, 1, "breath_overlay", "Resp. overlay", 0, 100, 1, 100.0, "%", 0, "Respiration de l'overlay : sa presence oscille doucement (0 = aucune).")
@@ -677,10 +704,11 @@ def install(c):
             radios(f, "trans_kind", (("Fondu enchaine", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
                    tip="Style de la transition : fondu enchaine, ou zoom (l'ancienne image fonce vers l'ecran en separant ses couleurs).")
 
-        new_tab("Auto", fill_4)
+        new_tab("Look", lambda f: (fill_3(f), fill_4(f)))
 
         # ---- Memoires de masters
         def fill_5(f) -> None:
+            f = sub_frame(f, 0)
             armed = {"on": False}
             slot_btns: list = []
 
@@ -727,10 +755,10 @@ def install(c):
             arm = button(f, "Sauver", arm_toggle, row=(scenes.MASTER_SLOTS + 1) // 2, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
             Tooltip(arm, "Clique ici puis sur une memoire pour y enregistrer les masters actuels (teinte, fond, overlay, composition, strobe...).")
 
-        new_tab("Memoires", fill_5)
 
         # ---- Historique des scenes
         def fill_6(f) -> None:
+            f = sub_frame(f, 1)
             button(f, "\u25c0 Retour", back_scene, row=0, column=0, sticky="w", padx=6, pady=(3, 0))
             lb = tk.Listbox(f, height=4, activestyle="none", exportselection=False, bg=a2w.GUI_BG, fg=a2w.GUI_FG, bd=0, highlightthickness=0,
                             selectbackground=SCENE_COLOR, selectforeground=BANNER_FG)
@@ -740,7 +768,7 @@ def install(c):
             refresh_history()
             Tooltip(lb, "Les dernieres scenes jouees (la plus recente en haut). Double-clic : la rejouer. Retour arriere dans la fenetre de rendu = scene precedente.")
 
-        new_tab("Historique", fill_6)
+        new_tab("Rappel", lambda f: (fill_5(f), fill_6(f)))
 
         # ---- Affichage et analyse (contenu construit une fois avec la fenetre, pose ici)
         def fill_7(f) -> None:

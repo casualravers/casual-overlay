@@ -15,7 +15,7 @@ uniform vec2  u_res;            // taille de l'ecran en pixels (pas celle de cet
 uniform vec4  u_holo_shape;     // x = portee (hauteurs d'ecran), y = rayon du cercle de l'arrondi, z = 1 si l'arrondi est actif
 uniform vec2  u_holo_center;    // centre du logo (uv, origine bas gauche) : centre du cercle de l'arrondi
 uniform float u_holo_lod0;      // log2(hauteur de l'ecran / 720)
-uniform vec2  u_holo_wobble;    // x = irregularite des anneaux (0..1 ; 0 = anneaux parfaits, comme avant), y = temps du bruit (integre cote CPU)
+uniform vec2  u_holo_wobble;    // x = irregularite des anneaux (0..3 ; 0 = anneaux parfaits, comme avant), y = temps du bruit (integre cote CPU)
 
 in vec2 v_uv;
 out vec4 f_color;
@@ -24,10 +24,14 @@ const float ROUND_START = 0.2;
 const float ROUND_END = 2.7;
 const float CIRC_K = 0.9;
 const float CURVE = 1.0;
-// Irregularites des anneaux (#256) : memes valeurs que core.holo (WOBBLE_*)
+// Irregularites des anneaux (#256, #263) : memes valeurs que core.holo (WOBBLE_*)
 const float WOBBLE_AMP = 0.11;
 const float WOBBLE_FREQ = 4.0;
 const float WOBBLE_RING_K = 9.0;
+const float WOBBLE_MAX = 3.0;
+const float WOBBLE_EXTRA = 2.0;
+const float WOBBLE_WARP = 0.9;
+const float WOBBLE_FLOW = 0.9;
 const float WOBBLE_FAR = 0.12;
 const vec2  WOBBLE_NEAR = vec2(0.80, 0.97);
 
@@ -64,11 +68,24 @@ void main() {
     float sd = d * (1.0 - w) + CIRC_K * w * dcirc;
     float v = pow(1.0 - clamp(sd / dmax, 0.0, 1.0), CURVE);
     if (u_holo_wobble.x > 0.0) {
-        // Irregularites (#256) : v sur le 3e axe du bruit = chaque anneau a sa propre deformation ; le temps fait vivre le tout (core.holo.wobble_v)
-        float t = u_holo_wobble.y;
-        float n = 2.0 * wob_noise(vec3(v_uv * vec2(aspect, 1.0) * WOBBLE_FREQ + vec2(0.7, -0.4) * t, v * WOBBLE_RING_K + 0.6 * t)) - 1.0;
+        // Irregularites (#256, #263) : v sur le 3e axe du bruit = chaque anneau a sa propre deformation (core.holo.wobble_v / wobble_amp). Le temps avance CE 3e axe
+        // (v decroit vers la portee) : les irregularites passent d'un anneau au suivant, VERS L'EXTERIEUR, comme une onde le long d'un drapeau ; plus de glissement fixe
+        // a l'ecran. Jusqu'a l'irregularite 1 c'est #256 ; de 1 a 3 (e de 0 a 1) : deformation du domaine (marbrure, tourbillons), seconde octave, amplitude croissante.
+        float amount = clamp(u_holo_wobble.x, 0.0, WOBBLE_MAX);
+        float e = clamp((amount - 1.0) * 0.5, 0.0, 1.0);
+        float z = v * WOBBLE_RING_K + WOBBLE_FLOW * u_holo_wobble.y;
+        vec2 q = v_uv * vec2(aspect, 1.0) * WOBBLE_FREQ;
+        if (e > 0.0) {
+            vec2 wq = vec2(wob_noise(vec3(q * 0.5, z * 0.5 + 3.1)), wob_noise(vec3(q * 0.5 + 7.7, z * 0.5 + 11.3))) * 2.0 - 1.0;
+            q += WOBBLE_WARP * e * wq;
+        }
+        float n = 2.0 * wob_noise(vec3(q, z)) - 1.0;
+        if (e > 0.0) {
+            float n2 = 2.0 * wob_noise(vec3(q * 2.0 + 5.3, z * 2.0 + 1.7)) - 1.0;
+            n = (n + 0.5 * e * n2) / (1.0 + 0.5 * e);
+        }
         float m = smoothstep(0.0, WOBBLE_FAR, v) * (1.0 - smoothstep(WOBBLE_NEAR.x, WOBBLE_NEAR.y, v));
-        v = clamp(v + min(u_holo_wobble.x, 1.0) * WOBBLE_AMP * m * n, 0.0, 1.0);
+        v = clamp(v + WOBBLE_AMP * (min(amount, 1.0) + WOBBLE_EXTRA * e) * m * n, 0.0, 1.0);
     }
     vec2 g = d > 0.0001 ? vec2(dv.x * aspect, dv.y) / d : vec2(0.0);   // direction du gradient de v dans l'espace uv (v croit vers le sujet)
     f_color = vec4(v, g, own);

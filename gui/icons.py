@@ -161,7 +161,7 @@ TEXT_ICONS = {
     "sauvegarder": "save", "sauvegarder sous": "save", "enregistrer": "save", "sauver": "save", "sauver reglages": "save", "garder ce tirage...": "save",
     "mettre a jour": "refresh", "actualiser": "refresh", "rescanner": "refresh", "recharger shaders": "code",
     "supprimer": "trash", "restaurer": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
-    "centrer": "crosshair", "ambiance par defaut": "sparkle", "diagnostic": "check", "plein ecran": "fullscreen", "barres debug": "bars",
+    "centrer": "crosshair", "diagnostic": "check", "plein ecran": "fullscreen", "barres debug": "bars",
     "demarrer la projection": "monitor", "arreter la projection": "monitor", "panique": "alert", "dupliquer la derniere": "copy",
     "tirer maintenant": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "montee": "up", "renommer": "edit", "retirer": "minus", "phases auto": "wave", "charger": "download",
     "verrou": "lock", "retour": "prev", "snap": "image", "ridge": "wave", "sphere": "sphere",

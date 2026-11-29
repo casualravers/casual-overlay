@@ -1160,6 +1160,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     # zone defilante (si l'onglet est plus haut que la place laissee par la poignee du panneau) : le contenu est un enfant du canvas, donc coupe par lui
     aff_outer, tab_aff = skin.scroll_area(scene_top, a2w.GUI_PANEL_BG)
     tab_aff._scroll_outer = aff_outer
+    # « Son » (#250) : l'entree audio et la synchro, meme technique (cadre persistant pose dans l'onglet Son de l'espace VJ)
+    sync_outer, tab_sync = skin.scroll_area(scene_top, a2w.GUI_PANEL_BG)
+    tab_sync._scroll_outer = sync_outer
 
     def toggle_aff(flag: bool | None = None) -> None:
         """Ouvre le panneau etendu sur l'onglet Affichage (True / bascule) ou le referme (False)."""
@@ -1183,6 +1186,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     zone_p, zone_f, zone_fx = Zone(preset_bar), Zone(tab_fond), Zone(tab_fx)
     zone_logo, zone_aura, zone_melt = Zone(tab_logo), Zone(tab_aura), Zone(tab_melt)
     zone_cell, zone_noise, zone_aff = Zone(tab_cell), Zone(tab_noise), Zone(tab_aff)
+    zone_sync = Zone(tab_sync)
 
     def add_label(z: Zone, text: str, r: int, tooltip: str | None = None) -> tk.Label:
         label = tk.Label(z.parent, text=text)
@@ -1534,8 +1538,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         s=s,
         send=send,
         tab_aff=tab_aff,
+        tab_sync=tab_sync,
         param_slider=param_slider,
-        zone_aff=zone_aff))
+        zone_aff=zone_aff,
+        zone_sync=zone_sync))
     pulse_label = gui_audio_ctl.pulse_label
     lead_label = gui_audio_ctl.lead_label
     lead_gate = gui_audio_ctl.lead_gate
@@ -2294,6 +2300,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gui_panel_ctl = gui_panel.install(types.SimpleNamespace(
         Tooltip=Tooltip,
         a2w=a2w,
+        capture_scene_now=capture_scene_now,                     # clic droit dans la bibliotheque : mettre a jour la scene qui joue
         tab_aff=tab_aff,
         a2w_clear=a2w_clear,
         add_random_scene=add_random_scene,
@@ -2388,6 +2395,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         scene_ui=scene_ui,
         sync_widgets=sync_widgets,
         tab_aff=tab_aff,
+        tab_sync=tab_sync,
         toggle_scene_lock=toggle_scene_lock,
         update_lock_button=update_lock_button,
         update_vj_button=update_vj_button,
