@@ -7526,6 +7526,12 @@ def check_remote_page() -> None:
           "page telecommande (#180): plus d'apercu de l'ecran, page en anglais")
     check('"/api/fx"' in js and "next_one" in js and '"/api/cancel"' in js and "soft takeover" in js,
           "page telecommande (#180): pads sur le 1 (quantize) annulables, curseurs a reprise douce")
+    css = files["style.css"].read_text(encoding="utf-8")
+    check('id="drop-at"' not in html and "dropAt" not in js and js.count("at: when()") == 2 and 'at: "next_one"' not in js,
+          "page telecommande (#274): un seul QUANTIZE pour les pads ET le drop (OFF = tout de suite, ON = sur le 1), plus de reglage du drop cache dans SETUP")
+    live_rules = [ln for ln in css.splitlines() if ln.startswith("#tab-live")]
+    check("100dvh" in css and any("overflow:hidden" in ln for ln in live_rules) and not re.search(r"#tab-live[^{]*\{[^}]*(?<![-\w])height:\s*\d+px", css),
+          "page telecommande (#274): l'ecran LIVE tient dans la hauteur visible (100dvh, blocs flexibles, aucun defilement, aucune hauteur fixe)")
 
 
 def check_tempo() -> None:
