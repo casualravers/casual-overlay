@@ -91,6 +91,23 @@ def phase_measures_text(info: dict | None) -> str:
             f"mediums + aigus x{_fr(info.get('top8', 1.0))} (8 s) x{_fr(info.get('top20', 1.0))} (20 s) | calme {round(100 * float(info.get('calm', 0.0)))} %")
 
 
+def lines_of(text: str | None) -> tuple:
+    """Decoupe un voyant « titre : a | b | c » en (titre, [a, b, c]) pour l'afficher en bloc lisible (un element par ligne, #250). Les separateurs « | » sont
+    retires ; un element vide ou « - » n'est pas une ligne ; sans « titre : », tout le texte est le titre. Retourne ("", []) pour un texte vide."""
+    text = (text or "").strip()
+    if not text:
+        return "", []
+    head, sep, rest = text.partition(" : ")
+    if not sep:
+        return head.strip(), []
+    items: list = []
+    for chunk in rest.replace("\n", "|").split("|"):
+        chunk = chunk.strip()
+        if chunk and chunk != "-":
+            items.append(chunk)
+    return head.strip(), items
+
+
 def rec_status_text(seconds: float, size_bytes: int, peak_db: float, dropped: int, encoder: str) -> str:
     """Voyant de l'enregistrement : « REC 01:23 | 412 Mo | crete -3 dBFS | images dupliquees 0 | libx264 »."""
     total = int(seconds)

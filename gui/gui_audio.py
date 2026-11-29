@@ -35,20 +35,22 @@ def install(c):
     send = c.send
     tab_aff = c.tab_aff
     zone_aff = c.zone_aff
+    tab_sync = c.tab_sync                 # entree audio et synchro : onglet « Son » de l'espace VJ (#250)
+    zone_sync = c.zone_sync
 
-    add_separator(zone_aff, "Analyse audio (effets)")
+    add_separator(zone_sync, "Entree audio")
     audio_choices = gl.AudioController.input_choices(s.audio.name) if not s.audio.synthetic else []
     if not audio_choices:
-        tk.Label(tab_aff, text=s.audio.name, fg=a2w.GUI_MUTED_FG, wraplength=300, justify="left").grid(
-            row=zone_aff.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        tk.Label(tab_sync, text=s.audio.name, fg=a2w.GUI_MUTED_FG, wraplength=300, justify="left").grid(
+            row=zone_sync.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     else:
         labels = {label: idx for idx, label in audio_choices}
         current = next((label for idx, label in audio_choices if s.audio.name in label), s.audio.name)
         audio_var = tk.StringVar(value=current)
-        r = zone_aff.next_row()
-        add_label(zone_aff, "Entree", r, "Entree sounddevice qui alimente les effets (kick, basses...). "
+        r = zone_sync.next_row()
+        add_label(zone_sync, "Entree", r, "Entree sounddevice qui alimente les effets (kick, basses...). "
                                        "Independante de l'entree ffmpeg du fond.")
-        menu = tk.OptionMenu(tab_aff, audio_var, *labels.keys())
+        menu = tk.OptionMenu(tab_sync, audio_var, *labels.keys())
         a2w.style_option_menu(menu)
         menu.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
 
@@ -90,14 +92,14 @@ def install(c):
 
         trace_id[0] = audio_var.trace_add("write", on_audio_change)
 
-    add_separator(zone_aff, "Synchro son / image")
+    add_separator(zone_sync, "Synchro son / image")
     # Avance : automatique (estimee en direct, core.latency) par defaut, ou manuelle (curseur). Plus de calibration au telephone dans l'interface
     # (tools/calibrer_avance.py reste un outil de developpement).
     lead_mode = tk.StringVar(value="auto" if float(params.get("sync_lead_auto", 1.0)) >= 0.5 else "manuel")
-    r = zone_aff.next_row()
-    add_label(zone_aff, "Mode", r, "Auto : l'avance est estimee en continu (retard du son mesure + detection + image + affichage suppose ~25 ms) ; "
+    r = zone_sync.next_row()
+    add_label(zone_sync, "Mode", r, "Auto : l'avance est estimee en continu (retard du son mesure + detection + image + affichage suppose ~25 ms) ; "
                                    "juste a quelques dizaines de ms pres. Manuelle : la valeur du curseur ci-dessous.")
-    mode_row = tk.Frame(tab_aff)
+    mode_row = tk.Frame(tab_sync)
     mode_row.grid(row=r, column=1, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
 
     def on_lead_mode() -> None:
@@ -106,13 +108,13 @@ def install(c):
 
     for text, val in (("Auto", "auto"), ("Manuelle", "manuel")):
         tk.Radiobutton(mode_row, text=text, value=val, variable=lead_mode, command=on_lead_mode).pack(side="left", padx=(0, 10))
-    lead_var = c.param_slider(zone_aff, "Avance", "sync_lead_ms", 0, 200, 5,
+    lead_var = c.param_slider(zone_sync, "Avance", "sync_lead_ms", 0, 200, 5,
                    "Avance manuelle (ms), utilisee en mode Manuelle : sur un morceau regulier, les effets Â« sur kick Â» partent ce temps AVANT le kick detecte pour "
                    "que la lumiere tombe avec le son. 0 = on reagit a la detection. Sans pulsation calee (voyant ci-dessous) ou pendant une montee / cassure / drop, "
                    "rien n'est predit : la reaction reste a la detection.")
     # Ligne de l'estimation, hauteur FIXE (une ligne) : son texte change chaque seconde, rien ne doit bouger autour
-    lead_label = tk.Label(tab_aff, text="Avance auto : estimee quand la projection est ouverte", fg=a2w.GUI_FG, anchor="w", justify="left", height=1)
-    lead_label.grid(row=zone_aff.next_row(), column=0, columnspan=3, sticky="we", padx=ROW_PADX, pady=(0, 2))
+    lead_label = tk.Label(tab_sync, text="Avance auto : estimee quand la projection est ouverte", fg=a2w.GUI_FG, anchor="w", justify="left", height=1)
+    lead_label.grid(row=zone_sync.next_row(), column=0, columnspan=3, sticky="we", padx=ROW_PADX, pady=(0, 2))
     lead_scale: dict = {}
 
     def lead_gate(auto: bool) -> None:
@@ -122,7 +124,7 @@ def install(c):
                 yield w
                 for ch in w.winfo_children():
                     yield from walk(ch)
-            lead_scale["w"] = next((w for w in walk(tab_aff) if w.winfo_class() == "Scale" and str(w.cget("variable")) == str(lead_var)), None)
+            lead_scale["w"] = next((w for w in walk(tab_sync) if w.winfo_class() == "Scale" and str(w.cget("variable")) == str(lead_var)), None)
         w = lead_scale["w"]
         if w is None:
             return
@@ -136,8 +138,8 @@ def install(c):
 
     # Hauteur FIXE (2 lignes) : le texte du voyant change avec l'etat de la pulsation ; une ligne qui en prenait 2 ou 3 faisait bouger toute la section
     # (regle de l'interface : rien ne decale ce que l'utilisateur vise). Texte long : voir `explain.pulse_text` (une phrase, 2 lignes au plus a cette largeur).
-    pulse_label = tk.Label(tab_aff, text="pulsation : -", fg=a2w.GUI_MUTED_FG, anchor="nw", justify="left", wraplength=360, height=2)
-    pulse_label.grid(row=zone_aff.next_row(), column=0, columnspan=2, sticky="we", padx=ROW_PADX, pady=(0, 2))
+    pulse_label = tk.Label(tab_sync, text="pulsation : -", fg=a2w.GUI_MUTED_FG, anchor="nw", justify="left", wraplength=360, height=2)
+    pulse_label.grid(row=zone_sync.next_row(), column=0, columnspan=2, sticky="we", padx=ROW_PADX, pady=(0, 2))
     lead_gate(lead_mode.get() == "auto")
 
     add_separator(zone_aff, "Affichage")
@@ -240,13 +242,6 @@ def install(c):
     Tooltip(master_check, "Interrupteur general (touche T): decoche, toutes les valeurs restent ou elles sont. "
                           "Les cases '~' a cote de chaque curseur choisissent ce qui varie, le bouton a cote "
                           "ouvre l'editeur de courbe.")
-
-    def reset_automation() -> None:
-        params["_automation"] = gl.default_automation()
-        automation.apply(params["_automation"])
-        s.status["msg"] = "Automations: ambiance par defaut"
-
-    tk.Button(frame, text="Ambiance par defaut", command=reset_automation).pack(side="left", padx=(8, 0))
 
     doodle_var = tk.IntVar(value=int(float(params.get("doodle_on", 0.0)) >= 0.5))
     bind_param("doodle_on", doodle_var, float)

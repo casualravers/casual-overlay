@@ -881,16 +881,15 @@ def check_gui() -> None:
         def step4c():
             out["follow"] = round(c["auto_vars"]["bg_speed"].get(), 3)
             params["bg_hue"] = 0.3
-            # "Ambiance par defaut" remet l'etat d'origine
-            next(w for w in walk(root) if w.winfo_class() == "Button" and w.cget("text") == "Ambiance par defaut").invoke()
+            # le bouton « Ambiance par defaut » a ete supprime (2026-11-28) : plus de bouton, et un message pose a la main pour la ligne de statut de casual-overlay
+            out["no_ambiance_button"] = not any(w.winfo_class() == "Button" and w.cget("text") == "Ambiance par defaut" for w in walk(root))
+            s.status["msg"] = "Message de test casual-overlay"
             root.after(500, step4d)
 
         def step4d():
             # Message du gestionnaire de flux, pose APRES les redemarrages que provoquent les clics de style plus haut
             # (leur anti-rebond de 400 ms ecraserait sinon le message dans la ligne de statut).
             manager.status["live"] = "message du gestionnaire"
-            data = params["_automation"]
-            out["reset"] = (data["logo_x"]["enabled"], data["bg_hue"]["enabled"], data["bg_tile"]["period"])
             compact = [w for w in walk(root) if w.winfo_class() == "Button" and w.cget("text") == "∿"]
             out["compact_buttons"] = len(compact)
             root.after(300, step4e)
@@ -1248,7 +1247,7 @@ def check_gui() -> None:
             out["lay_back"] = geo("1800x900")
             texts = [w.cget("text") for w in walk(root) if w.winfo_class() == "Label"]
             out["live_msg"] = "message du gestionnaire" in texts       # dans la ligne de statut d'audio2wave
-            out["mine_msg"] = any("Automations: ambiance par defaut" in t and "fps" in t for t in texts)
+            out["mine_msg"] = any("Message de test casual-overlay" in t and "fps" in t for t in texts)
             out["stage"] = "snap"
             c["switch"]("snap")               # bascule de source : la fenetre est reconstruite (on_ready rappelee)
 
@@ -1463,8 +1462,11 @@ def check_gui() -> None:
     check(out.get("x_aff_scroll") == (True,) * 3,
           "section Affichage et analyse: onglet de l'espace de controle global (partie VJ), pose dans le panneau etendu",
           str(out.get("x_aff_scroll")))
+    check(out.get("x_tabs250") == (True,) * 5,
+          "reglages VJ (#250): Son (trois blocs lisibles, entree audio, synchro), Look, Rappel (memoires + historique), Affichage sans l'entree ni la synchro",
+          str(out.get("x_tabs250")))
     check(out.get("x_master_panel") == (True,) * 6,
-          "panneau etendu: espace de controle global a droite de la liste (8 onglets, curseurs qui ecrivent les masters, strobe, verrou), plus rien dans la barre",
+          "panneau etendu: espace de controle global a droite de la liste (7 onglets, curseurs qui ecrivent les masters, strobe, verrou), plus rien dans la barre",
           str(out.get("x_master_panel")))
     check(out.get("x_memory") == (True, 200.0, 3.0, True, True),
           "memoires de masters (GUI): une memoire enregistree se rappelle d'un clic (teinte, symetrie), sans les etats du moment", str(out.get("x_memory")))
@@ -1487,6 +1489,9 @@ def check_gui() -> None:
           str(out.get("x_stage")))
     check(out.get("x_library_tree") == (True,) * 7, "bibliotheque (GUI): favoris en tete, dossiers (dossier/nom), ranger / sortir d'un dossier, recherche, mise a jour sur place",
           str(out.get("x_library_tree")))
+    check(out.get("x_library_update") == (True,) * 5,
+          "bibliotheque (GUI): clic droit « Mettre a jour la scene avec l'etat actuel » actif pour la scene qui joue (grise pour les autres) : elle reprend l'etat actuel, sans creer de scene ni toucher aux autres",
+          str(out.get("x_library_update")))
     check(out.get("x_auto_folder") == (True,) * 7, "bibliotheque (GUI): rangement auto (nouvelle scene rangee par type de fond, mise a jour intacte, case « Ranger auto », bouton « Ranger par type »)",
           str(out.get("x_auto_folder")))
     check(out.get("x_library_del") == (True,) * 3, "bibliotheque (GUI): Suppr ouvre la modale de confirmation, la scene n'est supprimee qu'apres validation",
@@ -1882,8 +1887,7 @@ def check_gui() -> None:
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")
-    default_bg = gl.AUTOMATION_SPECS["bg_tile"][4]
-    check(out.get("reset") == (False, True, float(default_bg)), "bouton 'Ambiance par defaut': etat d'origine restaure")
+    check(out.get("no_ambiance_button") is True, "le bouton « Ambiance par defaut » est supprime des reglages")
     check(out.get("live_msg"), "message du gestionnaire de flux affiche dans le statut d'audio2wave")
     check(out.get("mine_msg"), "ligne de statut de casual-overlay: fps et messages")
 
@@ -3244,8 +3248,8 @@ def check_response() -> None:
     check((spec["holo_speed"].lo, spec["holo_speed"].hi, spec["holo_speed"].default) == (0.0, 0.5, 0.15)
           and (spec["holo_intensity"].lo, spec["holo_intensity"].hi) == (0.0, 3.0) and (spec["holo_reach"].lo, spec["holo_reach"].hi) == (0.3, 3.0)
           and (spec["holo_warp"].lo, spec["holo_warp"].hi) == (0.0, 3.0) and (spec["holo_dust"].lo, spec["holo_dust"].hi) == (0.0, 3.0)
-          and (spec["holo_wobble"].lo, spec["holo_wobble"].hi) == (0.0, 1.0),
-          "curseurs (#260): vitesse du halo 0..0,5 (defaut 0,15) ; les autres plages du halo ne bougent pas (les valeurs sauvees restent valides)")
+          and (spec["holo_wobble"].lo, spec["holo_wobble"].hi) == (0.0, 3.0),
+          "curseurs (#260, #263): vitesse du halo 0..0,5 (defaut 0,15) ; irregularite 0..3 ; les autres plages du halo ne bougent pas (les valeurs sauvees restent valides)")
     lo, hi = au.AUTOMATION_SPECS["holo_speed"][1:3]
     dlo, dhi = au.DEFAULT_RANGES["holo_speed"]
     check((lo, hi) == (0.0, 0.5) and lo <= dlo < dhi <= hi, "curseurs (#260): automation de la vitesse du halo sur 0..0,5, sa plage par defaut dedans", f"{(lo, hi)} {(dlo, dhi)}")
@@ -3322,13 +3326,113 @@ def check_holo_champ() -> None:
     check(abs(hf.wobble_v(0.5, 1.0, 1.0) - (0.5 + hf.WOBBLE_AMP)) < 1e-9 and abs(hf.wobble_v(0.5, 0.5, -1.0) - (0.5 - 0.5 * hf.WOBBLE_AMP)) < 1e-9,
           "halo (#256): v' = v + irregularite x amplitude x bruit")
     check(all(0.0 <= hf.wobble_v(v, a, n) <= 1.0 for v in vgrid for a in (0.0, 0.5, 1.0, 9.0) for n in (-1.0, 0.0, 1.0))
-          and hf.wobble_v(0.0, 1.0, 1.0) == 0.0 and hf.wobble_v(1.0, 1.0, -1.0) == 1.0 and hf.wobble_v(0.5, 9.0, 1.0) == hf.wobble_v(0.5, 1.0, 1.0),
-          "halo (#256): v' reste dans 0..1, la portee et le contour du sujet ne bougent pas, l'irregularite est bornee a 1")
+          and hf.wobble_v(0.0, 3.0, 1.0) == 0.0 and hf.wobble_v(1.0, 3.0, -1.0) == 1.0 and hf.wobble_v(0.5, 9.0, 1.0) == hf.wobble_v(0.5, 3.0, 1.0),
+          "halo (#256, #263): v' reste dans 0..1, la portee et le contour du sujet ne bougent pas, l'irregularite est bornee a 3")
+    # irregularite poussee (#263) : jusqu'a 1 l'amplitude de #256, au-dela elle croit (les anneaux se plient) jusqu'a 3 fois plus
+    check(hf.WOBBLE_MAX == 3.0 and all(abs(hf.wobble_amp(a) - hf.WOBBLE_AMP * a) < 1e-12 for a in (0.0, 0.25, 0.5, 1.0))
+          and abs(hf.wobble_amp(2.0) - hf.WOBBLE_AMP * (1.0 + hf.WOBBLE_EXTRA * 0.5)) < 1e-12 and abs(hf.wobble_amp(3.0) - hf.WOBBLE_AMP * (1.0 + hf.WOBBLE_EXTRA)) < 1e-12,
+          "halo (#263): amplitude de #256 jusqu'a 1 (a l'identique), puis croissante jusqu'a 3 (x3 de l'amplitude de 1)")
+    amps = [hf.wobble_amp(0.05 * k) for k in range(0, 61)]
+    check(all(b >= a for a, b in zip(amps, amps[1:])) and hf.wobble_amp(9.0) == hf.wobble_amp(3.0) and hf.wobble_amp(float("nan")) == 0.0 and hf.wobble_amp(-1.0) == 0.0
+          and hf.wobble_amp(3.0) > 2.5 * hf.WOBBLE_AMP,
+          "halo (#263): l'amplitude croit avec l'irregularite, plafonnee a 3 ; NaN ou negatif = rien")
+    from core import automation as _au263, params_schema as _ps263
+    check(_ps263.BY_KEY["holo_wobble"].hi == 3.0 and _ps263.BY_KEY["holo_wobble"].default == 0.0 and _au263.AUTOMATION_SPECS["holo_wobble"][1:3] == (0.0, 3.0) and _au263.DEFAULT_RANGES["holo_wobble"][1] <= 3.0
+          and hf.WOBBLE_FLOW > 0.5,
+          "halo (#263): irregularite 0..3 dans la table et l'automation ; flux vers l'exterieur de plus d'un demi-ecart d'anneau par seconde de bruit")
     check(hf.wobble_v(0.5, float("nan"), 1.0) == 0.5 and hf.wobble_v(0.5, 1.0, float("nan")) == 0.5 and hf.wobble_v(0.5, -1.0, 1.0) == 0.5,
           "halo (#256): irregularite ou bruit negatif / NaN = rien (jamais d'uniform invalide)")
-    check("holo_wobble" in hf.REACT_KEYS and abs(rv("holo_wobble", 0.4, 0.5) - 0.6) < 1e-9 and rv("holo_wobble", 0.9, 2.0) == 1.0
+    check("holo_wobble" in hf.REACT_KEYS and abs(rv("holo_wobble", 0.4, 0.5) - 0.6) < 1e-9 and abs(rv("holo_wobble", 0.9, 2.0) - 2.7) < 1e-9 and rv("holo_wobble", 2.0, 2.0) == 3.0
           and rv("holo_wobble", 0.0, 2.0) == 0.0 and rv("holo_wobble", 0.4, 0.0) == 0.4,
-          "halo (#256): l'irregularite reagit au son (x (1 + niveau), plafonnee a 1) ; a 0 elle reste a 0")
+          "halo (#256, #263): l'irregularite reagit au son (x (1 + niveau), plafonnee a 3 = sa plage) ; a 0 elle reste a 0")
+
+
+def check_holo_flux() -> None:
+    """Halo (#263), en pixels : irregularites poussees (curseur jusqu'a 3), circulation VERS L'EXTERIEUR, jamais de repetition, contour et logo intacts."""
+    print("Halo holographique : irregularites poussees, circulation vers l'exterieur")
+    from core import holo as hf
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (960, 540)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+    base = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=0.22, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
+                bg_mode="live", fx_on=[0, 0, 0, 0, 1], holo_on=1.0, holo_dust=0.0, holo_reach=1.6, holo_wobble_speed=0.0)
+    r = gl.Renderer(ctx, size, None)
+    r.video_tex.write(bytes([25, 20, 60]) * (size[0] * size[1]))
+    logo = np.zeros((128, 128, 4), np.uint8)
+    logo[np.hypot(*(np.mgrid[0:128, 0:128] - 64)) < 40] = (255, 255, 255, 255)
+    r.set_logo(logo, "x")
+    now = [0.0]
+
+    def draw(wt, **kw):
+        """Dessine avec les irregularites au temps `wt` (la vitesse 0 les fige : on pose leur temps a la main)."""
+        r._holo_wt = wt
+        now[0] += 0.05
+        r.draw(fbo, size, quiet, dict(base, **kw), now[0])
+
+    def field(wt, **kw):
+        draw(wt, **kw)
+        raw = np.frombuffer(r.holo_tex.read(), dtype=np.float16).astype(np.float32)
+        return raw.reshape(r.holo_tex.size[1], r.holo_tex.size[0], 4)[::-1][:, :, 0]          # v, haut en premier
+
+    v0 = field(0.0, holo_wobble=0.0)
+    check(np.array_equal(v0, field(50.0, holo_wobble=0.0)), "halo (#263): irregularite 0 = champ identique a tout instant")
+    d = {a: float(np.abs(field(3.0, holo_wobble=a) - v0).mean()) for a in (1.0, 2.0, 3.0)}
+    check(0.0 < d[1.0] < d[2.0] < d[3.0] and d[3.0] > 2.0 * d[1.0],
+          "halo (#263): l'irregularite pousse au-dela de 1 : de plus en plus de deformation (plus du double a 3 qu'a 1)", str({k: round(v, 4) for k, v in d.items()}))
+    f3 = field(3.0, holo_wobble=3.0)
+    check(float(f3.min()) >= 0.0 and float(f3.max()) <= 1.001 and float(np.abs(f3 - v0)[v0 > 0.98].max(initial=0.0)) < 0.01,
+          "halo (#263): a 3, v reste dans 0..1 et le contour du sujet (v > 0,98) ne bouge pas")
+    # circulation vers l'exterieur : la perturbation (champ - champ sans irregularite) se decale vers les rayons croissants entre deux instants
+    h, w = v0.shape
+    cx, cy = w / 2.0, h / 2.0
+    rr = np.arange(0, int(min(cx, cy)) - 2)
+    thetas = np.linspace(0.0, 2.0 * np.pi, 36, endpoint=False)
+
+    def profiles(f):
+        return np.array([[f[int(round(cy + t * np.sin(th))), int(round(cx + t * np.cos(th)))] for t in rr] for th in thetas])
+
+    p0 = profiles(v0)
+    zone = (p0 > 0.15) & (p0 < 0.75)
+    best = {}
+    for a in (1.0, 2.0):
+        da = (profiles(field(2.0, holo_wobble=a)) - p0) * zone
+        db = (profiles(field(2.6, holo_wobble=a)) - p0) * zone
+        scores = {s: float((da[:, max(0, -s):len(rr) - max(0, s)] * db[:, max(0, s):len(rr) - max(0, -s)]).sum()) for s in range(-8, 9)}
+        best[a] = max(scores, key=scores.get)
+    check(all(2 <= s <= 8 for s in best.values()),
+          "halo (#263): le motif circule VERS L'EXTERIEUR (la perturbation se decale vers les rayons croissants entre deux instants)", f"decalage {best} (texels)")
+    # jamais de repetition : le champ a t + 10 / 30 / 60 s n'est jamais celui de t
+    f_ref = field(5.0, holo_wobble=2.0)
+    gaps = {lag: float(np.abs(field(5.0 + lag, holo_wobble=2.0) - f_ref).mean()) for lag in (1.0, 10.0, 30.0, 60.0, 600.0)}
+    check(all(g > 0.5 * d[2.0] for g in gaps.values()), "halo (#263): le motif ne se repete pas (t + 1, 10, 30, 60, 600 s : toujours different)", str({k: round(v, 4) for k, v in gaps.items()}))
+    # vitesse : 0 = fige, > 0 = vit (temps integre image par image)
+    r._holo_wt = 0.0
+    for i in range(5):
+        now[0] += 0.05
+        r.draw(fbo, size, quiet, dict(base, holo_wobble=2.0, holo_wobble_speed=0.0), now[0])
+    fa = np.frombuffer(r.holo_tex.read(), dtype=np.float16).copy()
+    for i in range(40):
+        now[0] += 0.05
+        r.draw(fbo, size, quiet, dict(base, holo_wobble=2.0, holo_wobble_speed=0.0), now[0])
+    fb = np.frombuffer(r.holo_tex.read(), dtype=np.float16).copy()
+    for i in range(40):
+        now[0] += 0.05
+        r.draw(fbo, size, quiet, dict(base, holo_wobble=2.0, holo_wobble_speed=1.0), now[0])
+    fc = np.frombuffer(r.holo_tex.read(), dtype=np.float16).copy()
+    check(np.array_equal(fa, fb) and not np.array_equal(fb, fc), "halo (#263): vitesse des irregularites 0 = figees, > 0 = elles circulent")
+    # logo intact meme a 3
+    draw(3.0, holo_on=0.0)
+    off = read_target(ctx, fbo, size).astype(int)
+    draw(3.0, holo_wobble=3.0)
+    on = read_target(ctx, fbo, size).astype(int)
+    white = (off[:, :, 0] > 240) & (off[:, :, 1] > 240) & (off[:, :, 2] > 240)
+    check(white.sum() > 1000 and np.array_equal(on[white], off[white]) and (np.abs(on - off).max(axis=2)[~white] > 8).sum() > 3000,
+          "halo (#263): a 3 le logo reste intact et le halo deforme bien le fond autour")
 
 
 def check_holo_contour() -> None:
@@ -8338,11 +8442,37 @@ def gui_expand_steps(c, s, out) -> None:
     tabs = [nb for nb in walk_(mpanel) if nb.winfo_class() == "TNotebook"]
     tab_names = [tabs[0].tab(i, "text") for i in range(tabs[0].index("end"))] if tabs else []
     bar_texts = [w.cget("text") for w in walk_(c["scene_bar"]) if w.winfo_class() in ("Button", "Menubutton")]
-    out["x_master_panel"] = (tab_names == ["Masters", "Live", "Audio", "Compo", "Auto", "Memoires", "Historique", "Affichage", "Rec"] and len(knobs) >= 18,
+    out["x_master_panel"] = (tab_names == ["Masters", "Live", "Son", "Look", "Rappel", "Affichage", "Rec"] and len(knobs) >= 18,
                              got == (1.5, 0.5, 0.4, 0.3, 90.0), list_right,
                              not any(t.startswith(("Strobe", "Verrou", "Teinte", "Reac", "Tempo", "Overlay", "Fond", "Montee")) for t in bar_texts),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith("Strobe") for w in walk_(mpanel)),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith("Verrou") for w in walk_(mpanel)))
+    # #250 : 7 onglets ; Son (3 blocs lisibles + entree audio + synchro), Look, Rappel (memoires + historique), Affichage sans l'entree ni la synchro
+    def vis(w) -> bool:
+        """Visible = chaque parent (la fenetre racine exceptee) est affiche : le flag d un enfant reste vrai quand son parent est cache."""
+        while w is not None and w.master is not None:
+            if not w.winfo_ismapped():
+                return False
+            w = w.master
+        return True
+
+    def shown(kind: str, tab: int) -> list:
+        tabs[0].select(tab)
+        root.update()
+        return [(w.cget("text"), w) for w in walk_(root) if w.winfo_class() == kind and vis(w) and w.cget("text")]
+    son_l = [t for t, _ in shown("Label", 2)]
+    look_l = [t for t, _ in shown("Label", 3)]
+    rap_b = [t for t, _ in shown("Button", 4)]
+    rap_lb = any(w.winfo_class() == "Listbox" and vis(w) for w in walk_(root))
+    aff_l = [t for t, _ in shown("Label", 5)]
+    aff_b = [t for t, _ in shown("Button", 5)]
+    out["x_tabs250"] = (all(x in son_l for x in ("Sources", "Effets des phases", "Mesures", "SYNCHRO SON / IMAGE")),
+                        "ENTREE AUDIO" in son_l,
+                        any(t.startswith("Segments") for t in look_l) and any(t.startswith("Cycle") for t in look_l),
+                        any(t.startswith("1  ") for t in rap_b) and any("Retour" in t for t in rap_b) and rap_lb,
+                        not any(t in ("SYNCHRO SON / IMAGE", "ENTREE AUDIO") for t in aff_l) and any("Plein" in t for t in aff_b))
+    tabs[0].select(0)
+    root.update()
     # memoires de masters, historique et retour, montee / drop, mode silence (par les vrais boutons)
     vjc, mem = c["vj"], c["vj"]["memories"]
     params["hue_master"], params["comp_sym"] = 200.0, 3.0
@@ -9025,6 +9155,30 @@ def gui_expand_steps(c, s, out) -> None:
     suppr = (modal_ok, still_there, victim not in book.names())
     out["x_library_del"] = suppr
     out["x_library_tree"] = (star_kids == [nm_], star_gone, bool(moved_name) and folder_there, back_name, filtered, len(lib["names"]) == len(book.names()), folders_offered)
+    # clic droit dans la bibliotheque : « Mettre a jour la scene avec l'etat actuel » (la scene qui joue seulement ; meme action que le menu d'une entree du set)
+    lib = sc["panel_state"]["lib"]
+    play_name, other_name = lib["names"][0], lib["names"][1]
+    s.active_scene = play_name
+
+    def update_entry(menu):
+        for i in range(menu.index("end") + 1):
+            if menu.type(i) == "command" and "etat actuel" in menu.entrycget(i, "label"):
+                return i, menu.entrycget(i, "label"), str(menu.entrycget(i, "state"))
+        return None
+
+    m_play, m_other = lib["menu"](play_name), lib["menu"](other_name)
+    e_play, e_other = update_entry(m_play), update_entry(m_other)
+    n_scenes = len(book.names())
+    params["holo_intensity"] = 1.234                       # l'etat actuel : la scene doit le reprendre
+    other_before = (book.get(other_name) or {}).get("overlay", {}).get("holo_intensity")
+    if e_play is not None:
+        m_play.invoke(e_play[0])
+    root.update()
+    out["x_library_update"] = (e_play is not None and e_play[2] == "normal" and e_play[1].startswith("Mettre a jour la scene"),
+                               e_other is not None and e_other[2] == "disabled", len(book.names()) == n_scenes and play_name in book.names(),
+                               abs(float((book.get(play_name) or {}).get("overlay", {}).get("holo_intensity", -1.0)) - 1.234) < 1e-9,
+                               (book.get(other_name) or {}).get("overlay", {}).get("holo_intensity") == other_before)
+    lib = sc["panel_state"]["lib"]
     ops.toggle_library()
     root.update()
     out["x_library"] = (listed, ok_api and len(rows_api) == len(rows_before) + 1 and rows_api[1] == lib["names"][0],
@@ -10193,6 +10347,12 @@ def check_audio_layers_pure() -> None:
     mx2.levels(1.0, st, "basses", "bg", False)
     check(mx2.levels(1.01, st, "rien", "bg", False) == al.layer_levels(st, "rien", "bg"), "auto: une source choisie a la main passe tout de suite, sans fondu")
     from core import explain as ex_
+    lt_ = ex_.lines_of(ex_.sources_text("basses", "aigus", True, True, "groove"))
+    lm_ = ex_.lines_of(ex_.phase_measures_text({"kicks": 2.0, "energy": 1.2, "top8": 1.0, "top20": 1.0, "calm": 0.0}))
+    check(lt_ == ("sources", ["fond <- basses (auto)", "logo <- aigus (auto)"]) and lm_[0] == "mesures" and len(lm_[1]) == 4
+          and all("|" not in x for x in lm_[1]) and ex_.lines_of("mesures : -") == ("mesures", []) and ex_.lines_of("") == ("", [])
+          and ex_.lines_of(None) == ("", []) and ex_.lines_of("a : x |  | y")[1] == ["x", "y"],
+          "explain.lines_of (#250): titre + un element par ligne, sans « | », vide ou « - » = pas de ligne", str((lt_, lm_)))
     check(ex_.sources_text("basses", "aigus", True, True, "groove") == "sources : fond <- basses (auto)  |  logo <- aigus (auto)"
           and "phase inconnue" in ex_.sources_text("tout", "tout", True, False, None) and "(auto)" not in ex_.sources_text("tout", "rien", False, False, "groove"),
           "voyant: les sources par couche sont dites en clair (auto ou manuel, phase inconnue)")
@@ -10486,9 +10646,9 @@ def check_routage() -> None:
     pv = _opv259({"holo_react_speed": 1.0, "holo_on": 1.0}, dict(_dp259))
     check(pv["rt_lg_holo_speed"] == rt.INHERIT and pv["rg_lg_holo_speed"] == 1.0 and rt.route_of(pv, "lg_holo_dust") == ("rien", 1.0),
           "migration (#259): un ancien preset / une ancienne scene garde sa reaction du halo (source « Comme la couche » a 100 %)")
-    check(spec["holo_wobble"].default == 0.0 and (spec["holo_wobble"].lo, spec["holo_wobble"].hi) == (0.0, 1.0)
+    check(spec["holo_wobble"].default == 0.0 and (spec["holo_wobble"].lo, spec["holo_wobble"].hi) == (0.0, 3.0)
           and spec["holo_wobble_speed"].default == 1.0 and (spec["holo_wobble_speed"].lo, spec["holo_wobble_speed"].hi) == (0.0, 2.0),
-          "halo (#256): irregularite (0..1, defaut 0 = rendu actuel) et vitesse des irregularites (0..2, defaut 1) dans la table des reglages")
+          "halo (#256, #263): irregularite (0..3, defaut 0 = rendu actuel) et vitesse des irregularites (0..2, defaut 1) dans la table des reglages")
     nan = float("nan")
     check(rt.route_of({"rg_bg_wobble": nan}, "bg_wobble")[1] == 1.0 and rt.route_of({"rg_bg_wobble": float("inf")}, "bg_wobble")[1] == 1.0
           and rt.is_default({"rg_bg_wobble": nan}), "routage: dosage NaN / infini = 1 (jamais d'uniform NaN)")
@@ -17923,7 +18083,7 @@ PURES = ("check_reader", "check_features", "check_features_phone", "check_audio2
 
 
 SUITE = (
-    "check_reader", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_bg_stochastic", "check_bg_stochastic_tex",
+    "check_reader", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_core_purity", "check_engine_layer",

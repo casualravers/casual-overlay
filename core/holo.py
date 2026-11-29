@@ -66,9 +66,15 @@ def light_gain(intensity: float, v: float) -> float:
 WOBBLE_AMP = 0.11          # decalage de v a l'irregularite 1 (environ 40 % de la periode des anneaux : 2 pi / 24 = 0,26)
 WOBBLE_FREQ = 4.0         # ondulations par hauteur d'ecran (basse frequence : pas de grain)
 WOBBLE_RING_K = 9.0        # v sur le 3e axe du bruit : chaque anneau voit une tranche differente, donc sa propre irregularite
-WOBBLE_TIME = 0.35         # unites de bruit par seconde a la vitesse 1 (temps integre cote CPU : Renderer._holo_wt)
+WOBBLE_TIME = 1.0          # secondes de bruit par seconde a la vitesse 1 (temps integre cote CPU : Renderer._holo_wt)
 WOBBLE_FAR = 0.12          # le masque monte de 0 (portee) a 1 a v = WOBBLE_FAR
 WOBBLE_NEAR = (0.80, 0.97)  # puis redescend vers 0 pres du sujet : son contour reste fidele (#240)
+# Irregularite poussee (#263) : le curseur va de 0 a WOBBLE_MAX ; jusqu'a 1 c'est #256 (meme dessin a un instant donne), de 1 a 3 (e de 0 a 1) s'ajoutent
+# une amplitude croissante (les lignes de niveau se plient, fusionnent, se separent), une deformation du domaine du bruit (marbrure, tourbillons) et une seconde octave.
+WOBBLE_MAX = 3.0
+WOBBLE_EXTRA = 2.0         # amplitude supplementaire a l'irregularite 3 : WOBBLE_AMP x (1 + WOBBLE_EXTRA) (plus d'une periode d'anneau)
+WOBBLE_WARP = 0.9          # deformation du domaine a l'irregularite 3, en ondulations du bruit
+WOBBLE_FLOW = 0.9          # circulation VERS L'EXTERIEUR : unites du 3e axe du bruit (v x WOBBLE_RING_K) par seconde de bruit ; ~ un anneau toutes les 2,5 s a la vitesse 1
 
 
 def wobble_mask(v: float) -> float:
@@ -76,18 +82,32 @@ def wobble_mask(v: float) -> float:
     return _smoothstep(0.0, WOBBLE_FAR, v) * (1.0 - _smoothstep(WOBBLE_NEAR[0], WOBBLE_NEAR[1], v))
 
 
+def wobble_amp(amount: float) -> float:
+    """Amplitude (decalage maximal de `v`) de l'irregularite `amount` (0..WOBBLE_MAX) : jusqu'a 1, WOBBLE_AMP x amount (#256, a l'identique) ; de 1 a 3, elle
+    croit jusqu'a WOBBLE_AMP x (1 + WOBBLE_EXTRA). Negatif ou NaN : 0 ; au-dela de 3 : plafonnee."""
+    try:
+        a = float(amount)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(a) or a <= 0.0:
+        return 0.0
+    a = min(a, WOBBLE_MAX)
+    return WOBBLE_AMP * (min(a, 1.0) + WOBBLE_EXTRA * _clamp((a - 1.0) * 0.5, 0.0, 1.0))
+
+
 def wobble_v(v: float, amount: float, noise: float) -> float:
-    """`v` avec ses irregularites : `v` + `amount` (0..1) x WOBBLE_AMP x masque x `noise` (-1..1), dans 0..1.
+    """`v` avec ses irregularites : `v` + `wobble_amp(amount)` x masque x `noise` (-1..1), dans 0..1.
     `amount` a 0, negatif ou NaN, ou `noise` NaN : `v` tel quel (rendu d'avant)."""
-    v, amount, noise = float(v), float(amount), float(noise)
-    if not (math.isfinite(amount) and math.isfinite(noise)) or amount <= 0.0:
+    v, noise = float(v), float(noise)
+    amp = wobble_amp(amount)
+    if amp <= 0.0 or not math.isfinite(noise):
         return v
-    return _clamp(v + min(amount, 1.0) * WOBBLE_AMP * wobble_mask(v) * _clamp(noise, -1.0, 1.0), 0.0, 1.0)
+    return _clamp(v + amp * wobble_mask(v) * _clamp(noise, -1.0, 1.0), 0.0, 1.0)
 
 
 # Reaction audio par reglage (#247) : facteur K de chaque reglage et borne haute (plage du curseur ; None = la vitesse n'est pas bornee).
 REACT_K = {"holo_intensity": 1.0, "holo_reach": 0.5, "holo_warp": 1.0, "holo_dust": 1.0, "holo_speed": 3.0, "holo_wobble": 1.0}
-REACT_MAX = {"holo_intensity": 3.0, "holo_reach": 3.0, "holo_warp": 3.0, "holo_dust": 3.0, "holo_speed": None, "holo_wobble": 1.0}
+REACT_MAX = {"holo_intensity": 3.0, "holo_reach": 3.0, "holo_warp": 3.0, "holo_dust": 3.0, "holo_speed": None, "holo_wobble": WOBBLE_MAX}
 REACT_KEYS = tuple(REACT_K)
 
 

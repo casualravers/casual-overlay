@@ -43,7 +43,7 @@ def install(c):
                "Frappes : seulement les attaques des aigus (charleys, claps), un rythme secondaire. "
                "Rien : la couche ne reagit plus a la musique (le noise et les automations continuent). "
                "Auto : la source suit la phase du morceau (groove : fond sur les basses, logo sur les aigus ; montee : mediums et frappes ; cassure : seul le logo "
-               "reagit ; pic : tout sur le kick) ; l'onglet Audio du panneau etendu dit ce qui est choisi. Lies, le fond en Auto donne aussi son tableau au logo.")
+               "reagit ; pic : tout sur le kick) ; l'onglet Son du panneau etendu dit ce qui est choisi. Lies, le fond en Auto donne aussi son tableau au logo.")
 
     def source_menu(parent, row, label, key):
         tk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
@@ -230,8 +230,9 @@ def install(c):
     halo_pill("dust")
     param_slider(cz, "Vitesse", "holo_speed", 0.0, 0.5, 0.01, "Vitesse des ondes et de la derive des etoiles.")
     halo_pill("speed")
-    param_slider(cz, "Irregularite", "holo_wobble", 0.0, 1.0, 0.01,
-                 "Irregularite des anneaux : chaque anneau se deforme un peu, pour casser l'effet trop propre. 0 = anneaux parfaits.", curve=HALO_CURVE)
+    param_slider(cz, "Irregularite", "holo_wobble", 0.0, 3.0, 0.01,
+                 "Irregularite des anneaux : chaque anneau se deforme et le motif circule vers l'exterieur, comme un drapeau au vent. 0 = anneaux parfaits ; "
+                 "jusqu'a 1 : irregularites discretes ; de 1 a 3 : formes fluides, puis marbrees et psychedeliques.", curve=HALO_CURVE)
     halo_pill("wobble")
     param_slider(cz, "Vitesse irregul.", "holo_wobble_speed", 0.0, 2.0, 0.05,
                  "Vitesse a laquelle les irregularites des anneaux ondulent. 0 = figees.")

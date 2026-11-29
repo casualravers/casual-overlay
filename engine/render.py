@@ -897,7 +897,7 @@ class Renderer:
         """Seuil de luminosite du strobe : il ne blanchit que les parties plus sombres que ce seuil (1 = toute l'image). Le reglage « Sombre » de
         l'onglet Live s'applique a TOUS les eclairs (bouton, montee, strobe auto) ; un eclair du strobe auto peut etre plus restrictif (accent discret
         de groove : 50 %), jamais moins que le reglage."""
-        user = min(max(float(p.get("strobe_dark", 1.0)), 0.05), 1.0)
+        user = min(max(float(p.get("strobe_dark", 0.15)), 0.05), 1.0)
         return min(user, self._strobe_auto_dark) if self._strobe_auto_now else user
 
     def _draw_bolt(self, p: dict, size: tuple[int, int], bass: float, high: float, t: float) -> bool:
@@ -1506,7 +1506,7 @@ class Renderer:
             self._set(hp, "u_holo_shape", (dmax, core_holo.CIRC_K * min(2.0 * float(rect[2]) * aspect, 2.0 * float(rect[3])) / 2.0, 1.0 if self.has_logo else 0.0, 0.0))
             self._set(hp, "u_holo_lod0", math.log2(max(height, 1) / 720.0))
             wobble = float(p["holo_wobble"])
-            self._set(hp, "u_holo_wobble", (min(wobble, 1.0) if math.isfinite(wobble) and wobble > 0.0 else 0.0, self._holo_wt))      # irregularites (#256) ; pas de modulo : un saut serait visible, et float32 tient des heures (2500 apres 1 h a la vitesse 2)
+            self._set(hp, "u_holo_wobble", (min(wobble, core_holo.WOBBLE_MAX) if math.isfinite(wobble) and wobble > 0.0 else 0.0, self._holo_wt))      # irregularites (#256) ; pas de modulo : un saut serait visible, et float32 tient des heures (2500 apres 1 h a la vitesse 2)
             self._set(hp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))
             self.holo_jfa_tex[cur].use(1)
             self.holo_fbo.viewport = (0, 0, hw, hh)
