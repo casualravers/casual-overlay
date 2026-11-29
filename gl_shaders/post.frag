@@ -28,7 +28,7 @@ uniform vec4  u_nz_fx;
 uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope
 uniform float u_cseg;         // segments du kaleidoscope
 uniform float u_crot;         // rotation du kaleidoscope (radians)
-uniform float u_cpix;         // pixelisation 0..1
+uniform float u_cpix;         // pixelisation 0..1 (0 = aucune ; au-dela : blocs de 2 a 8 px ecran, echelle logarithmique)
 uniform float u_cwarp;        // deformation globale 0..1
 uniform float u_ctime;        // temps de la composition (integre cote CPU)
 uniform float u_trail;        // trainee : part de l'image precedente conservee
@@ -237,9 +237,9 @@ vec2 comp_uv(vec2 uv) {
         p += u_cwarp * 0.03 * vec2(sin(p.y * 9.0 + u_ctime * 1.3) + 0.5 * sin(p.y * 23.0 - u_ctime * 2.1),
                                    sin(p.x * 7.0 - u_ctime * 1.1) + 0.5 * sin(p.x * 19.0 + u_ctime * 1.7));
     }
-    if (u_cpix > 0.001) {                                   // pixelisation : de 300 a 12 cellules en hauteur
-        float n = mix(300.0, 12.0, u_cpix);
-        vec2 g = vec2(n * aspect, n);
+    if (u_cpix > 0.001) {                                   // pixelisation (#277) : blocs de 2 a 8 px ECRAN (2 x 4^curseur), quelle que soit la resolution
+        float sz = 2.0 * pow(4.0, u_cpix);
+        vec2 g = u_res / sz;
         p = (floor(p * g) + 0.5) / g;
     }
     if (u_csym > 0.5 && u_csym < 3.5) {                     // miroirs : on garde la moitie gauche / haute

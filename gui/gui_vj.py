@@ -88,6 +88,8 @@ def install(c):
         """Valeur affichee a droite d'un curseur de master. Tempo auto sans BPM detecte : « -- BPM » (le curseur reste a 120, mais ce n'est pas un tempo mesure)."""
         if key == "tempo" and float(params.get("bpm_auto", 0.0)) >= 0.5 and not detected_bpm() and not tap_state["bpm"]:
             return "-- BPM"
+        if key == "comp_pix":                                          # taille du bloc en pixels ecran (#277) : 2 x 4^curseur, de 2 a 8 px
+            return "aucun" if value <= 0 else f"{2.0 * 4.0 ** (value / 100.0):.1f} px"
         return f"{value:.{dec}f}{unit}"
 
     def block_view(raw: str) -> str:
@@ -436,11 +438,11 @@ def install(c):
         def slider(f, i, key, label, lo, hi, step, factor, unit, default, tip, dec=0, var_key=None) -> tuple:
             row, col = i if isinstance(i, tuple) else (i % 3, 3 * (i // 3))
             var = tk.DoubleVar(value=round(float(params.get(key, default / factor)) * factor, dec))
-            shown = tk.StringVar(value=f"{var.get():.{dec}f}{unit}")
+            shown = tk.StringVar(value=knob_text(key, float(var.get()), dec, unit))
 
             def moved(v, k=key, fac=factor, u=unit, text=shown, d=dec) -> None:
                 params[k] = float(v) / fac
-                text.set(f"{float(v):.{d}f}{u}")
+                text.set(knob_text(k, float(v), d, u))
 
             name = tk.Label(f, text=label, width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
             name.grid(row=row, column=col, sticky="w", padx=(6, 2))
@@ -680,7 +682,7 @@ def install(c):
             radios(f, "comp_sym", SYM_MODES, row=0, span=6, tip="Symetrie appliquee a toute l'image : miroir gauche / haut, quatre quadrants, kaleidoscope.")
             slider(f, (1, 0), "comp_seg", "Segments", 2, 16, 1, 1.0, "", 6, "Nombre de segments du kaleidoscope.")
             slider(f, (2, 0), "comp_rot", "Rotation", -90, 90, 1, 1.0, "\u00b0/s", 0, "Rotation du kaleidoscope, en degres par seconde.")
-            slider(f, (1, 3), "comp_pix", "Pixel", 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image (0 = aucune).")
+            slider(f, (1, 3), "comp_pix", "Pixel", 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
             slider(f, (2, 3), "comp_trail", "Trainee", 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
             slider(f, (3, 0), "comp_warp", "Deform", 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
 
