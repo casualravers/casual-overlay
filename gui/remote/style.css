@@ -88,3 +88,16 @@ nav button.on{color:var(--blue);box-shadow:inset 0 2px 0 var(--blue)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 textarea,input[type=text],#code{-webkit-user-select:text;user-select:text}
 img{-webkit-user-drag:none;pointer-events:none}
+/* #274 : l'ecran LIVE tient TOUJOURS dans la hauteur visible (barre d'adresse du navigateur comprise), sans defilement : les blocs se partagent la hauteur
+   (flex) au lieu d'avoir une taille fixe. 100dvh = la hauteur reellement visible (100% reste le repli des vieux navigateurs). */
+html,body{height:100dvh}
+#tab-live{overflow:hidden;gap:8px;padding:8px 10px}
+#tab-live .row{flex:3 1 72px;min-height:72px}
+#tab-live .huge{min-height:0;height:100%;font-size:clamp(20px,4.2dvh,28px)}
+#tab-live .wide{flex:0 1 52px;min-height:44px}
+#tab-live .bar-ctl{flex:0 0 auto}
+#tab-live .pads{flex:4 1 96px;min-height:96px;grid-auto-rows:1fr}
+#tab-live .pads button{min-height:0}
+#tab-live .faders{flex:2 1 84px;min-height:84px;grid-auto-rows:1fr;gap:8px 14px}
+#tab-live .fader{min-height:0}
+#tab-live .fd{flex:1;height:auto;min-height:34px}

@@ -4,8 +4,10 @@
   var session = "";
   try { session = sessionStorage.getItem("cr_session") || ""; } catch (e) { session = ""; }
   var last = null, abortSse = null, strobeTimer = null, wake = null;
-  var target = "bg", quant = true, dropAt = "next_one";
-  try { quant = sessionStorage.getItem("cr_quant") !== "0"; dropAt = sessionStorage.getItem("cr_dropat") === "now" ? "now" : "next_one"; } catch (e) { /* valeurs par defaut */ }
+  var target = "bg", quant = true;
+  try { quant = sessionStorage.getItem("cr_quant") !== "0"; } catch (e) { /* valeur par defaut */ }
+  // QUANTIZE regle le moment des pads ET du drop (#274) : ON = sur le prochain 1 de la grille, OFF = tout de suite, en temps reel
+  function when() { return quant ? "next_one" : "now"; }
 
   function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* tant pis */ } }
   function keep(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* rien */ } }
@@ -187,7 +189,7 @@
     var p = Math.round(Math.min(Math.max(st.build, 0), 1) * 100), armedDrop = st.armed.indexOf("drop") >= 0;
     $("build-sub").textContent = st.build > 0 ? p + " %" : "START THE CLIMB";
     $("buildbar").style.height = p + "%";
-    $("drop-sub").textContent = armedDrop ? "ARMED - TAP TO CANCEL" : (dropAt === "next_one" ? "ON NEXT 1" : "NOW");
+    $("drop-sub").textContent = armedDrop ? "ARMED - TAP TO CANCEL" : (!quant ? "NOW" : (st.bar ? "ON NEXT 1" : "NOW - NO GRID"));
     $("drop").className = "huge red" + (armedDrop ? " armed" : "");
     // pads
     Array.prototype.forEach.call($("pads").children, function (b) {
@@ -265,18 +267,13 @@
     $("a-" + k).addEventListener("change", function (e) { api("/api/auto", { key: k, value: e.target.checked }); });
   });
 
-  // choix de la couche visee par les pads et du moment du drop
-  function segment(id, attr, set) {
-    $(id).addEventListener("click", function (e) {
-      var b = e.target.closest("button"); if (!b) return;
-      set(b.dataset[attr]); buzz(10);
-      Array.prototype.forEach.call($(id).children, function (x) { x.className = (x === b) ? "on" : ""; });
-      if (last) render(last);
-    });
-  }
-  segment("target", "target", function (v) { target = v; });
-  segment("drop-at", "at", function (v) { dropAt = v; keep("cr_dropat", v); });
-  Array.prototype.forEach.call($("drop-at").children, function (b) { b.className = (b.dataset.at === dropAt) ? "on" : ""; });
+  // choix de la couche visee par les pads
+  $("target").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    target = b.dataset.target; buzz(10);
+    Array.prototype.forEach.call($("target").children, function (x) { x.className = (x === b) ? "on" : ""; });
+    if (last) render(last);
+  });
   $("quant").addEventListener("click", function () { quant = !quant; keep("cr_quant", quant ? "1" : "0"); buzz(10); if (last) render(last); });
 
   // pads : bascule ; un pad arme pour le prochain 1 s'annule d'un second appui
@@ -285,14 +282,14 @@
     var fx = b.dataset.fx;
     buzz(20);
     if (last.armed.indexOf(fx) >= 0) { api("/api/cancel", { what: fx }); return; }
-    api("/api/fx", { fx: fx, on: !padOn(last, fx), target: target, at: quant ? "next_one" : "now" });
+    api("/api/fx", { fx: fx, on: !padOn(last, fx), target: target, at: when() });
   });
 
   // build : lance la montee ; drop : au prochain 1 (arme, un second appui annule) ou tout de suite
   tap("build", function () { if (!last || last.build <= 0) api("/api/build", { action: "start" }); });
   $("drop").addEventListener("click", function () {
     if (last && last.armed.indexOf("drop") >= 0) { buzz(20); api("/api/cancel", { what: "drop" }); return; }
-    buzz([60, 40, 120]); api("/api/build", { action: "drop", at: dropAt });
+    buzz([60, 40, 120]); api("/api/build", { action: "drop", at: when() });
   });
   $("drop").addEventListener("contextmenu", function (e) { e.preventDefault(); });
 
