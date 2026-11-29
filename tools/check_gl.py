@@ -18194,13 +18194,13 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes")
 
 
 SUITE = (
-    "check_reader", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
+    "check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_core_purity", "check_engine_layer",
@@ -18304,6 +18304,47 @@ def write_step_summary(durations: dict, title: str) -> None:
         pass
 
 
+def check_programmes_partages() -> None:
+    print("Programmes GLSL partages entre Renderers (#272) : un seul compilateur par contexte pour les tests")
+    from engine import programs
+
+    class Ctx:                                      # faux contexte : compte les programmes crees
+        def __init__(self):
+            self.made = []
+
+        def program(self, vertex_shader, fragment_shader):
+            prog = object()
+            self.made.append((vertex_shader, fragment_shader, prog))
+            return prog
+
+    class Boom(Ctx):
+        def program(self, vertex_shader, fragment_shader):
+            raise RuntimeError("compilation impossible")
+
+    old = programs.SHARE
+    try:
+        programs.SHARE = False
+        c0 = Ctx()
+        check(programs.make_program(c0, "v", "f") is not programs.make_program(c0, "v", "f") and len(c0.made) == 2,
+              "programmes: sans partage (le vrai programme), un programme neuf a chaque appel")
+        programs.SHARE = True
+        c1, c2 = Ctx(), Ctx()
+        p1 = programs.make_program(c1, "v", "f")
+        check(programs.make_program(c1, "v", "f") is p1 and len(c1.made) == 1, "programmes: avec partage, memes sources = meme programme, un seul compile")
+        check(programs.make_program(c1, "v", "g") is not p1 and len(c1.made) == 2, "programmes: avec partage, des sources differentes = un autre programme")
+        check(programs.make_program(c2, "v", "f") is not p1 and len(c2.made) == 1,
+              "programmes: avec partage, chaque contexte a les siens (jamais reutilise dans un autre contexte)")
+        c3 = Boom()
+        try:
+            programs.make_program(c3, "v", "mauvais")
+            raised = False
+        except RuntimeError:
+            raised = True
+        check(raised and not c3.__dict__.get("_casual_programs"), "programmes: une erreur de compilation n'est pas gardee (le suivant reessaie)")
+    finally:
+        programs.SHARE = old
+
+
 def check_groupes() -> None:
     print("Suite : table des verifications, groupes et options (CI en parallele)")
     import inspect
@@ -18358,6 +18399,8 @@ def main() -> None:
     except ValueError as exc:
         print(f"Options : {exc}")
         sys.exit(2)
+    from engine import programs as gl_programs
+    gl_programs.SHARE = True                  # #272 : les programmes GLSL sont compiles une fois par contexte (llvmpipe : ~7 s chacun), pas a chaque Renderer
     if SANS_GPU:
         for name in PURES:
             globals()[name]()

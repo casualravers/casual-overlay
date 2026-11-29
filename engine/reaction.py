@@ -10,6 +10,7 @@ from pathlib import Path
 
 from core import reaction as rc
 from engine.deps import moderngl, np
+from engine.programs import make_program
 
 
 class ReactionDiffusion:
@@ -17,18 +18,18 @@ class ReactionDiffusion:
         self.ctx = ctx
         vert = (shader_dir / "quad.vert").read_text(encoding="utf-8")
         frag = (shader_dir / "rd_step.frag").read_text(encoding="utf-8")
-        self.prog = ctx.program(vertex_shader=vert, fragment_shader=frag)
+        self.prog = make_program(ctx, vert, frag)
         self.vao = ctx.vertex_array(self.prog, [(vbo, "2f", "in_pos")])
         zfrag = (shader_dir / "rd_zone.frag").read_text(encoding="utf-8")
-        self.zone_prog = ctx.program(vertex_shader=vert, fragment_shader=zfrag)
+        self.zone_prog = make_program(ctx, vert, zfrag)
         self.zone_vao = ctx.vertex_array(self.zone_prog, [(vbo, "2f", "in_pos")])
         copy_frag = ("#version 330\nuniform sampler2D u_src;\nin vec2 v_uv;\nout vec4 o;\n"
                      "void main() { o = texture(u_src, v_uv); }\n")      # recopie bilineaire (changement de taille de la grille)
-        self.copy_prog = ctx.program(vertex_shader=vert, fragment_shader=copy_frag)
+        self.copy_prog = make_program(ctx, vert, copy_frag)
         self.copy_vao = ctx.vertex_array(self.copy_prog, [(vbo, "2f", "in_pos")])
         smooth_frag = ("#version 330\nuniform sampler2D u_state;\nuniform sampler2D u_shown;\nuniform float u_alpha;\nin vec2 v_uv;\nout vec4 o;\n"
                        "void main() { vec2 s = texture(u_state, v_uv).rg; vec2 d = texture(u_shown, v_uv).rg; o = vec4(mix(d, s, u_alpha), 0.0, 1.0); }\n")
-        self.smooth_prog = ctx.program(vertex_shader=vert, fragment_shader=smooth_frag)   # affichage lisse (issue #189) : rattrape l'etat
+        self.smooth_prog = make_program(ctx, vert, smooth_frag)   # affichage lisse (issue #189) : rattrape l'etat
         self.smooth_vao = ctx.vertex_array(self.smooth_prog, [(vbo, "2f", "in_pos")])
         self.disp_tex: list = []                              # affichage lisse, ping-pong (meme format que l'etat) ; vide = pas de lissage
         self.disp_fbo: list = []

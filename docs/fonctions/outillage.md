@@ -117,3 +117,13 @@ son dossier, utilise `python\python.exe` puis `.venv\Scripts\python.exe` ; s'ils
 console ouverte (`pause`) si le programme sort avec un code d'erreur. Fichier en ASCII + CRLF (accents
 interdits, comme le reste). Une sortie anormale isolee (code -1073740022) a ete vue une fois au tout premier
 lancement, non reproduite sur 17 lancements suivants.
+
+**Programmes GLSL partages dans les tests (#272)** : avec l'OpenGL logiciel de la CI (Mesa llvmpipe), le premier dessin d'un programme compile son shader (~7 s pour
+`scene.frag`, mesure), et chaque `Renderer` neuf (ou simulation du labyrinthe) recreait tous ses programmes : `check_bg_stochastic` (140 rendus) prenait **1003 s** et
+le groupe `fond` 23 min. `engine/programs.py` (`make_program(ctx, vertex, fragment)`, drapeau `SHARE`) garde les programmes de meme source DANS le contexte OpenGL
+(ils disparaissent avec lui, jamais reutilises d'un contexte a l'autre) ; `tools/check_gl.py` met `SHARE = True` au debut de `main`, le vrai programme garde `False`
+(un programme neuf a chaque appel). Resultat mesure en reproduisant la CI sur le poste de dev : `check_bg_stochastic` 1003 s -> 21 s, `check_bg_labyrinthe` 386 -> 82 s,
+`check_reaction_sim` 213 -> 127 s, `check_rd_cover` 95 -> 30 s ; memes assertions, memes seuils. Verification : `check_programmes_partages` (pure). **Piege** : sur une carte
+graphique reelle un `Renderer` neuf coute 5 ms, donc rien de tout cela ne se voit en local ; pour mesurer le temps de la CI il faut le meme OpenGL logiciel : telecharger
+`mesa3d-<version>-release-msvc.7z` (version de `.github/actions/mesa`), poser `opengl32.dll` et `libgallium_wgl.dll` a cote d'une COPIE de `python.exe` (jamais dans le Python
+du poste), avec `GALLIUM_DRIVER=llvmpipe`, `MESA_GL_VERSION_OVERRIDE=4.6`, `MESA_GLSL_VERSION_OVERRIDE=460`, `PYTHONHOME` et `PYTHONPATH` vers l'environnement virtuel.
