@@ -12,7 +12,8 @@ import urllib.request
 
 from core import doodles as dd
 from core import sessionlog
-from engine.deps import PIL_Image, PIL_ImageOps
+from engine import doodle_frame
+from engine.deps import PIL_Image, PIL_ImageOps, np
 from engine.render import _premultiplied
 
 
@@ -28,15 +29,25 @@ def http_get(url: str) -> bytes:
         return resp.read(dd.MAX_BYTES + 1)
 
 
-def decode(data: bytes):
-    """Octets PNG / JPEG -> (tableau uint8 RGBA premultiplie, largeur, hauteur). Leve ValueError avec la raison si le fichier est refuse."""
+FRAME_MAX_SIDE = 2048                                # une photo encadree est ramenee a 2048 px au plus (le cadre double la memoire, l'ecran n'en montre qu'une fraction)
+
+
+def decode(data: bytes, frame: str = "none"):
+    """Octets PNG / JPEG -> (tableau uint8 RGBA premultiplie, largeur, hauteur). Leve ValueError avec la raison si le fichier est refuse.
+    `frame` : style de cadre (`core.doodles.FRAMES`) ajoute autour d'une PHOTO (pas d'un texte ni d'un dessin detoure) : l'image rendue est plus grande (#276)."""
     try:
         img = PIL_Image.open(io.BytesIO(data))
         why = dd.check_size(*img.size)          # avant tout decodage : une image enorme ne charge pas la memoire
         if why:
             raise ValueError(why)
         img = PIL_ImageOps.exif_transpose(img)   # photos : orientation du telephone
-        arr = _premultiplied(img.convert("RGBA"))
+        img = img.convert("RGBA")
+        frame = dd.coerce_frame(frame)
+        if frame != "none" and dd.frame_applies(float((np.asarray(img)[..., 3] < 250).mean())):
+            if max(img.size) > FRAME_MAX_SIDE:
+                img.thumbnail((FRAME_MAX_SIDE, FRAME_MAX_SIDE), getattr(PIL_Image, "LANCZOS", 1))
+            img = doodle_frame.add_frame(img, frame)
+        arr = _premultiplied(img)
     except ValueError:
         raise
     except Exception as exc:                     # decodage impossible, image tronquee, bombe de decompression...
@@ -128,7 +139,7 @@ class DoodleFeed:
             sessionlog.event(f"Doodles : fichier ignore - {line}")
         for name, data in good:
             try:
-                rgba, w, h = decode(data)
+                rgba, w, h = decode(data, self.s.params.get("doodle_frame", "none"))
             except ValueError as exc:
                 sessionlog.event(f"Doodles : fichier ignore - {name} : {exc}")
                 continue

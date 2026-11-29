@@ -25,6 +25,9 @@ OUTRO_S = 0.9                 # disparition : les blocs s'eteignent un a un
 MAX_HEIGHT_FRAC = 0.45        # hauteur maximale d'une photo (fraction de la hauteur de l'ecran)
 TEXT_HEIGHT_FRAC = 0.30       # hauteur d'un media decoupe (texte, dessin : beaucoup de transparence) : plus petit, il est deja lisible
 CUTOUT_SHARE = 0.10           # part de pixels transparents au-dela de laquelle un media est un texte / dessin et non une photo
+FRAMES = ("none", "noir", "bois")   # cadre des photos (#276) : aucun, bordure noire fine, bois sombre a filet or
+FRAME_SHARE = {"noir": 0.025, "bois": 0.10}     # marge par cote, en part du petit cote de la photo
+FRAME_MIN_PX = {"noir": 2, "bois": 12}          # ...et jamais moins (un petit media garde un cadre lisible)
 DUP_MEMORY = 64               # contenus des derniers fichiers affiches gardes pour reperer un fichier envoye deux fois (#108)
 CONFIG_NAME = "depot.json"
 
@@ -198,6 +201,24 @@ def place(rng, aspect: float, screen_aspect: float, max_height: float = MAX_HEIG
 def height_for(transparent_share: float) -> float:
     """Hauteur maximale d'un media selon la part de ses pixels transparents : une photo (opaque) est grande, un texte ou un dessin detoure reste a sa taille d'origine."""
     return TEXT_HEIGHT_FRAC if float(transparent_share) > CUTOUT_SHARE else MAX_HEIGHT_FRAC
+
+
+def coerce_frame(value) -> str:
+    """Style de cadre valide ("none" si inconnu), sans tenir compte de la casse."""
+    v = str(value).strip().lower() if value is not None else ""
+    return v if v in FRAMES else "none"
+
+
+def frame_margin(w: int, h: int, style: str) -> int:
+    """Marge (px) ajoutee de chaque cote d'une photo w x h pour ce style de cadre ; 0 sans cadre ou pour un style inconnu."""
+    if style not in FRAME_SHARE:
+        return 0
+    return max(FRAME_MIN_PX[style], int(round(FRAME_SHARE[style] * min(int(w), int(h)))))
+
+
+def frame_applies(transparent_share: float) -> bool:
+    """Une photo (au plus CUTOUT_SHARE de pixels transparents) est encadree ; un texte ou un dessin detoure ne l'est jamais."""
+    return float(transparent_share) <= CUTOUT_SHARE
 
 
 def alpha(age: float, life: float = LIFE_S, fade_in: float = FADE_IN_S, fade_out: float = FADE_OUT_S) -> float:

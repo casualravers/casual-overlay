@@ -1598,6 +1598,7 @@ def check_gui() -> None:
     check(out.get("a2w_apply") == (True, True) and out.get("a2w_clear") is None,
           "medias (GUI): appliquer l'entree pose ses videos dans le panneau Snap (celles de la scene gardees) ; retirer la rend",
           str((out.get("a2w_apply"), out.get("a2w_clear"))))
+    check(out.get("frame_gui") == (1, ["bois", "noir", "none"]), "cadre des photos (GUI, #276): menu a cote de Recuperer les medias, il pilote doodle_frame", str(out.get("frame_gui")))
     check(out.get("doodle_gui") == (1, 0.0, 1.0, 0.0), "doodles (GUI): case Recuperer les medias dans Affichage, desactivee par defaut, pilote doodle_on", str(out.get("doodle_gui")))
     check(out.get("diag_gui") == (True, True, True, "Button", "Diagnostic"),
           "diagnostic (GUI): bouton Diagnostic (Affichage) qui montre le rapport", str(out.get("diag_gui")))
@@ -10077,6 +10078,13 @@ def gui_diag_steps(c, s, out) -> None:
     if boxes:
         boxes[0].invoke()
     out["doodle_gui"] = (len(boxes), before, on, float(s.params["doodle_on"]))
+    fmenus = [w for w in _desc(c["aff_frame"]) if w.winfo_class() == "Menubutton" and w.cget("text") == "Sans cadre"]
+    fseen = []
+    if fmenus:
+        for i in (2, 1, 0):                                         # Bois et or, Bordure noire, Sans cadre (menu du cadre des photos, #276)
+            fmenus[0]["menu"].invoke(i)
+            fseen.append(s.params["doodle_frame"])
+    out["frame_gui"] = (len(fmenus), fseen)
     # --- rapport de bug (issue #136) : bouton a cote de Diagnostic ; description demandee ; zip ecrit dans un fil ; annuler = rien
     import zipfile
     bug_dir = Path(tempfile.mkdtemp(prefix="casual-bug-gui-"))
@@ -11578,8 +11586,20 @@ def check_masters() -> None:
           "symetrie: quatre quadrants (miroirs horizontal et vertical)")
     kal = render(quiet, overlay_master=0.0, comp_sym=4, comp_seg=6)
     check(not np.array_equal(kal, plain) and 20 < kal.mean() < 235, "kaleidoscope: image repliee, ni noire ni saturee", f"{kal.mean():.0f}")
+    # pixelisation (#277) : blocs de 2 a 8 px ECRAN, echelle logarithmique (2 x 4^curseur), meme taille quelle que soit la resolution ; mesure sur du bruit
+    # (un pixel = une valeur) : longueur mediane des plages de valeurs egales sur une ligne
+    r.video_tex.write(np.random.default_rng(5).integers(0, 256, (size[1], size[0], 3), dtype=np.uint8).tobytes())
+
+    def run_median(img) -> float:
+        row = img[10, :, 0]
+        cuts = np.flatnonzero(np.diff(row) != 0)
+        return float(np.median(np.diff(np.concatenate(([-1], cuts, [len(row) - 1])))))
+    runs = {u: run_median(render(quiet, overlay_master=0.0, comp_pix=u)) for u in (0.0, 0.01, 0.5, 1.0)}
+    check(runs[0.0] <= 1.2 and 1.8 <= runs[0.01] <= 2.4 and 3.5 <= runs[0.5] <= 4.5 and 7.0 <= runs[1.0] <= 9.0,
+          "pixelisation: le curseur va de 2 px (debut) a 8 px (fin), 4 px au milieu (echelle logarithmique), aucune a 0", str(runs))
+    r.video_tex.write(grad.tobytes())
     pix = render(quiet, overlay_master=0.0, comp_pix=1.0)
-    check(len(np.unique(pix[10, :, 0])) <= 45 < len(np.unique(plain[10, :, 0])), "pixelisation: l'image est decoupee en gros blocs",
+    check(len(np.unique(pix[10, :, 0])) <= 45 < len(np.unique(plain[10, :, 0])), "pixelisation: l'image est decoupee en blocs",
           f"{len(np.unique(pix[10, :, 0]))} / {len(np.unique(plain[10, :, 0]))}")
     check(not np.array_equal(render(quiet, overlay_master=0.0, comp_warp=1.0), plain), "deformation globale: l'image est deformee")
     check(np.array_equal(render(quiet, overlay_master=0.0, comp_sym=0, comp_pix=0.0, comp_warp=0.0, comp_trail=0.0), plain),
@@ -13264,6 +13284,53 @@ def check_doodles() -> None:
     arr, w, h = feed_mod.decode(png_bytes(4, 2, (255, 0, 0, 128)))
     check((w, h) == (4, 2) and tuple(arr[0, 0]) == (128, 0, 0, 128), "decodage: RGBA a alpha premultiplie", str(tuple(arr[0, 0])))
 
+    # --- cadre des photos (#276) : bordure noire fine ou cadre de tableau en bois sombre a filet or, ajoute AUTOUR de la photo au decodage (il passe donc
+    # dans la passe du logo avec tous ses effets) ; jamais sur un texte ou un dessin detoure
+    check(dd.FRAMES == ("none", "noir", "bois") and dd.frame_margin(100, 60, "none") == 0 and dd.frame_margin(100, 60, "inconnu") == 0,
+          "cadre: trois styles (aucun, noir, bois), un style inconnu = aucun cadre")
+    check(dd.frame_margin(1000, 600, "noir") == 15 and dd.frame_margin(1000, 600, "bois") == 60 and dd.frame_margin(1000, 1200, "bois") == 100
+          and dd.frame_margin(8, 8, "noir") == 2 and dd.frame_margin(8, 8, "bois") == 12,
+          "cadre: marge par cote proportionnelle au petit cote de la photo (noir 2,5 %, bois 10 %), jamais sous 2 et 12 px",
+          str((dd.frame_margin(1000, 600, "noir"), dd.frame_margin(1000, 600, "bois"), dd.frame_margin(8, 8, "bois"))))
+    check(dd.frame_applies(0.0) and dd.frame_applies(dd.CUTOUT_SHARE) and not dd.frame_applies(0.5), "cadre: une photo en a un, un texte ou un dessin detoure (> 10 % transparent) non")
+    check(dd.coerce_frame("noir") == "noir" and dd.coerce_frame("BOIS") == "bois" and dd.coerce_frame("x") == "none" and dd.coerce_frame(None) == "none",
+          "cadre: valeur inconnue = aucun")
+    photo = gl.PIL_Image.new("RGBA", (200, 100), (120, 130, 140, 255))
+    pbuf = io.BytesIO()
+    photo.save(pbuf, "PNG")
+    pbytes = pbuf.getvalue()
+    plain, pw, ph = feed_mod.decode(pbytes)
+    arr0, w0, h0 = feed_mod.decode(pbytes, "none")
+    check((w0, h0) == (200, 100) and (arr0 == plain).all(), "cadre: style aucun = image d'origine, octet pour octet")
+    mn = dd.frame_margin(200, 100, "noir")
+    arrn, wn, hn = feed_mod.decode(pbytes, "noir")
+    check((wn, hn) == (200 + 2 * mn, 100 + 2 * mn) and tuple(arrn[0, 0]) == (0, 0, 0, 255) and tuple(arrn[mn - 1, wn // 2]) == (0, 0, 0, 255)
+          and tuple(arrn[mn, mn]) == (120, 130, 140, 255) and tuple(arrn[hn // 2, wn // 2]) == (120, 130, 140, 255),
+          "cadre noir: la photo est entouree d'une bordure noire opaque, ses pixels sont intacts", str((wn, hn, mn, tuple(arrn[0, 0]), tuple(arrn[mn, mn]))))
+    mb = dd.frame_margin(200, 100, "bois")
+    arrb, wb, hb = feed_mod.decode(pbytes, "bois")
+    ring = [arrb[y, x] for y in range(hb) for x in range(wb) if not (mb <= y < hb - mb and mb <= x < wb - mb)]
+    ring_a = gl.np.array(ring)
+    gold = int(((ring_a[:, 0] > 170) & (ring_a[:, 1] > 120) & (ring_a[:, 2] < 110)).sum())
+    dark = int(((ring_a[:, 0] < 70) & (ring_a[:, 1] < 50) & (ring_a[:, 2] < 40)).sum())
+    check((wb, hb) == (200 + 2 * mb, 100 + 2 * mb) and (ring_a[:, 3] == 255).all() and tuple(arrb[0, wb // 2])[:3] != (120, 130, 140)
+          and tuple(arrb[mb, mb]) == (120, 130, 140, 255) and tuple(arrb[hb // 2, wb // 2]) == (120, 130, 140, 255)
+          and gold > 0.03 * len(ring) and dark > 0.15 * len(ring),
+          "cadre bois: bois sombre opaque avec des reflets d'or (billes, rosaces, filet), la photo est intacte",
+          f"{wb}x{hb} marge {mb}, or {gold} / sombre {dark} sur {len(ring)}")
+    cut = gl.PIL_Image.new("RGBA", (40, 40), (255, 0, 0, 255))
+    cut.paste((0, 0, 0, 0), (0, 0, 40, 20))
+    cbuf = io.BytesIO()
+    cut.save(cbuf, "PNG")
+    for style in ("noir", "bois"):
+        arrc, wc, hc = feed_mod.decode(cbuf.getvalue(), style)
+        check((wc, hc) == (40, 40), f"cadre {style}: un dessin detoure (moitie transparente) n'est pas encadre")
+    big = gl.PIL_Image.new("RGBA", (4000, 3000), (10, 20, 30, 255))
+    bbuf = io.BytesIO()
+    big.save(bbuf, "PNG")
+    arrg, wg, hg = feed_mod.decode(bbuf.getvalue(), "bois")
+    check(max(wg, hg) <= 2048 + 2 * dd.frame_margin(2048, 1536, "bois") and wg > hg, "cadre: une tres grande photo est ramenee a 2048 px avant d'etre encadree (memoire)", f"{wg}x{hg}")
+
     # --- position, opacite, mur
     rng = random.Random(7)
     inside = True
@@ -13428,6 +13495,19 @@ def check_doodles() -> None:
     fd.tick()
     check(fs.doodle_queue.empty() and "1 recu" in fs.status["doodles"], "fil: un fichier n'est affiche qu'une fois", fs.status["doodles"])
     check([n for n, _ in kept] == ["fresh.png"], "best of (#106): le fichier d'origine de chaque media affiche est garde, pas le fichier corrompu", str(kept))
+    # cadre des photos (#276) : le fil lit doodle_frame au moment de decoder ; un texte detoure n'est pas encadre
+    fs2, clock2 = FakeS(), {"t": 0.0}
+    files2 = {"old.png": png}
+    fd2 = feed_mod.DoodleFeed(fs2, config_loader=lambda: (cfg, ""), poll_s=5.0, clock=lambda: clock2["t"],
+                              post=lambda u, bd, h: _json.dumps([{"name": n, "created_at": f"2026-01-{i + 1:02d}"} for i, n in enumerate(files2)]),
+                              get=lambda url: files2[url.rsplit("/", 1)[1]])
+    fs2.params["doodle_on"], fs2.params["doodle_frame"] = 1.0, "noir"
+    fd2.tick()
+    files2.update({"photo.png": png, "texte.png": png_bytes(8, 8, (255, 255, 255, 0))})
+    clock2["t"] = 6.0
+    fd2.tick()
+    got2 = {g["name"]: (g["w"], g["h"]) for g in drain(fs2.doodle_queue)}
+    check(got2 == {"photo.png": (12, 12), "texte.png": (8, 8)}, "fil + cadre (#276): la photo arrive encadree (doodle_frame = noir), le texte detoure non", str(got2))
     live_files["__down__"] = True
     clock["t"] = 21.5
     fd.tick()
@@ -13500,6 +13580,10 @@ def check_doodles() -> None:
 
     # --- reglage : ni sauve, ni preset, ni scene, ni panique
     check("doodle_on" in gl.TRANSIENT_KEYS and gl.DEFAULT_PARAMS["doodle_on"] == 0.0, "reglage doodle_on: etat du moment, desactive par defaut")
+    check(gl.DEFAULT_PARAMS["doodle_frame"] == "none" and gl.coerce_params({"doodle_frame": "bois"})["doodle_frame"] == "bois"
+          and gl.coerce_params({"doodle_frame": "baroque"})["doodle_frame"] == "none" and "doodle_frame" not in gl.capture_overlay(dict(gl.DEFAULT_PARAMS, doodle_frame="bois"))
+          and "doodle_frame" not in gl.capture_background(dict(gl.DEFAULT_PARAMS, doodle_frame="bois")) and "doodle_frame" not in gl.TRANSIENT_KEYS,
+          "reglage doodle_frame (#276): aucun par defaut, valeur inconnue refusee, sauve avec les reglages, ni dans un preset ni dans une scene")
     pr = dict(gl.DEFAULT_PARAMS, doodle_on=1.0)
     check("doodle_on" not in gl.capture_overlay(pr) and "doodle_on" not in gl.capture_background(pr) and "doodle_on" not in gl.PANIC_RESET,
           "reglage doodle_on: absent des presets overlay / fond et de la panique")

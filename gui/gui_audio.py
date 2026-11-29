@@ -249,6 +249,19 @@ def install(c):
     doodle_check.pack(side="left", padx=(8, 0))
     Tooltip(doodle_check, "Recupere les doodles deposes sur le site (config : ~/.audio2wave/depot.json) et les affiche par-dessus la projection. "
                           "Seuls les fichiers apparus apres l'activation sont montres. Jamais enregistre dans un preset ni une scene.")
+    frame_labels = (("Sans cadre", "none"), ("Bordure noire", "noir"), ("Bois et or", "bois"))        # cadre des photos du public (#276)
+    frame_var = tk.StringVar(value=next((lab for lab, key in frame_labels if key == params.get("doodle_frame", "none")), frame_labels[0][0]))
+    frame_menu = tk.OptionMenu(frame, frame_var, *(lab for lab, _ in frame_labels))
+    a2w.style_option_menu(frame_menu)
+    frame_menu.pack(side="left", padx=(6, 0))
+    Tooltip(frame_menu, "Cadre des photos du public (pas des textes ni des dessins detoures) : bordure noire fine, ou cadre de tableau en bois sombre a filet or. "
+                        "Le cadre est ajoute autour de la photo, donc il recoit les memes effets qu'elle. S'applique aux photos qui arrivent apres le choix. "
+                        "Sauve avec les reglages, jamais dans un preset ni une scene.")
+
+    def on_frame_change(*_a) -> None:
+        params["doodle_frame"] = dict(frame_labels).get(frame_var.get(), "none")
+
+    frame_var.trace_add("write", on_frame_change)
 
     qr_row = tk.Frame(tab_aff)                       # QR code permanent dans un coin de la projection (pour que le public rejoigne le site)
     qr_row.grid(row=zone_aff.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
