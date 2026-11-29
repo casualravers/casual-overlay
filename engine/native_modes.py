@@ -26,6 +26,7 @@ from pathlib import Path
 import moderngl
 
 from engine.deps import np
+from engine.programs import make_program
 from engine.video import BgVideo
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "gl_shaders"
@@ -162,7 +163,7 @@ class ModeGL:
         self.vbo = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
         self.progs, self.vaos = {}, {}
         for name in ("pencil", "bars", "ridge"):
-            prog = ctx.program(vertex_shader=vert, fragment_shader=(SHADER_DIR / f"mode_{name}.frag").read_text(encoding="utf-8"))
+            prog = make_program(ctx, vert, (SHADER_DIR / f"mode_{name}.frag").read_text(encoding="utf-8"))
             self.progs[name] = prog
             self.vaos[name] = ctx.vertex_array(prog, [(self.vbo, "2f", "in_pos")])
         self.out_tex = ctx.texture(size, 3)

@@ -16,6 +16,7 @@ from core import params as core_params
 from core import reaction as rc
 from core import textfx
 from engine.deps import moderngl, np
+from engine.programs import make_program
 
 SEED_RADIUS = 2                       # rayon d'un germe, en cellules
 SEED = 7                              # graine fixe : la tuile est la meme a chaque calcul (elle est mise en cache)
@@ -94,7 +95,7 @@ class TextPattern:
         vert = (self.shader_dir / "quad.vert").read_text(encoding="utf-8")
         frag = (self.shader_dir / "textfill_step.frag").read_text(encoding="utf-8")
         try:
-            self.prog = self.ctx.program(vertex_shader=vert, fragment_shader=frag)
+            self.prog = make_program(self.ctx, vert, frag)
             self.vao = self.ctx.vertex_array(self.prog, [(self.vbo, "2f", "in_pos")])
             for dtype in ("f4", "f2"):
                 try:

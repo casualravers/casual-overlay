@@ -35,6 +35,7 @@ from core.textfx import FillClock, OlaClock, clean_fill, clean_ola, fill_times, 
 from engine.textfill import TextPattern
 from core import explain as core_explain
 from engine.deps import PIL_Image, PIL_ImageDraw, PIL_ImageFont, moderngl, np
+from engine.programs import make_program
 from engine.reaction import ReactionDiffusion
 from engine.video import LogoVideo
 
@@ -657,12 +658,12 @@ class Renderer:
         actif et ShaderError porte le message du compilateur."""
         try:
             vert = self._read("quad.vert")
-            scene = self.ctx.program(vertex_shader=vert, fragment_shader=self._read("scene.frag"))
-            post = self.ctx.program(vertex_shader=vert, fragment_shader=self._read("post.frag"))
-            holo = self.ctx.program(vertex_shader=vert, fragment_shader=self._read("holo.frag"))
-            holo_jfa = self.ctx.program(vertex_shader=vert, fragment_shader=self._read("holo_jfa.frag"))
-            foudre = self.ctx.program(vertex_shader=self._read("foudre.vert"), fragment_shader=self._read("foudre.frag"))
-            sto_field = self.ctx.program(vertex_shader=vert, fragment_shader=self._read("sto_field.frag"))
+            scene = make_program(self.ctx, vert, self._read("scene.frag"))
+            post = make_program(self.ctx, vert, self._read("post.frag"))
+            holo = make_program(self.ctx, vert, self._read("holo.frag"))
+            holo_jfa = make_program(self.ctx, vert, self._read("holo_jfa.frag"))
+            foudre = make_program(self.ctx, self._read("foudre.vert"), self._read("foudre.frag"))
+            sto_field = make_program(self.ctx, vert, self._read("sto_field.frag"))
         except Exception as exc:
             raise ShaderError(str(exc)) from exc
         self.scene_prog, self.post_prog, self.holo_prog, self.foudre_prog = scene, post, holo, foudre
@@ -1117,7 +1118,7 @@ class Renderer:
         x = gap if "gauche" in corner else width - side - gap
         y = gap if corner.startswith("bas") else height - side - gap          # origine GL en bas a gauche
         if self._qr_prog is None:
-            self._qr_prog = self.ctx.program(vertex_shader=self._QR_VERT, fragment_shader=self._QR_FRAG)
+            self._qr_prog = make_program(self.ctx, self._QR_VERT, self._QR_FRAG)
             self._qr_vao = self.ctx.vertex_array(self._qr_prog, [(self.vbo, "2f", "in_pos")])
         target.use()
         target.viewport = (x, y, side, side)
@@ -1139,7 +1140,7 @@ class Renderer:
         if w <= 0 or h <= 0:
             return
         if self._blit_prog is None:
-            self._blit_prog = self.ctx.program(vertex_shader=self._BLIT_VERT, fragment_shader=self._BLIT_FRAG)
+            self._blit_prog = make_program(self.ctx, self._BLIT_VERT, self._BLIT_FRAG)
             self._blit_vao = self.ctx.vertex_array(self._blit_prog, [(self.vbo, "2f", "in_pos")])
         target.use()
         target.viewport = (0, 0, dst_size[0], dst_size[1])
