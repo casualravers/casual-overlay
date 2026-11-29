@@ -1505,7 +1505,7 @@ def check_gui() -> None:
           str(out.get("x_phase_build")))
     check(out.get("x_rhythm_vj") == (True, True), "rythme (GUI): le VJ change de scene sur le drop detecte (reglage du set), pas quand il est coupe", str(out.get("x_rhythm_vj")))
     check(out.get("x_aff_stack") == (True,), "etendu (GUI): l'onglet Affichage reste au-dessus de la boite des onglets apres une reconstruction du panneau (jamais vide)", str(out.get("x_aff_stack")))
-    check(out.get("x_remote_bridge") == (True,) * 11, "telecommande (GUI): le pont execute les commandes du telephone dans le fil Tk (masters, auto, texte), refuse le changement de scene sous Verrou (409), publie l'etat, relache le strobe sans nouvelles, s'arrete proprement",
+    check(out.get("x_remote_bridge") == (True,) * 14, "telecommande (GUI): le pont execute les commandes du telephone dans le fil Tk (masters, auto, texte), refuse le changement de scene sous Verrou (409), publie l'etat, relache le strobe sans nouvelles, s'arrete proprement",
           str(out.get("x_remote_bridge")))
     check(out.get("x_tap") == (True, True, True), "tap tempo (GUI): quatre appuis a 120 BPM = tempo 100 %",
           str(out.get("x_tap")))
@@ -7007,11 +7007,15 @@ def check_remote_auth() -> None:
     check(got == 30 and rate.allow("s") and rate.allow("autre"), "telecommande: 30 commandes par seconde au plus, puis reprise", str(got))
     ok = [
         ("scene", {"index": 3}, {"cmd": "scene", "index": 3}), ("vj", {"action": "next"}, {"cmd": "vj", "action": "next"}),
-        ("lock", {}, {"cmd": "lock"}), ("strobe", {"down": True}, {"cmd": "strobe", "down": True}), ("build", {"action": "drop"}, {"cmd": "build", "action": "drop"}),
+        ("lock", {}, {"cmd": "lock"}), ("strobe", {"down": True}, {"cmd": "strobe", "down": True}), ("build", {"action": "drop"}, {"cmd": "build", "action": "drop", "at": "now"}),
+        ("build", {"action": "drop", "at": "next_one"}, {"cmd": "build", "action": "drop", "at": "next_one"}),
+        ("fx", {"fx": "wobble", "on": True, "target": "bg", "at": "next_one"}, {"cmd": "fx", "fx": "wobble", "on": True, "target": "bg", "at": "next_one"}),
+        ("cancel", {"what": "drop"}, {"cmd": "cancel", "what": "drop"}),
+        ("master", {"key": "sensitivity", "value": 9}, {"cmd": "master", "key": "sensitivity", "value": 4.0}),
         ("master", {"key": "react_master", "value": 1.5}, {"cmd": "master", "key": "react_master", "value": 1.5}),
         ("master", {"key": "bg_master", "value": 7}, {"cmd": "master", "key": "bg_master", "value": 1.0}),
         ("memory", {"slot": 10}, {"cmd": "memory", "slot": 10}), ("one", {}, {"cmd": "one"}), ("text", {"text": "DJ\x00 X\nY"}, {"cmd": "text", "text": "DJ X\nY"}),
-        ("auto", {"key": "strobe_auto", "value": 0}, {"cmd": "auto", "key": "strobe_auto", "value": False}), ("preview", {"on": True}, {"cmd": "preview", "on": True}),
+        ("auto", {"key": "strobe_auto", "value": 0}, {"cmd": "auto", "key": "strobe_auto", "value": False}),
     ]
     bad_all = True
     for name, body, want in ok:
@@ -7022,7 +7026,10 @@ def check_remote_auth() -> None:
     refused = [("nope", {}), ("scene", {"index": -1}), ("scene", {"index": "3"}), ("scene", {"index": True}), ("scene", {"index": 1, "x": 1}), ("scene", []),
                ("vj", {"action": "panic"}), ("strobe", {"down": "yes"}), ("master", {"key": "gpu_cap", "value": 1}), ("master", {"key": "tempo", "value": "1"}),
                ("master", {"key": "tempo", "value": float("nan")}), ("memory", {"slot": 0}), ("memory", {"slot": 11}), ("text", {"text": 5}), ("auto", {"key": "drop_auto", "value": 1}),
-               ("auto", {"key": "auto_phase", "value": 2}), ("lock", {"x": 1}), ("build", {"action": "panic"}), ("preview", {"on": "1"})]
+               ("auto", {"key": "auto_phase", "value": 2}), ("lock", {"x": 1}), ("build", {"action": "panic"}), ("preview", {"on": True}), ("build", {"action": "drop", "at": "later"}),
+               ("fx", {"fx": "panic", "on": True, "target": "bg", "at": "now"}), ("fx", {"fx": "glitch", "on": True, "target": "all", "at": "now"}),
+               ("fx", {"fx": "glitch", "on": "x", "target": "bg", "at": "now"}), ("fx", {"fx": "glitch", "on": True, "target": "bg"}),
+               ("fx", {"fx": "glitch", "on": True, "target": "bg", "at": "now", "x": 1}), ("cancel", {"what": "panic"}), ("master", {"key": "gpu_cap", "value": 1})]
     wrong = []
     for name, body in refused:
         try:
@@ -7062,8 +7069,8 @@ def check_remote_auth() -> None:
                         bpm=127.6, voyants={"phase": "p", "strobe": "s", "sources": "o"}, masters={"react_master": 1.234567, "gpu_cap": 1, "tempo": 1}, autos={"auto_phase": 1, "x": 1},
                         text="TEXTE", projection_open=True, msg="ok", build=0.5)
     js = rs.to_json(st)
-    check(st["v"] == 1 and st["bpm"] == 128 and len(st["set"]["scenes"][1]["n"]) == rs.MAX_NAME and "\x07" not in js and "gpu_cap" not in js and '"x"' not in js
-          and set(st) == {"v", "set", "vj", "phase", "bpm", "voyants", "masters", "autos", "text", "projection", "msg", "build", "preview", "memories"},
+    check(st["v"] == 2 and st["bpm"] == 128 and len(st["set"]["scenes"][1]["n"]) == rs.MAX_NAME and "\x07" not in js and "gpu_cap" not in js and '"x"' not in js
+          and set(st) == {"v", "set", "vj", "phase", "bpm", "voyants", "masters", "autos", "text", "projection", "msg", "build", "memories", "fx", "bar", "armed"},
           "etat telecommande: cles du contrat, nettoyage, aucune cle etrangere", js[:120])
     th3 = rs.build_state(scenes=[(0, "A", "a.jpg"), (1, "B")])["set"]["scenes"]
     check(th3[0]["t"] == "a.jpg" and th3[1]["t"] == "", "etat telecommande: jeton de vignette par scene (vide si pas d'apercu)", str(th3))
@@ -7428,6 +7435,62 @@ def check_qr_projection() -> None:
     check(r._qr[1] is texture_before or r._qr[0] == url, "qr: texture gardee tant que l'adresse ne change pas")
 
 
+def check_remote_fx() -> None:
+    print("Telecommande : pads d'effets et lancement sur le 1 (core/remote_fx.py, #180)")
+    from core import remote_fx as rf
+    from core import remote_state as rs
+    from core.rhythm import BeatGrid
+    from core.params import DEFAULT_PARAMS
+    import copy
+    p = copy.deepcopy(DEFAULT_PARAMS)
+    p["fx_on"], p["fxl_on"], p["fx_link"] = [0, 0, 0, 0, 1], [0, 0, 0, 0], 1.0
+    rf.set_fx(p, "wobble", True, "bg")
+    st = rf.fx_states(p)
+    check(p["fx_on"][0] == 1 and st["bg"]["wobble"] and st["logo"]["wobble"] and not st["bg"]["ripple"],
+          "pads: wobble sur le fond ; le logo, lie, le suit dans l'etat publie", str(st))
+    rf.set_fx(p, "glitch", True, "logo")
+    st = rf.fx_states(p)
+    check(p["fx_link"] == 0.0 and p["fxl_on"][3] == 1 and p["fxl_on"][0] == 1 and p["fx_on"][3] == 0 and st["logo"]["glitch"] and not st["bg"]["glitch"],
+          "pads: cible logo = le logo prend ses propres effets (delie, parti de l'etat du fond), le fond ne bouge pas", str((p["fx_on"], p["fxl_on"], p["fx_link"])))
+    rf.set_fx(p, "ripple", True, "both")
+    check(p["fx_on"][1] == 1 and p["fxl_on"][1] == 1, "pads: cible both = fond et logo", str((p["fx_on"], p["fxl_on"])))
+    rf.set_fx(p, "ripple", False, "bg")
+    check(p["fx_on"][1] == 0 and p["fxl_on"][1] == 1 and p["fx_on"][4] == 1, "pads: couper sur le fond ne touche ni le logo ni l'interrupteur logo (5e du fond)")
+    rf.set_fx(p, "halo", False, "logo")
+    rf.set_fx(p, "lightning", True, "bg")
+    st = rf.fx_states(p)
+    check(p["holo_on"] == 0.0 and p["strobe_kind"] == "foudre" and not st["halo"] and st["lightning"], "pads: halo (holo_on) et lightning (strobe_kind) ignorent la cible")
+    rf.set_fx(p, "lightning", False, "bg")
+    check(p["strobe_kind"] == "strobe", "pads: lightning coupe = retour au strobe")
+    g = BeatGrid()
+    check(rf.next_one(g, 10.0) is None and rf.next_one(None, 10.0) is None and rf.bar_position(g, 10.0) is None, "quantize: sans grille calee, pas de 1 a attendre")
+    g.anchor, g.period = 100.0, 0.5                      # 120 BPM : une mesure = 2 s, un 8 = 16 s
+    check(abs(rf.next_one(g, 100.7) - 102.0) < 1e-9 and abs(rf.next_one(g, 99.1) - 100.0) < 1e-9 and abs(rf.next_one(g, 102.0) - 104.0) < 1e-9,
+          "quantize: prochain 1 strictement apres l'instant (sur le 1 lui-meme : le suivant)", str((rf.next_one(g, 100.7), rf.next_one(g, 99.1))))
+    check(rf.bar_position(g, 100.1) == (1, 1) and rf.bar_position(g, 101.6) == (1, 4) and rf.bar_position(g, 102.1) == (2, 1)
+          and rf.bar_position(g, 100.0 + 16.2) == (1, 1) and rf.bar_position(g, 100.0 + 14.3) == (8, 1), "bar: compteur 1..8 puis retour a 1, temps 1..4",
+          str([rf.bar_position(g, t) for t in (100.1, 101.6, 102.1, 116.2, 114.3)]))
+    pend = rf.Pending()
+    cmd = {"cmd": "fx", "fx": "wobble", "on": True, "target": "bg", "at": "next_one"}
+    due = pend.arm("wobble", cmd, 100.7, g)
+    check(abs(due - 102.0) < 1e-9 and pend.keys() == ["wobble"] and pend.due(101.5, g) == [] and pend.keys() == ["wobble"],
+          "quantize: demande armee, rien avant le 1", str(due))
+    out = pend.due(102.0, g)
+    check(len(out) == 1 and out[0][0] == "wobble" and out[0][1]["fx"] == "wobble" and pend.keys() == [], "quantize: part sur le 1 et sort de la file")
+    pend.arm("drop", {"cmd": "build", "action": "drop", "at": "next_one"}, 100.7, g)
+    check(pend.cancel("drop") and not pend.cancel("drop") and pend.keys() == [] and pend.due(200.0, g) == [], "quantize: annulation (une seule fois), plus rien ne part")
+    check(pend.arm("x", cmd, 100.7, BeatGrid()) is None and pend.keys() == [], "quantize: sans grille calee, arm rend None (a executer tout de suite) et rien n'est garde")
+    pend.arm("a", cmd, 100.7, g)
+    pend.arm("a", dict(cmd, on=False), 100.9, g)
+    check(len(pend.items) == 1 and pend.items["a"][1]["on"] is False, "quantize: une demande par cle, la derniere remplace la precedente")
+    pend.arm("b", cmd, 100.7, g)
+    lost = BeatGrid()
+    check(sorted(k for k, _ in pend.due(100.8, lost)) == ["a", "b"], "quantize: grille perdue pendant l'attente = tout part au lieu de rester bloque")
+    s_ = rs.build_state(fx=rf.fx_states(p), bar=(3, 2), armed=["wobble", "drop"])
+    check(s_["bar"] == {"n": 3, "beat": 2} and s_["armed"] == ["drop", "wobble"] and set(s_["fx"]) == {"bg", "logo", "halo", "lightning"}
+          and rs.build_state()["bar"] is None and rs.build_state()["fx"]["halo"] is False, "etat telecommande: pads, mesure et demandes armees", str(s_["fx"]))
+
+
 def check_remote_page() -> None:
     print("Telecommande : page du telephone (gui/remote)")
     import re
@@ -7451,7 +7514,18 @@ def check_remote_page() -> None:
     check(api_used == set(ra.COMMANDS), "page telecommande: chaque commande de la liste blanche a son bouton, et le script n'en appelle aucune autre", str(sorted(api_used ^ set(ra.COMMANDS))))
     check("panic" not in js.lower() and "tap" not in api_used, "page telecommande: ni PANIQUE ni tap tempo")
     check("localStorage" not in js and "document.cookie" not in js, "page telecommande: le jeton reste en sessionStorage (ni cookie ni stockage durable)")
-    check({"react_master", "fx_master"} <= set(re.findall(r'id="m-([a-z_]+)"', html)), "page telecommande: Reactivite et Effets sont des curseurs de la page")
+    fader_keys = set(re.findall(r'\["([a-z_]+)", "[A-Z ]+", [0-9.]+, [0-9.]+', js))
+    check({"react_master", "fx_master", "hue_master", "sensitivity"} <= fader_keys and fader_keys <= set(ra.MASTER_KEYS),
+          "page telecommande: React, FX, Hue et Kick sont des curseurs de l'ecran Live, et chaque curseur est un master de la liste blanche", str(sorted(fader_keys)))
+    tabs_ = re.findall(r'data-tab="([a-z]+)"', html)
+    pads_ = re.findall(r'data-fx="([a-z]+)"', html)
+    check(tabs_ == ["live", "scenes", "memory", "setup"] and pads_ == ["wobble", "ripple", "glitch", "chroma", "halo", "lightning"]
+          and 'id="build"' in html and 'id="drop"' in html and 'id="strobe"' in html and 'data-target="bg"' in html and 'id="quant"' in html,
+          "page telecommande (#180): onglets LIVE / SCENES / MEMORY / SETUP, boutons Build et Drop separes, six pads, cible et quantize", str((tabs_, pads_)))
+    check("preview" not in js.lower() and "preview" not in html.lower() and "apercu" not in (js + html).lower() and 'lang="en"' in html,
+          "page telecommande (#180): plus d'apercu de l'ecran, page en anglais")
+    check('"/api/fx"' in js and "next_one" in js and '"/api/cancel"' in js and "soft takeover" in js,
+          "page telecommande (#180): pads sur le 1 (quantize) annulables, curseurs a reprise douce")
 
 
 def check_tempo() -> None:
@@ -8646,6 +8720,49 @@ def gui_expand_steps(c, s, out) -> None:
             rq_("POST", "/api/random", {"action": "toggle"}, sess_)
             pump_(0.5)
             rem_ok[9] = on_ and shown_ and c["scene_book"].vj()["order"] == "seq"
+            # #180 : pads d'effets (tout de suite, puis sur le 1 d'une grille simulee, puis annule), Build / Drop, curseur Kick
+            fx_save_ = (list(params["fx_on"]), list(params["fxl_on"]), params["fx_link"], params["holo_on"], params["strobe_kind"], params["sensitivity"])
+            params["fx_on"][0], params["fx_on"][3] = 0, 0
+            rq_("POST", "/api/fx", {"fx": "wobble", "on": True, "target": "bg", "at": "now"}, sess_)
+            rq_("POST", "/api/master", {"key": "sensitivity", "value": 2.5}, sess_)
+            pump_(0.4)
+            now_ok_ = params["fx_on"][0] == 1 and abs(params["sensitivity"] - 2.5) < 1e-6
+            from core.rhythm import BeatGrid as BeatGrid_
+            from types import SimpleNamespace as NS2_
+
+            class _Proxy_:
+                """Delegue tout a l'objet reel sauf ce qu'on remplace (le faux analyseur de ces tests n'a pas de rythme)."""
+                def __init__(self, real, **over):
+                    self.__dict__["_real"], self.__dict__["_over"] = real, over
+
+                def __getattr__(self, name):
+                    return self._over[name] if name in self._over else getattr(self._real, name)
+            real_audio_ = s.audio
+            grid_ = BeatGrid_()
+            s.audio = _Proxy_(real_audio_, analyzer=_Proxy_(real_audio_.analyzer, rhythm=NS2_(grid=grid_, bpm=None)))
+            armed_ok_ = fired_ok_ = cancel_ok_ = False
+            if grid_ is not None:
+                old_grid_ = (grid_.anchor, grid_.period, grid_.origin)
+                grid_.anchor, grid_.period, grid_.origin = time.monotonic() - 0.2, 0.5, "manuel"          # 120 BPM : le prochain 1 tombe dans 1,8 s
+                rq_("POST", "/api/fx", {"fx": "glitch", "on": True, "target": "bg", "at": "next_one"}, sess_)
+                pump_(0.5)
+                code_, body_ = rq_("GET", "/api/state", None, sess_)
+                st2_ = _js.loads(body_) if code_ == 200 else {}
+                armed_ok_ = params["fx_on"][3] == 0 and "glitch" in st2_.get("armed", []) and st2_.get("bar", {}).get("n") == 1
+                pump_(1.8)
+                fired_ok_ = params["fx_on"][3] == 1 and rc_.state["pending"].keys() == []
+                params["fx_on"][3] = 0
+                grid_.anchor = time.monotonic() - 0.2
+                rq_("POST", "/api/fx", {"fx": "glitch", "on": True, "target": "bg", "at": "next_one"}, sess_)
+                pump_(0.3)
+                rq_("POST", "/api/cancel", {"what": "glitch"}, sess_)
+                pump_(2.2)
+                cancel_ok_ = params["fx_on"][3] == 0 and rc_.state["pending"].keys() == []
+                grid_.anchor, grid_.period, grid_.origin = old_grid_
+            s.audio = real_audio_
+            rem_ok.extend([now_ok_, armed_ok_ and fired_ok_, cancel_ok_])
+            params["fx_on"][:], params["fxl_on"][:] = fx_save_[0], fx_save_[1]
+            params["fx_link"], params["holo_on"], params["strobe_kind"], params["sensitivity"] = fx_save_[2:]
             if bool(c["vj"]["state"]["running"]) != vj_before_:
                 c["vj"]["toggle"]()
             c["scene_book"].set_vj(order=order_before_, random=random_before_)
@@ -18078,7 +18195,7 @@ def only_fragile(labels: list[str]) -> bool:
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_core_purity", "check_engine_layer",
-         "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
+         "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes")
 
 
@@ -18093,7 +18210,7 @@ SUITE = (
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
-    "check_remote_page", "check_qrcode", "check_phase", "check_schedule", "check_palette", "check_stage_layout",
+    "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).

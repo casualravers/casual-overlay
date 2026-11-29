@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#2b1055">
+<meta name="theme-color" content="#0b0c0e">
 <title>Casual Remote</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -11,99 +11,94 @@
 </head>
 <body>
 <header id="top">
-  <span id="dot" class="dot off" title="connexion"></span>
-  <strong id="title">CASUAL REMOTE</strong>
-  <span id="bpm" class="chip">-- BPM</span>
-  <span id="phase" class="chip">...</span>
-  <span id="climb" class="chip">calme</span>
+  <div class="cell"><small>BPM</small><b id="bpm" class="amber">--</b></div>
+  <div class="cell"><small>PHASE</small><b id="phase">-</b></div>
+  <div class="cell grow"><small id="title">CASUAL REMOTE</small><b id="barnum">--<i> / 8</i></b></div>
+  <span id="dot" class="dot off" title="link"></span>
 </header>
-<div id="offline" hidden>PC INJOIGNABLE<small>reconnexion en cours... rien n'est envoye</small></div>
+<div id="bar8" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div id="offline" hidden>PC UNREACHABLE<small>reconnecting... nothing is sent</small></div>
 
 <main id="login" hidden>
-  <h1>Code magique</h1>
-  <p>Scanne le QR de l'ordi, ou tape le code a 6 chiffres :</p>
+  <h1>PAIRING CODE</h1>
+  <p>Scan the QR on the computer, or type the 6 digit code:</p>
   <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000">
-  <button id="go" class="big pink">C'est parti !</button>
+  <button id="go" class="big blue">CONNECT</button>
   <p id="loginmsg" class="warn"></p>
 </main>
 
 <main id="app" hidden>
-  <section id="tab-scenes" class="tab">
-    <img id="preview" alt="" hidden>
-    <div class="row">
-      <button id="vj-back" class="big blue">&#9664; Retour</button>
-      <button id="vj-toggle" class="big green">&#9654; VJ</button>
-      <button id="vj-next" class="big blue">Suite &#9654;</button>
+  <section id="tab-live" class="tab">
+    <div class="row two">
+      <button id="build" class="huge cue"><small id="build-sub">START THE CLIMB</small><span>BUILD</span><i id="buildbar"></i></button>
+      <button id="drop" class="huge red"><small id="drop-sub">ON NEXT 1</small><span id="drop-label">DROP</span></button>
     </div>
-    <div class="row">
-      <button id="lock" class="big amber">Verrou</button>
-      <button id="save-scene" class="big blue">Sauver la scene</button>
+    <button id="strobe" class="wide hold"><span>STROBE</span><small>HOLD</small></button>
+
+    <div class="bar-ctl">
+      <div class="seg" id="target">
+        <button data-target="bg" class="on">BG</button><button data-target="logo">LOGO</button><button data-target="both">BOTH</button>
+      </div>
+      <button id="quant" class="chip-btn on">QUANTIZE ON 1</button>
+      <button id="one" class="chip-btn">SET 1</button>
     </div>
-    <div class="row">
-      <button id="rnd-mode" class="big amber">Randomizer</button>
-      <button id="rnd-draw" class="big blue">Tirer</button>
-      <span id="remaining" class="chip wide"></span>
+    <div class="pads" id="pads">
+      <button data-fx="wobble">WOBBLE</button>
+      <button data-fx="ripple">RIPPLE</button>
+      <button data-fx="glitch">GLITCH</button>
+      <button data-fx="chroma">CHROMA</button>
+      <button data-fx="halo">HALO</button>
+      <button data-fx="lightning">LIGHTNING</button>
+    </div>
+    <div class="faders" id="faders-live"></div>
+  </section>
+
+  <section id="tab-scenes" class="tab" hidden>
+    <div class="row three">
+      <button id="vj-back" class="big line">&#9664; BACK</button>
+      <button id="vj-toggle" class="big line">&#9654; VJ</button>
+      <button id="vj-next" class="big line">NEXT &#9654;</button>
+    </div>
+    <div class="row three">
+      <button id="lock" class="big line">LOCK</button>
+      <button id="save-scene" class="big line">SAVE</button>
+      <button id="rnd-mode" class="big line">RANDOM</button>
+    </div>
+    <div class="row two">
+      <button id="rnd-draw" class="big line">DRAW NOW</button>
+      <span id="remaining" class="note"></span>
     </div>
     <div id="scenes" class="grid"></div>
   </section>
 
-  <section id="tab-macro" class="tab" hidden>
-    <div class="faders">
-      <label class="fader"><span>Reactivite</span><output id="o-react_master"></output><input type="range" orient="vertical" id="m-react_master" min="0" max="2" step="0.01"></label>
-      <label class="fader"><span>Effets</span><output id="o-fx_master"></output><input type="range" orient="vertical" id="m-fx_master" min="0" max="2" step="0.01"></label>
-    </div>
-    <div class="hsliders">
-      <label><span>Overlay</span><input type="range" id="m-overlay_master" min="0" max="1" step="0.01"></label>
-      <label><span>Fond</span><input type="range" id="m-bg_master" min="0" max="1" step="0.01"></label>
-      <label><span>Teinte</span><input type="range" id="m-hue_master" min="0" max="360" step="1"></label>
-      <label><span>Tempo</span><input type="range" id="m-tempo" min="0" max="2" step="0.01"></label>
-    </div>
-    <div class="row">
-      <button id="mem-1" class="big purple">1</button>
-      <button id="mem-2" class="big purple">2</button>
-      <button id="mem-3" class="big purple">3</button>
-      <button id="mem-4" class="big purple">4</button>
-      <button id="mem-5" class="big purple">5</button>
-    </div>
-    <div class="row">
-      <button id="mem-6" class="big purple">6</button>
-      <button id="mem-7" class="big purple">7</button>
-      <button id="mem-8" class="big purple">8</button>
-      <button id="mem-9" class="big purple">9</button>
-      <button id="mem-10" class="big purple">10</button>
-    </div>
+  <section id="tab-memory" class="tab" hidden>
+    <div class="mems" id="mems"></div>
   </section>
 
-  <section id="tab-boum" class="tab" hidden>
-    <button id="strobe" class="huge white">STROBE<small>maintiens</small></button>
-    <button id="drop" class="huge pink">MONTEE<small>appuie pour monter</small></button>
-    <div class="bar"><i id="buildbar"></i></div>
-    <button id="one" class="big blue">Temps 1</button>
-  </section>
-
-  <section id="tab-infos" class="tab" hidden>
-    <label class="field"><span>Texte du logo</span><textarea id="text" rows="3" maxlength="200"></textarea></label>
-    <button id="send-text" class="big green">Afficher le texte</button>
+  <section id="tab-setup" class="tab" hidden>
+    <div class="seg" id="drop-at">
+      <button data-at="next_one" class="on">DROP ON NEXT 1</button><button data-at="now">DROP NOW</button>
+    </div>
+    <div class="faders" id="faders-setup"></div>
+    <label class="field"><span>LOGO TEXT</span><textarea id="text" rows="3" maxlength="200"></textarea></label>
+    <button id="send-text" class="big line">SHOW TEXT</button>
     <div class="switches">
-      <label class="sw"><input type="checkbox" id="a-auto_phase"><span>Phases auto</span></label>
-      <label class="sw"><input type="checkbox" id="a-strobe_auto"><span>Strobe auto</span></label>
-      <label class="sw"><input type="checkbox" id="a-bpm_auto"><span>Tempo auto</span></label>
+      <label class="sw"><input type="checkbox" id="a-auto_phase"><span>AUTO PHASE</span></label>
+      <label class="sw"><input type="checkbox" id="a-strobe_auto"><span>AUTO STROBE</span></label>
+      <label class="sw"><input type="checkbox" id="a-bpm_auto"><span>AUTO TEMPO</span></label>
     </div>
-    <ul class="voyants">
-      <li id="v-phase"></li>
-      <li id="v-strobe"></li>
-      <li id="v-sources"></li>
-    </ul>
-    <label class="sw"><input type="checkbox" id="preview-on"><span>Apercu de l'ecran</span></label>
-    <p id="preview-note" class="muted"></p>
-    <label class="sw"><input type="checkbox" id="confirm-drop"><span>Confirmer le drop (2 appuis)</span></label>
+    <div class="voyants">
+      <h3>PHASE</h3><ul id="v-phase"></ul>
+      <h3>STROBE</h3><ul id="v-strobe"></ul>
+      <h3>SOURCES</h3><ul id="v-sources"></ul>
+    </div>
   </section>
 
   <nav id="tabs">
-    <button data-tab="scenes" class="on">SCENES</button>
-    <button data-tab="macro">MACRO</button>
-    <button data-tab="boum">BOUM</button>
-    <button data-tab="infos">INFOS</button>
+    <button data-tab="live" class="on">LIVE</button>
+    <button data-tab="scenes">SCENES</button>
+    <button data-tab="memory">MEMORY</button>
+    <button data-tab="setup">SETUP</button>
   </nav>
 </main>
 <script src="/app.js"></script>

@@ -13,13 +13,12 @@ from __future__ import annotations
 
 import os
 import queue
-import tempfile
 import time
 import tkinter as tk
 from pathlib import Path
 
 import audio2wave_gl as gl
-from core import qrcode, remote_auth, remote_state, sessionlog
+from core import qrcode, remote_auth, remote_fx, remote_state, sessionlog
 from core import scenes as scenes_mod
 from engine import remote as rem
 
@@ -27,9 +26,6 @@ PAGE_DIR = Path(__file__).resolve().parent / "remote"
 POLL_MS = 100
 PUBLISH_EVERY_S = 0.2
 STROBE_KEEPALIVE_S = 1.5          # le telephone renvoie « appui » toutes les 0,5 s : sans nouvelles, le strobe se relache
-PREVIEW_EVERY_S = 5.0             # au plus une capture toutes les 5 s
-PREVIEW_WIDTH = 480
-GPU_LIMIT = 0.8                   # pas de capture si le GPU depasse 80 % du budget d'une image
 
 
 def install(c):
@@ -43,9 +39,7 @@ def install(c):
     Tooltip = c.Tooltip
     box = c.remote_box
     st: dict = {"access": remote_auth.Access(), "server": None, "snapshot": {"v": remote_state.VERSION}, "published": 0.0, "strobe_held": False,
-                "strobe_until": 0.0, "preview_on": False, "preview_at": 0.0, "preview_note": "", "dialog": None, "msg": "", "last_label": None, "thumbs": {}}
-    preview_final = Path(tempfile.gettempdir()) / f"casual_remote_preview_{os.getpid()}.jpg"
-    preview_new = preview_final.with_name(preview_final.stem + ".new.jpg")
+                "strobe_until": 0.0, "dialog": None, "msg": "", "last_label": None, "thumbs": {}, "pending": remote_fx.Pending(), "fire_job": None}
     if getattr(s, "remote_requests", None) is None:
         s.remote_requests = queue.SimpleQueue()
     requests = s.remote_requests
@@ -75,6 +69,13 @@ def install(c):
             return None
         return data if len(data) < 300_000 and data[-2:] == b"\xff\xd9" else None
 
+    def grid():
+        """La grille du temps (« 1 » de la mesure) de l'analyse audio, ou None : sans elle, rien ne peut etre cale sur le 1."""
+        try:
+            return s.audio.analyzer.rhythm.grid
+        except Exception:
+            return None
+
     # ---- etat publie
     def snapshot() -> dict:
         rows = scene_book.rows()
@@ -93,7 +94,8 @@ def install(c):
             randomizer=scene_book.vj()["order"] == "alea",
             phase=s.status.get("phase_info"), bpm=c.detected_bpm(), voyants=voyants, masters=masters, autos=autos,
             text=params.get("text_content", ""), projection_open=bool(proj is not None and proj.running()), msg=scene_msg.get(),
-            build=params.get("build", 0.0), preview_on=st["preview_on"], preview_note=st["preview_note"], memories=memory_names())
+            build=params.get("build", 0.0), memories=memory_names(), fx=remote_fx.fx_states(params),
+            bar=remote_fx.bar_position(grid(), time.monotonic()), armed=st["pending"].keys())
 
     # ---- commandes (fil HTTP -> file) puis execution (fil Tk)
     def command_in(cmd: dict):
@@ -155,8 +157,20 @@ def install(c):
             if cmd["action"] == "start":
                 if float(params.get("build", 0.0)) <= 0.0:
                     c.start_build()
+            elif cmd["at"] == "next_one":
+                arm_or_run(remote_fx.DROP_KEY, cmd)
             else:
+                st["pending"].cancel(remote_fx.DROP_KEY)
                 c.do_drop()
+        elif name == "fx":
+            if cmd["at"] == "next_one":
+                arm_or_run(cmd["fx"], cmd)
+            else:
+                st["pending"].cancel(cmd["fx"])
+                run_fx(cmd)
+        elif name == "cancel":
+            if st["pending"].cancel(cmd["what"]):
+                scene_msg.set(f"Telecommande : {cmd['what']} annule")
         elif name == "master":
             params[cmd["key"]] = cmd["value"]
             c.sync_master_panel()
@@ -179,50 +193,47 @@ def install(c):
         elif name == "auto":
             params[cmd["key"]] = 1.0 if cmd["value"] else 0.0
             c.sync_master_panel()
-        elif name == "preview":
-            st["preview_on"] = cmd["on"]
-            st["preview_at"] = 0.0
-            st["preview_note"] = ""
-            if not cmd["on"]:
-                drop_preview_files()
 
-    def drop_preview_files() -> None:
-        for p in (preview_final, preview_new):
+    # ---- pads d'effets et « sur le 1 » (#180)
+    def run_fx(cmd: dict) -> None:
+        remote_fx.set_fx(params, cmd["fx"], cmd["on"], cmd["target"])
+        c.sync_widgets()
+
+    def run_now(cmd: dict) -> None:
+        if cmd["cmd"] == "fx":
+            run_fx(cmd)
+        else:
+            c.do_drop()
+
+    def arm_or_run(key: str, cmd: dict) -> None:
+        """Arme la demande pour le prochain 1 de la grille ; sans grille calee, elle part tout de suite (le telephone voit le message)."""
+        now = time.monotonic()
+        due = st["pending"].arm(key, cmd, now, grid())
+        if due is None:
+            scene_msg.set("Telecommande : pas de grille (Temps 1), lance tout de suite")
+            run_now(cmd)
+            return
+        schedule_fire(due - now)
+
+    def fire_due() -> None:
+        st["fire_job"] = None
+        for _key, cmd in st["pending"].due(time.monotonic(), grid()):
             try:
-                p.unlink()
-            except OSError:
+                run_now(cmd)
+            except Exception as exc:
+                sessionlog.error(f"Telecommande : {cmd.get('cmd')} sur le 1 en erreur", exc)
+        nxt = st["pending"].next_due()
+        if nxt is not None:
+            schedule_fire(max(nxt - time.monotonic(), 0.0))
+
+    def schedule_fire(delay_s: float) -> None:
+        """Un declenchement precis (au lieu d'attendre le tour de 100 ms) ; un seul a la fois, le plus proche."""
+        if st["fire_job"] is not None:
+            try:
+                root.after_cancel(st["fire_job"])
+            except (tk.TclError, ValueError):
                 pass
-
-    def preview_bytes():
-        if not st["preview_on"]:
-            return None
-        try:
-            data = preview_final.read_bytes()
-        except OSError:
-            return None
-        return data if data[-2:] == b"\xff\xd9" else None
-
-    def preview_step(now: float) -> None:
-        """Une capture toutes les 5 s au plus, jamais si la projection est fermee ni si le GPU est charge ; la capture est faite par le fil GL."""
-        if not st["preview_on"]:
-            return
-        try:
-            if preview_new.exists():
-                os.replace(preview_new, preview_final)                   # le fil GL a fini d'ecrire : publication atomique
-        except OSError:
-            pass
-        proj = c.projection
-        if proj is None or not proj.running():
-            st["preview_note"] = "projection fermee : apercu en pause"
-            return
-        gpu, budget = s.status.get("gpu_ms"), s.status.get("gpu_budget_ms")
-        if gpu and budget and float(gpu) > GPU_LIMIT * float(budget):
-            st["preview_note"] = "GPU charge : apercu en pause"
-            return
-        st["preview_note"] = ""
-        if now - st["preview_at"] >= PREVIEW_EVERY_S and not preview_new.exists():
-            st["preview_at"] = now
-            s.preview_requests.put((str(preview_new), PREVIEW_WIDTH))
+        st["fire_job"] = root.after(max(int(delay_s * 1000.0) + 2, 1), fire_due)
 
     # ---- boucle (fil Tk, 100 ms)
     def poll() -> None:
@@ -242,7 +253,8 @@ def install(c):
                 sessionlog.error(f"Telecommande : commande {cmd.get('cmd')} en erreur", exc)
         for line in st["access"].pop_events():
             sessionlog.event("Telecommande : " + line)
-        preview_step(now)
+        if st["pending"].keys() and st["fire_job"] is None:
+            fire_due()                                                    # filet : une demande armee ne reste jamais sans minuteur
         if now - st["published"] >= PUBLISH_EVERY_S:
             st["published"] = now
             try:
@@ -263,7 +275,7 @@ def install(c):
             port = rem.DEFAULT_PORT
         st["access"].activate()
         server = rem.RemoteServer(st["access"], lambda: st["snapshot"], command_in, PAGE_DIR, host, port, allowed_hosts={host},
-                                  preview_fn=preview_bytes, log=sessionlog.event, thumb_fn=thumb_bytes)
+                                  log=sessionlog.event, thumb_fn=thumb_bytes)
         ok, message = server.start()
         if not ok:
             st["access"].deactivate()
@@ -282,8 +294,7 @@ def install(c):
             server.stop()
             sessionlog.event("Telecommande coupee")
         st["access"].deactivate()
-        st["preview_on"] = False
-        drop_preview_files()
+        st["pending"].clear()
         st["msg"] = ""
 
     def on_toggle() -> None:
