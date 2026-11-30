@@ -206,12 +206,26 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
     // direction (sans coupure d'angle) + temps.
     float hue = v * 1.4 + u_holo_phase * 1.5 + toward.x * 0.22 + toward.y * 0.12;
     vec3 irid = holo_palette(hue);
-    float fringe = pow(0.5 + 0.5 * sin(v * 30.0 - ph * 3.0), 3.0);
     // Plafond de la lumiere lointaine (#240, core.holo.light_gain) : jusqu'a l'intensite 1 rien ne change ; au-dela, le surplus ne s'applique que pres
     // du sujet (v >= 0,85), la lumiere de la portee reste a celle de l'intensite 1 : la forme du sujet reste lisible meme a forte intensite et au kick.
     float inten = u_holo_light * u_holo;
     float gain = min(inten, 1.0) + (inten - min(inten, 1.0)) * smoothstep(0.0, 0.85, v);
-    light = irid * (0.32 * env + 1.5 * fringe * env * env) * gain * open_;
+    // Hautes intensites (#278, core.holo.halo_extra / fringe_power / halo_light) : franges plus creusees, couleur plus saturee, puis genou doux sur le
+    // canal le plus fort (teinte conservee) : plus de blanc sature. Tout est nul jusqu'au gain 1.
+    float extra = clamp((gain - 1.0) / 2.0, 0.0, 1.0);
+    float fringe = pow(0.5 + 0.5 * sin(v * 30.0 - ph * 3.0), 3.0 + 2.0 * extra);
+    vec3 hl = irid * (0.32 * env + 1.5 * fringe * env * env) * gain;
+    if (extra > 0.0) {
+        float lum = dot(hl, vec3(0.299, 0.587, 0.114));
+        hl = max(vec3(lum) + (hl - lum) * (1.0 + 0.4 * extra), 0.0);
+        float knee = mix(1.0, 0.6, clamp(extra / 0.25, 0.0, 1.0));
+        float m = max(hl.r, max(hl.g, hl.b));
+        if (m > knee) {
+            float room = max(1.0 - knee, 1e-5);
+            hl *= (knee + room * (1.0 - exp(-(m - knee) / room))) / m;
+        }
+    }
+    light = hl * open_;
 
     // Poussiere d'etoiles : deux couches (fine et large) qui derivent le long des lignes de champ,
     // allongees en traine, plus denses pres du logo.

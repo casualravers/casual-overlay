@@ -62,6 +62,46 @@ def light_gain(intensity: float, v: float) -> float:
     return base + (float(intensity) - base) * _smoothstep(0.0, CAP_NEAR, v)
 
 
+# Hautes intensites (#278) : au-dela du gain 1 la lumiere ne sature plus en blanc. Trois effets, tous nuls jusqu'au gain 1 (scenes existantes identiques) :
+# compression douce des hautes lumieres sur le canal le plus fort (teinte conservee), saturation de la couleur, franges plus creusees (contraste).
+EXTRA_GAIN = 2.0           # le surplus d'intensite est plein au gain 1 + EXTRA_GAIN (= l'intensite 3, le maximum du curseur)
+SAT_BOOST = 0.4            # saturation en plus au surplus 1 (x 1,4 de l'ecart a la luminance)
+KNEE_START, KNEE_END = 1.0, 0.6    # genou de la compression : 1 (rien d'ecrase) au gain 1, 0,6 des que le surplus atteint KNEE_RAMP
+KNEE_RAMP = 0.25
+FRINGE_BASE, FRINGE_EXTRA = 3.0, 2.0   # puissance des franges : 3 (a l'identique) puis jusqu'a 5 au surplus 1
+
+
+def halo_extra(gain: float) -> float:
+    """Surplus d'intensite 0..1 : 0 jusqu'au gain 1, 1 au gain 1 + EXTRA_GAIN (NaN ou negatif : 0)."""
+    g = float(gain)
+    return 0.0 if not math.isfinite(g) else _clamp((g - 1.0) / EXTRA_GAIN, 0.0, 1.0)
+
+
+def fringe_power(gain: float) -> float:
+    """Puissance de la frange `pow(0,5 + 0,5 sin(..), p)` : 3 jusqu'au gain 1, plus elle monte plus les creux entre anneaux se creusent."""
+    return FRINGE_BASE + FRINGE_EXTRA * halo_extra(gain)
+
+
+def halo_light(rgb, gain: float) -> tuple:
+    """Lumiere du halo `rgb` x `gain`, sans saturation en blanc au-dela du gain 1 : la couleur se sature un peu (A), puis le canal le plus fort
+    est comprime par un genou doux vers 1 (E) en gardant les proportions des canaux (teinte conservee). Jusqu'au gain 1 : `rgb` x `gain` tel quel."""
+    g = max(float(gain), 0.0)
+    r, gr, b = (float(c) * g for c in rgb)
+    t = halo_extra(g)
+    if t <= 0.0:
+        return (r, gr, b)
+    lum = 0.299 * r + 0.587 * gr + 0.114 * b
+    k = 1.0 + SAT_BOOST * t
+    r, gr, b = (max(lum + (c - lum) * k, 0.0) for c in (r, gr, b))
+    m = max(r, gr, b)
+    knee = KNEE_START + (KNEE_END - KNEE_START) * _clamp(t / KNEE_RAMP, 0.0, 1.0)
+    if m > knee:
+        room = max(1.0 - knee, 1e-9)
+        s = (knee + room * (1.0 - math.exp(-(m - knee) / room))) / m
+        r, gr, b = r * s, gr * s, b * s
+    return (r, gr, b)
+
+
 # Irregularites des anneaux (#256) : bruit 3D (position, v, temps) ajoute a v dans holo.frag. Memes constantes que le shader.
 WOBBLE_AMP = 0.11          # decalage de v a l'irregularite 1 (environ 40 % de la periode des anneaux : 2 pi / 24 = 0,26)
 WOBBLE_FREQ = 4.0         # ondulations par hauteur d'ecran (basse frequence : pas de grain)
