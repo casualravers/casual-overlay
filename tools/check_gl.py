@@ -3293,6 +3293,23 @@ def check_holo_champ() -> None:
           "halo: a l'intensite 3 la lumiere de la portee reste a celle de 1, les anneaux proches montent a 3")
     gs = [hf.light_gain(2.5, 0.01 * k) for k in range(0, 101)]
     check(all(b >= a - 1e-12 for a, b in zip(gs, gs[1:])), "halo: le gain de lumiere est continu et croit quand on se rapproche du sujet")
+    # ---- hautes intensites (#278) : compression douce (E), saturation (A), contraste des franges (C) ; rien ne change jusqu'au gain 1
+    rgb = (0.9, 0.5, 0.2)
+    check(hf.halo_extra(0.0) == 0.0 and hf.halo_extra(1.0) == 0.0 and abs(hf.halo_extra(3.0) - 1.0) < 1e-9 and hf.halo_extra(9.0) == 1.0,
+          "halo (#278): le surplus d'intensite va de 0 (gain <= 1) a 1 (gain 3)")
+    check(all(hf.halo_light(rgb, g) == tuple(c * g for c in rgb) for g in (0.0, 0.4, 1.0)) and hf.fringe_power(1.0) == 3.0,
+          "halo (#278): jusqu'au gain 1 la lumiere est inchangee (scenes existantes identiques)")
+    hot = (1.5, 0.9, 0.3)
+    out3 = hf.halo_light(hot, 3.0)
+    check(max(out3) <= 1.0 and min(out3) >= 0.0, "halo (#278): au gain 3 la lumiere ne depasse plus 1 (plus de blanc sature)", str(out3))
+    check(out3[0] > out3[1] > out3[2] and (out3[0] - out3[2]) / out3[0] > (hot[0] - hot[2]) / hot[0] * 0.9,
+          "halo (#278): la teinte et l'ecart de couleur sont conserves a forte intensite (pas de glissement vers le blanc)", str(out3))
+    mid = (0.5, 0.3, 0.1)
+    ms = [max(hf.halo_light(mid, 1.0 + 0.05 * k)) for k in range(0, 41)]
+    check(all(b >= a - 1e-9 for a, b in zip(ms, ms[1:])) and ms[-1] > ms[0] * 1.5 and ms[-1] <= 1.0,
+          "halo (#278): la lumiere continue de monter avec l'intensite sans plateau net ni depassement", str([round(x, 3) for x in ms[::8]]))
+    check(hf.fringe_power(3.0) > hf.fringe_power(2.0) > hf.fringe_power(1.0), "halo (#278): les franges se creusent quand l'intensite monte (contraste)")
+    check(hf.halo_light((0.0, 0.0, 0.0), 3.0) == (0.0, 0.0, 0.0), "halo (#278): lumiere nulle reste nulle (pas de division par zero)")
     # ---- jump flooding : pas decroissants jusqu'a 1, une passe de plus
     st = hf.jfa_steps(480, 270)
     check(st[0] == 256 and st[-2] == 1 and st[-1] == 1 and st[:-1] == sorted(st[:-1], reverse=True) and len(st) == 10,
@@ -3514,7 +3531,7 @@ def check_holo_contour() -> None:
     near, far = (dist > 0.01) & (dist < 0.3 * dm), (dist > 0.65 * dm) & (dist < 0.95 * dm)
     near_ratio = float(l3[near].sum() / max(l1[near].sum(), 1.0))
     far_ratio = float(l3[far].sum() / max(l1[far].sum(), 1.0))
-    check(near_ratio > 2.0 and far_ratio < 1.25, "halo: a l'intensite 3 les anneaux proches montent (x2 au moins), la lumiere de la portee reste proche de celle de 1",
+    check(near_ratio > 1.5 and far_ratio < 1.25, "halo: a l'intensite 3 les anneaux proches montent (x1,5 au moins : la compression #278 ecrase les plus clairs), la lumiere de la portee reste proche de celle de 1",
           f"proches x{near_ratio:.2f}, lointains x{far_ratio:.2f}")
     l_half = lum(shot(r, holo_on=1.0, holo_intensity=0.5)) - lum(off)
     check(abs(float(l_half[far].sum()) / max(float(l1[far].sum()), 1.0) - 0.5) < 0.12, "halo: sous l'intensite 1 le plafond ne change rien (la lumiere reste proportionnelle)")
