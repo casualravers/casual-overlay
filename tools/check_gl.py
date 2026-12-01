@@ -16529,13 +16529,17 @@ def check_fluidite_vj() -> None:
             sbook.put({"name": f"Scene {k:02d}", "bg": "live", "mode": "live", "live_preset": None, "fond": None, "overlay": {}})
         sbook.set_vj(order="seq")
         sc["expand"](True)
-        for _ in range(30):
+        for _ in range(400):                              # le panneau se remplit par lots : on attend la fin avant de mesurer
             root.update()
             time.sleep(0.02)
+            if _ > 10 and not sc["panel_state"].get("filling"):
+                break
+        for _ in range(10):
+            root.update()
         stats = gl_gui.STATS
 
         def gesture(name: str, fn, n: int = 6) -> None:
-            times = []
+            times, split = [], []
             stats.ops.clear()
             prof = None
             if os.environ.get("FLUID_PROFILE") == name:
@@ -16543,19 +16547,24 @@ def check_fluidite_vj() -> None:
                 prof = cProfile.Profile()
             for k in range(n):
                 t0 = time.perf_counter()
-                if prof is not None and k == 2:
+                if prof is not None and k == int(os.environ.get("FLUID_K", "2")):
                     prof.enable()
                 fn(k)
+                t1 = time.perf_counter()
                 root.update()
-                if prof is not None and k == 2:
+                split.append((round((t1 - t0) * 1000), round((time.perf_counter() - t1) * 1000)))
+                if prof is not None and k == int(os.environ.get("FLUID_K", "2")):
                     prof.disable()
                 times.append((time.perf_counter() - t0) * 1000.0)
                 for _ in range(3):
                     root.update()
             out[name] = times
+            if os.environ.get("FLUID_VERBOSE"):
+                print("      (appel ms, repaint ms) :", split)
             if prof is not None:
                 import pstats
                 pstats.Stats(prof).sort_stats("cumulative").print_stats(28)
+                pstats.Stats(prof).print_callers("sleep")
             if os.environ.get("FLUID_VERBOSE"):
                 top = sorted(stats.ops.items(), key=lambda kv: -kv[1][1])[:8]
                 out[name + "_ops"] = [(k, v[0], round(v[1]), round(v[2])) for k, v in top]
@@ -16602,6 +16611,11 @@ def check_fluidite_vj() -> None:
         (core_params.OVERLAY_PRESETS_PATH, core_params.BACKGROUND_PRESETS_PATH, _scenes.SCENES_PATH, _scenes.MASTERS_PATH,
          core_autosave.AUTOSAVE_PATH, live.preset_store.path, core_params.BRAIN_UI_PATH) = saved_paths
     check("error" not in out, "fluidite VJ: le scenario se deroule sans exception", out.get("error", ""))
+    # budgets (#264) : medianes en ms, GPU logiciel, fenetre sans projection. Avant les corrections : ~300, ~300 et ~2400 ; mesures apres : ~85, ~85 et ~150.
+    for name, budget, what in (("clic", 220, "un clic sur une scene"), ("suivante", 220, "la scene suivante du VJ"), ("ordre", 500, "la bascule de l'ordre (Full Randomizer <-> dans l'ordre)")):
+        got = sorted(out.get(name, []))
+        median = got[len(got) // 2] if got else 1e9
+        check(median <= budget, f"fluidite VJ (40 scenes): {what} repond en moins de {budget} ms (mediane)", f"{median:.0f} ms")
     for name in ("clic", "suivante", "ordre"):
         times = sorted(out.get(name, [0.0]))
         print(f"    {name:9s} median {times[len(times) // 2]:7.0f} ms   pire {times[-1]:7.0f} ms   ({', '.join(f'{t:.0f}' for t in out.get(name, []))})")
