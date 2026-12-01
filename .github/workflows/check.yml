@@ -4,13 +4,14 @@ name: Verifications
 # `complet`  : (bloquant) toute la suite, avec un OpenGL logiciel (Mesa llvmpipe) et ffmpeg installes sur le serveur. Les tests de mise en page de la
 #              fenetre connus pour etre instables (FRAGILES dans check_gl.py) font sortir le programme avec le code 3 : la suite est alors
 #              relancee UNE fois ; tout autre echec, ou un echec qui revient, fait echouer le job.
-# `portable` : fabrication et verification de la version portable (sans ffmpeg).
+# La version portable et l'installeur (.exe) ne se fabriquent PLUS ici : workflow `portable.yml`, a la demande seulement (issue #294) ; ce qui
+# garantissait qu'aucun module ne soit oublie dans le dossier portable reste couvert par `check_portable_modules` (verification pure, job `pur`).
 # La mesure de latence logicielle est ecrite dans le resume du job (information, jamais un seuil : un serveur partage est trop variable).
 #
 # Duree (spec docs/plans/2026-11-13-optimiser-tests-et-flux-design.md) : `complet` est coupe en groupes independants (GROUPES de tools/check_gl.py) qui tournent en
 # PARALLELE (temps reel = le plus long groupe) et sautent les verifications deja passees par `pur` (--sans-pur). Sept groupes (`moteur` a ete coupe en quatre,
 # #232 : 33 min -> ~10 min) ; ils sont a lister ICI et dans GROUPES (check_groupes verifie que les deux listes sont identiques). Sur un push de `main` (la PR vient de passer la meme
-# suite) seuls `pur` et `portable` tournent ; la suite complete tourne sur chaque PR, chaque nuit sur `main` et a la demande.
+# suite) seul `pur` tourne ; la suite complete tourne sur chaque PR, chaque nuit sur `main` et a la demande.
 on:
   push:
     branches: [main]
@@ -101,31 +102,3 @@ jobs:
           name: journaux-verifications-${{ matrix.groupe }}
           path: check*.log
           if-no-files-found: ignore
-
-  portable:
-    # La version portable se fabrique et se verifie (diagnostic + rendu synthetique de 3 s avec le Python du dossier) : un module oublie
-    # dans APP_FILES ne se verrait sinon que sur le PC de la soiree. Sans ffmpeg (400 Mo) : seul le reste est controle.
-    needs: pur
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      MESA_VERSION: "26.2.4"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: ./.github/actions/mesa
-        with:
-          version: ${{ env.MESA_VERSION }}
-      - name: ffmpeg (sur le PATH pour la verification ; non embarque dans le dossier)
-        shell: pwsh
-        run: |
-          choco install ffmpeg -y --no-progress | Out-Null
-          ffmpeg -version | Select-Object -First 1
-      - name: Environnement virtuel (le script de fabrication y prend les modules)
-        run: |
-          python -m venv .venv
-          .venv\Scripts\python -m pip install -r requirements-gl.txt
-      - name: Fabrication et verification du dossier portable
-        run: .venv\Scripts\python tools\build_portable.py --no-ffmpeg

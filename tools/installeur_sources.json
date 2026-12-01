@@ -1,0 +1,17 @@
+{
+  "_commentaire": "Sources telechargees par l'installeur (issue #294) : versions, URL et empreintes SHA-256 epinglees. Hotes officiels seulement (voir `hotes`). Mise a jour : tools/maj_sources_installeur.py.",
+  "hotes": ["www.python.org", "github.com", "pypi.org", "files.pythonhosted.org"],
+  "python": {
+    "version": "3.12.10",
+    "url": "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe",
+    "sha256": "67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb",
+    "taille_mo": 26
+  },
+  "ffmpeg": {
+    "version": "9.0",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0/ffmpeg-9.0-full_build.zip",
+    "sha256": "f42f0c4b04eae3ac918707ff66e3e0ff0cee527bfa6d322624d4bc1160d5055e",
+    "dossier": "ffmpeg-9.0-full_build",
+    "taille_mo": 210
+  }
+}

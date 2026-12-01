@@ -204,9 +204,13 @@ def main() -> int:
     ap.add_argument("--no-ffmpeg", action="store_true", help="Ne pas embarquer ffmpeg (il faudra l'installer sur le PC cible)")
     ap.add_argument("--no-verify", action="store_true", help="Ne pas lancer le dossier fabrique pour le verifier")
     ap.add_argument("--zip", action="store_true", help="Cree aussi <out>.zip")
+    ap.add_argument("--verifier", metavar="DOSSIER", default=None,
+                    help="Ne fabrique rien : lance le dossier DOSSIER (portable ou installe par l'installeur, #294) avec son Python et le verifie")
     args = ap.parse_args()
     if os.name != "nt":
         raise SystemExit("La version portable est une version Windows (Python embarque).")
+    if args.verifier:
+        return 0 if verify(Path(args.verifier).resolve()) else 1
     out = Path(args.out).resolve()
     if out.exists():
         log(f"Remplace {out}")

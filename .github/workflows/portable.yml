@@ -1,0 +1,139 @@
+name: Portable et installeur
+
+# Version portable (dossier + zip) et INSTALLEUR .exe (issue #294), A LA DEMANDE SEULEMENT : bouton « Run workflow » (onglet Actions) ou
+#     gh workflow run portable.yml
+# Jamais joue automatiquement (ni push, ni pull request, ni nuit) : `check_installeur_pure` (job `pur`) l'impose.
+# `portable`   : fabrique le dossier portable (Python du serveur + modules), le verifie (diagnostic + rendu synthetique de 3 s avec SON Python) et publie le zip.
+# `installeur` : compile l'installeur (Inno Setup), l'ESSAIE pour de vrai (installation silencieuse dans un dossier neuf, modules et ffmpeg telecharges des depots
+#                officiels, diagnostic et rendu synthetique avec le Python installe, reinstallation par-dessus, desinstallation), puis publie l'.exe.
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg:
+        description: "Embarquer ffmpeg dans le zip portable (environ 400 Mo)"
+        type: boolean
+        default: false
+
+env:
+  PYTHONUTF8: "1"
+  MESA_VERSION: "26.2.4"
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/mesa
+        with:
+          version: ${{ env.MESA_VERSION }}
+      - name: ffmpeg (sur le PATH pour la fabrication)
+        if: ${{ inputs.ffmpeg }}
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress | Out-Null
+          ffmpeg -version | Select-Object -First 1
+      - name: Environnement virtuel (le script de fabrication y prend les modules)
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install -r requirements-gl.txt
+      - name: Fabrication et verification du dossier portable
+        shell: pwsh
+        run: |
+          $extra = if ("${{ inputs.ffmpeg }}" -eq "true") { @("--zip") } else { @("--no-ffmpeg", "--zip") }
+          .venv\Scripts\python tools\build_portable.py @extra
+      - name: Zip portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: casual-overlay-portable
+          path: dist/casual-overlay-portable.zip
+          if-no-files-found: error
+
+  installeur:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      DOSSIER: ${{ github.workspace }}\essai-installation
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/mesa
+        with:
+          version: ${{ env.MESA_VERSION }}
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /? | Select-Object -First 2
+      - name: Fabrication de l'installeur
+        run: python tools\build_installer.py
+      - name: Installeur
+        uses: actions/upload-artifact@v4
+        with:
+          name: casual-overlay-installeur
+          path: dist/casual-overlay-installeur.exe
+          if-no-files-found: error
+      - name: Essai 1 - installation silencieuse complete (tout coche), sans droits administrateur requis par l'installeur
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\casual-overlay-installeur.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$env:DOSSIER","/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          "code de sortie de l'installeur : $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Essai 2 - le resultat (fichiers, modules, tkinter, ffmpeg)
+        shell: pwsh
+        run: |
+          foreach ($f in "python\python.exe", "ffmpeg\ffmpeg.exe", "ffmpeg\ffprobe.exe", "audio2wave_gl.py", "start.bat", "audio2wave\audio2wave_live.py", "installation.log") {
+            if (-not (Test-Path "$env:DOSSIER\$f")) { "MANQUE : $f"; exit 1 }
+          }
+          & "$env:DOSSIER\python\python.exe" -c "import tkinter, tkinterdnd2, moderngl, glfw, numpy, sounddevice, PIL, ssl, sqlite3; print('modules OK', tkinter.TkVersion)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$env:DOSSIER\ffmpeg\ffmpeg.exe" -version | Select-Object -First 1
+          if (-not (Test-Path "$env:DOSSIER\python\VERSION-installeur")) { "pas de marque de version Python"; exit 1 }
+          "--- diagnostic.txt (ecrit par l'installeur)"
+          Get-Content "$env:DOSSIER\diagnostic.txt" -TotalCount 40
+      - name: Essai 3 - le dossier installe se lance (diagnostic + rendu synthetique avec SON Python)
+        run: python tools\build_portable.py --verifier "%DOSSIER%"
+        shell: cmd
+      - name: Essai 4 - reinstallation par-dessus (rien a retelecharger, reglages intacts)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.audio2wave" | Out-Null
+          Set-Content "$env:USERPROFILE\.audio2wave\essai-installeur.txt" "ne pas toucher"
+          $t = Get-Date
+          $p = Start-Process -FilePath dist\casual-overlay-installeur.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$env:DOSSIER","/LOG=$env:RUNNER_TEMP\setup2.log" -Wait -PassThru
+          "reinstallation : code $($p.ExitCode), $([int]((Get-Date) - $t).TotalSeconds) s"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          if (-not (Select-String -Path "$env:DOSSIER\installation.log" -Pattern "Python deja a jour" -Quiet)) { "Python aurait du etre reconnu a jour"; exit 1 }
+          if (-not (Test-Path "$env:USERPROFILE\.audio2wave\essai-installeur.txt")) { "les reglages ont ete touches"; exit 1 }
+      - name: Essai 5 - desinstallation (les reglages restent)
+        shell: pwsh
+        run: |
+          $u = Get-ChildItem "$env:DOSSIER" -Filter "unins*.exe" | Select-Object -First 1
+          $p = Start-Process -FilePath $u.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          "desinstallation : code $($p.ExitCode)"
+          Start-Sleep 3
+          if (Test-Path "$env:DOSSIER\python") { "le dossier python\ est reste"; exit 1 }
+          if (-not (Test-Path "$env:USERPROFILE\.audio2wave\essai-installeur.txt")) { "les reglages ont ete supprimes en mode silencieux"; exit 1 }
+      - name: Journaux et arborescence (en cas d'echec)
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($f in "$env:RUNNER_TEMP\setup.log", "$env:DOSSIER\installation.log") {
+            if (Test-Path $f) { "===== $f"; Get-Content $f -Tail 120 }
+          }
+          if (Test-Path "$env:DOSSIER") { "===== arborescence"; Get-ChildItem "$env:DOSSIER" -Depth 1 | Select-Object -First 60 FullName }
+      - name: Journaux de l'installation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journaux-installation
+          path: |
+            ${{ runner.temp }}/setup*.log
+            essai-installation/installation.log
+            essai-installation/diagnostic.txt
+          if-no-files-found: ignore
