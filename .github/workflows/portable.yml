@@ -7,6 +7,8 @@ name: Portable et installeur
 # `installeur` : compile l'installeur (Inno Setup), l'ESSAIE pour de vrai (installation silencieuse dans un dossier neuf, modules et ffmpeg telecharges des depots
 #                officiels, diagnostic et rendu synthetique avec le Python installe, reinstallation par-dessus, desinstallation), puis publie l'.exe.
 on:
+  push:
+    branches: [installeur-294]      # TEMPORAIRE (essais de la branche, a retirer avant la fusion)
   workflow_dispatch:
     inputs:
       ffmpeg:
