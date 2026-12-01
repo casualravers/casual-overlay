@@ -16474,6 +16474,141 @@ def check_brain_engine() -> None:
     check(ok, "cerveau: Session.brain est un BrainLog")
 
 
+def check_fluidite_vj() -> None:
+    """Fluidite de la partie VJ (#264) : un set de 40 scenes dans une vraie fenetre de reglages (panneau etendu ouvert), et les trois gestes
+    de la soiree chronometres (duree de l'appel + de ce que Tk repeint ensuite) : clic sur une scene, scene suivante du VJ, bascule de l'ordre
+    (Full Randomizer <-> dans l'ordre). `FLUID_VERBOSE=1` affiche le detail par poste (core.uistats)."""
+    print("Fluidite VJ : 40 scenes, clic de scene, scene suivante, bascule d'ordre")
+    try:
+        import tkinter as tk
+        probe = tk.Tk()
+        probe.destroy()
+    except Exception as exc:
+        print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
+        return
+    import copy
+    import queue
+    import tempfile as _tf
+    import threading
+    import traceback
+    from types import SimpleNamespace as NS
+
+    import gl_gui
+    from core import scenes as _scenes
+
+    live = gl.load_live(gl.DEFAULT_A2W_DIR)
+    args = gl.build_live_args(live, "Micro", (1280, 720), 30, None)
+    manager = NS(producer=None, restarts=0, status={}, args=copy.copy(args), suspended=False, resumed=[], reader=object())
+    manager.request_restart = lambda new_args: setattr(manager, "args", new_args)
+    manager.suspend = lambda: None
+    manager.resume = lambda new_args: None
+    audio = NS(synthetic=True, name="synthetique", analyzer=NS(latest=lambda: {"bass": 0.5, "mid": 0.3, "high": 0.2, "beat": 1.0}))
+    params = gl.load_params()
+
+    class Proj:
+        def running(self):
+            return False
+
+        def start(self):
+            return "Projection ouverte en fenetre"
+
+        def stop(self, wait=0.0):
+            pass
+
+    s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=Proj(),
+           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), mode="live",
+           pysrc=None, mode_args={}, reader=manager.reader, recording=NS(active=False))
+    out: dict = {"builds": 0}
+
+    def steps(c) -> None:
+        root = c["scene_bar"].winfo_toplevel()
+        sbook, sc, vj = c["scene_book"], c["scenes"], c["vj"]
+        for _ in range(8):
+            root.update()
+        for k in range(40):
+            sbook.put({"name": f"Scene {k:02d}", "bg": "live", "mode": "live", "live_preset": None, "fond": None, "overlay": {}})
+        sbook.set_vj(order="seq")
+        sc["expand"](True)
+        for _ in range(30):
+            root.update()
+            time.sleep(0.02)
+        stats = gl_gui.STATS
+
+        def gesture(name: str, fn, n: int = 6) -> None:
+            times = []
+            stats.ops.clear()
+            prof = None
+            if os.environ.get("FLUID_PROFILE") == name:
+                import cProfile
+                prof = cProfile.Profile()
+            for k in range(n):
+                t0 = time.perf_counter()
+                if prof is not None and k == 2:
+                    prof.enable()
+                fn(k)
+                root.update()
+                if prof is not None and k == 2:
+                    prof.disable()
+                times.append((time.perf_counter() - t0) * 1000.0)
+                for _ in range(3):
+                    root.update()
+            out[name] = times
+            if prof is not None:
+                import pstats
+                pstats.Stats(prof).sort_stats("cumulative").print_stats(28)
+            if os.environ.get("FLUID_VERBOSE"):
+                top = sorted(stats.ops.items(), key=lambda kv: -kv[1][1])[:8]
+                out[name + "_ops"] = [(k, v[0], round(v[1]), round(v[2])) for k, v in top]
+
+        gesture("clic", lambda k: sc["apply"](f"Scene {(k * 7 + 3) % 40:02d}"))
+        gesture("suivante", lambda k: vj["advance"]())
+        order_btn = next(w for w in _walk(sc["panel"]) if w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("ordre"))
+
+        def toggle(k: int) -> None:
+            btn = next(w for w in _walk(sc["panel"]) if w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("ordre"))
+            btn.nametowidget(btn.cget("menu")).invoke(2 if k % 2 == 0 else 0)          # Full Randomizer, puis dans l'ordre
+        del order_btn
+        gesture("ordre", toggle)
+
+    def _walk(w):
+        for child in w.winfo_children():
+            yield child
+            yield from _walk(child)
+
+    def on_ready(c) -> None:
+        out["builds"] += 1
+        if out["builds"] > 1:
+            return
+        try:
+            steps(c)
+        except Exception:
+            out["error"] = traceback.format_exc()
+        finally:
+            c["close"]()
+            s.finished_event.set()
+
+    _tmp = Path(_tf.mkdtemp(prefix="casual_overlay_fluid_"))
+    saved_paths = (core_params.OVERLAY_PRESETS_PATH, core_params.BACKGROUND_PRESETS_PATH, _scenes.SCENES_PATH, _scenes.MASTERS_PATH,
+                   core_autosave.AUTOSAVE_PATH, live.preset_store.path, core_params.BRAIN_UI_PATH)
+    core_params.OVERLAY_PRESETS_PATH = _tmp / "overlay_presets.json"
+    core_params.BACKGROUND_PRESETS_PATH = _tmp / "background_presets.json"
+    _scenes.SCENES_PATH, _scenes.MASTERS_PATH = _tmp / "scenes.json", _tmp / "masters.json"
+    core_autosave.AUTOSAVE_PATH = _tmp / "autosave.json"
+    live.preset_store.path = _tmp / "live_presets.json"
+    core_params.BRAIN_UI_PATH = _tmp / "brain_ui.json"
+    try:
+        gl_gui.run_gui(s, live, on_ready)
+    finally:
+        (core_params.OVERLAY_PRESETS_PATH, core_params.BACKGROUND_PRESETS_PATH, _scenes.SCENES_PATH, _scenes.MASTERS_PATH,
+         core_autosave.AUTOSAVE_PATH, live.preset_store.path, core_params.BRAIN_UI_PATH) = saved_paths
+    check("error" not in out, "fluidite VJ: le scenario se deroule sans exception", out.get("error", ""))
+    for name in ("clic", "suivante", "ordre"):
+        times = sorted(out.get(name, [0.0]))
+        print(f"    {name:9s} median {times[len(times) // 2]:7.0f} ms   pire {times[-1]:7.0f} ms   ({', '.join(f'{t:.0f}' for t in out.get(name, []))})")
+        for row in out.get(name + "_ops", []):
+            print(f"        {row[0]:28s} {row[1]:4d} appels  total {row[2]:6d} ms  pire {row[3]:6d} ms")
+
+
 def check_brain_gui() -> None:
     """Cerveau (#192) : panneau Tk dans une vraie fenetre de reglages (comme check_gui) : bascule VJ / brain a la meme place, boutons a
     largeur fixe, fenetre detachee (fermer = raccrocher, geometrie retenue), fige pendant le REC, rien quand il est cache, vue qui leve,
@@ -18427,7 +18562,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes",
@@ -18455,7 +18590,7 @@ GROUPES = {
     "medias": ("check_doodles", "check_recording_render", "check_recorder", "check_highlights_audio", "check_clips", "check_bestof_engine"),
     "gui": ("check_icons", "check_masters", "check_safeguards", "check_randomizer", "check_fond_saveable", "check_skin", "check_scrollbar",
             "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_params",
-            "check_manager", "check_gui", "check_brain_gui", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel"),
+            "check_manager", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel"),
 }
 
 
