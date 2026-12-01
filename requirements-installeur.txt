@@ -1,0 +1,11 @@
+# Modules du moteur installes par l'installeur (issue #294) : versions EPINGLEES (celles de l'environnement de dev valide), roues seulement
+# (`pip install --only-binary :all:`), depuis PyPI. Chaque module de requirements-gl.txt est ici ou dans requirements-installeur-dnd.txt
+# (verifie par check_installeur_pure). Mise a jour : recreer .venv, pip install -r requirements-gl.txt, puis recopier `pip freeze`.
+cffi==2.1.1
+glcontext==3.0.0
+glfw==2.10.2
+moderngl==5.12.0
+numpy==2.5.3
+pillow==12.3.0
+pycparser==3.0
+sounddevice==0.5.6

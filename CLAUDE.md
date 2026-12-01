@@ -187,7 +187,7 @@ Le moteur est dans [audio2wave_gl.py](audio2wave_gl.py) (le Python pur est dans 
 
 - `python tools/check_gl.py` (aucun peripherique requis) : `--pur` d'abord, `--seulement MOTIF` pour la zone touchee, `--groupe NOM`, `--sans-pur`, `--duree`.
   Une nouvelle verification : son nom dans `SUITE` (sinon `check_groupes` echoue), et dans `PURES` si elle ne demande rien de materiel.
-- CI (`.github/workflows/check.yml`, `main` protegee) : jobs `pur`, `complet` (7 groupes en parallele, ~10 min, Mesa llvmpipe) et `portable`. Code de sortie 3 = seuls
+- CI (`.github/workflows/check.yml`, `main` protegee) : jobs `pur` et `complet` (7 groupes en parallele, ~10 min, Mesa llvmpipe) ; la version portable et l'installeur .exe (#294) se fabriquent a la demande (`.github/workflows/portable.yml`). Code de sortie 3 = seuls
   des tests de mise en page instables (`FRAGILES`) ont echoue, ils sont relances seuls ; `SCREEN_DEPENDENT` sont ecartes sur un petit ecran.
 - Deux lancements de `check_gl.py` en meme temps (deux sessions en parallele) font echouer les tests de mise en page : un seul a la fois.
 - Non verifie automatiquement (demande le materiel) : touches clavier, vrai videoprojecteur, phase du kick avec la vraie musique, latence acoustique.
@@ -206,7 +206,7 @@ Le detail de chaque fonctionnalite (decisions, pieges, mesures, verifications) e
 - **Projection** ([docs/fonctions/projection.md](docs/fonctions/projection.md)) : moniteurs, plein ecran, projection a la demande (`Projection`), reprise automatique, garde-fou GPU (`PerfGuard`) et optimisations.
 - **Exploitation** ([docs/fonctions/exploitation.md](docs/fonctions/exploitation.md)) : panique, master des effets, tap tempo, journal de session, auto-sauvegarde, palette Ctrl+K, mode scene, aide et console.
 - **Medias externes** ([docs/fonctions/medias-externes.md](docs/fonctions/medias-externes.md)) : doodles du site, QR code, enregistrement video + audio (`core/recording.py`, `engine/recorder.py`), telecommande telephone.
-- **Outillage** ([docs/fonctions/outillage.md](docs/fonctions/outillage.md)) : diagnostic de demarrage, version portable, detail des verifications et de la CI, mesures du poste de dev, lanceur `start.bat`, planche de preuves / fuzz des reglages / checklist d'essai (#195), hors POC.
+- **Outillage** ([docs/fonctions/outillage.md](docs/fonctions/outillage.md)) : diagnostic de demarrage, version portable, installeur .exe (#294), detail des verifications et de la CI, mesures du poste de dev, lanceur `start.bat`, planche de preuves / fuzz des reglages / checklist d'essai (#195), hors POC.
 - **Cerveau** ([docs/fonctions/cerveau.md](docs/fonctions/cerveau.md)) : visualizer de ce que l'appli entend, predit et decide (issue #192) : journal `core/brain.py`, publications du moteur et de la GUI, panneau `gui/gui_brain.py` (vues iso / mandala / tunnel / sismo), prediction, budget mesure (`tools/mesure_cerveau.py`).
 
 **Regle de maintenance** : une nouvelle fonctionnalite ou un nouveau piege va dans la fiche de son theme ; ici, seulement une ligne dans l'index (ou un
@@ -243,5 +243,5 @@ piege s'il touche plusieurs themes). Un nouveau theme = une nouvelle fiche + sa 
 - Petite demande (label `sans-spec`) : pas de spec, de « Vrac » directement a « En cours ».
 - **Gabarit de PR** (.github/pull_request_template.md) : resume, Refs #N (ou Closes #N ; dans les deux cas l'issue finit fermee avec le label `a-tester`), theme, ce qui a ete verifie, liste de controle de ce qui demande du materiel (projecteur, micro, telephone) et ligne « Non verifie » explicite.
 - **Board automatique** (.github/workflows/board.yml, pull_request_target, issue #135) : la carte de l'issue citee par la PR (Closes / Fixes / Resolves / Refs #N) passe selon l'etat de la PR : spec seule (tout sous docs/plans/) ouverte -> « Spec a valider », fusionnee -> « Pret » ; code ouvert -> « En cours », fusionne -> « A tester » ; fermee sans fusion : rien. « Fait » reste a la main. **Demande un secret PROJECT_TOKEN** (jeton personnel classique, portee project : le GITHUB_TOKEN ne peut pas modifier un Project d'utilisateur) ; sans lui le job avertit et ne fait rien. Ne verifie que les mutations GraphQL de l'API a la main apres avoir pose le secret.
-- **CI : caches** (issue #133) : archive Mesa (`actions/cache`, cle = version) dans .github/actions/mesa, wheels pip aussi pour le job portable ; ffmpeg (choco) n'est pas mis en cache. Gain non mesure (minutes bloquees au moment de l'ecriture).
+- **CI : caches** (issue #133) : archive Mesa (`actions/cache`, cle = version) dans .github/actions/mesa, wheels pip pour les jobs pur / complet ; ffmpeg (choco) n'est pas mis en cache. Gain non mesure (minutes bloquees au moment de l'ecriture).
 - Tri du vrac sur demande : doublons fusionnes, regroupement par theme, effort grossier, idees qui touchent les memes fichiers signalees.

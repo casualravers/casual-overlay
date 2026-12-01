@@ -1,0 +1,2 @@
+# Glisser-deposer des scenes : composant facultatif de l'installeur (issue #294), version epinglee. Voir requirements-installeur.txt.
+tkinterdnd2==0.6.3

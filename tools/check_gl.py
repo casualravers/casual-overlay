@@ -13025,6 +13025,66 @@ def check_portable_modules() -> None:
     check(all((here / n).is_file() for n in bp.APP_FILES), "portable: tous les fichiers de la liste existent",
           str([n for n in bp.APP_FILES if not (here / n).is_file()]))
 
+def check_installeur_pure() -> None:
+    """Installeur de la version portable (#294), partie pure : sources epinglees, modules, script Inno Setup genere, CI a la demande."""
+    print("Installeur : sources, modules, script genere, CI")
+    import json
+    import re
+    try:
+        import build_installer as bi
+    except ImportError as exc:
+        check(False, "installeur: tools/build_installer.py", str(exc))
+        return
+    src = bi.load_sources()
+    allowed = set(src.get("hotes", []))
+    check(allowed == {"www.python.org", "github.com", "pypi.org", "files.pythonhosted.org"}, "installeur: hotes officiels autorises (python.org, GitHub de gyan.dev pour ffmpeg, PyPI)", str(sorted(allowed)))
+    problems = bi.source_problems(src)
+    check(not problems, "installeur: sources epinglees (version, URL https d'un hote officiel, SHA-256 de 64 chiffres hexadecimaux)", str(problems))
+    check(bi.source_problems({**src, "python": {**src["python"], "sha256": "xyz"}}) and bi.source_problems({**src, "ffmpeg": {**src["ffmpeg"], "url": "http://exemple.org/f.zip"}})
+          and bi.source_problems({**src, "python": {**src["python"], "url": "https://evil.example/python.exe"}}),
+          "installeur: une empreinte invalide, une URL http ou un hote inconnu sont refuses")
+    check(src["python"]["version"] in src["python"]["url"] and src["ffmpeg"]["version"] in src["ffmpeg"]["url"] and src["ffmpeg"]["dossier"].startswith(f"ffmpeg-{src['ffmpeg']['version']}"),
+          "installeur: les URL portent la version annoncee")
+    # ---- modules : requirements-gl.txt couvert par les deux fichiers epingles, roues seulement
+    gl_names = bi.requirement_names(ROOT / "requirements-gl.txt")
+    moteur, dnd = bi.read_requirements(ROOT / "requirements-installeur.txt"), bi.read_requirements(ROOT / "requirements-installeur-dnd.txt")
+    names = {bi.requirement_name(r) for r in moteur + dnd}
+    check(gl_names <= names and all(re.fullmatch(r"[A-Za-z0-9_.\-]+==[0-9][0-9A-Za-z.\-]*", r) for r in moteur + dnd),
+          "installeur: chaque module de requirements-gl.txt est installe, en version epinglee", str(sorted(gl_names - names)))
+    check([bi.requirement_name(r) for r in dnd] == ["tkinterdnd2"] and "tkinterdnd2" not in {bi.requirement_name(r) for r in moteur},
+          "installeur: le glisser-deposer (tkinterdnd2) est a part, c'est le composant facultatif")
+    # ---- script Inno Setup genere
+    iss = bi.render_iss(src, stage_dir=r"C:\stage", version="abc1234", license_file=r"C:\stage\LICENCES.txt", output_dir=r"C:\out")
+    check("@@" not in iss and "PrivilegesRequired=lowest" in iss and "DefaultDirName={localappdata}\\casual-overlay" in iss, "installeur: script genere complet, sans droits administrateur, dans le profil de l'utilisateur")
+    comps = {m.group(1): m.group(0) for m in re.finditer(r'^Name: "(\w+)"; Description:.*$', iss.split("[Components]")[1].split("[")[0], re.M)}
+    check(set(comps) == {"app", "python", "modules", "dnd", "ffmpeg"} and all("fixed" in comps[c] for c in ("app", "python", "modules"))
+          and not any("fixed" in comps[c] for c in ("dnd", "ffmpeg")), "installeur: composants application, Python, modules (obligatoires), glisser-deposer et ffmpeg (facultatifs)")
+    types_ = iss.split("[Types]")[1].split("[")[0]
+    check(all(re.search(rf'Name: "{c}"; Description:[^\n]*Types: [^\n]*full', iss) for c in comps) and "Complete" in types_ and 'Name: "custom"' in types_
+          and not re.search(r'Name: "(dnd|ffmpeg)";[^\n]*Types: [^;\n]*\bmin\b', iss), "installeur: type d'installation « Complete » = tout coche ; « Minimale » = obligatoires seulement")
+    check(all(src[k]["sha256"] in iss and src[k]["url"] in iss for k in ("python", "ffmpeg")) and "CreateDownloadPage" in iss and ".Add(" in iss,
+          "installeur: les telechargements portent l'URL et l'empreinte SHA-256 epinglees")
+    check("InstallAllUsers=0" in iss and "/uninstall" in iss and "PythonExistant" in iss and "InstallAllUsers=1" not in iss,
+          "installeur: Python installe pour l'utilisateur dans un dossier temporaire, copie puis desinstalle (ou copie d'un Python 3.12 existant, jamais modifie)")
+    check("--only-binary" in iss and "requirements-installeur.txt" in iss and "requirements-installeur-dnd.txt" in iss, "installeur: modules par pip, roues seulement, depuis les deux fichiers epingles")
+    check("usPostUninstall" in iss and ".audio2wave" in iss and "installation.log" in iss, "installeur: desinstalleur qui demande pour .audio2wave ; journal d'installation")
+    check(bi.render_iss(src, stage_dir=r"C:\stage", version="abc1234", license_file=r"C:\stage\LICENCES.txt", output_dir=r"C:\out") == iss, "installeur: script genere deterministe")
+    # ---- arborescence installee = celle du portable
+    import build_portable as bp
+    check(all(d in iss for d in ("{app}\\python", "{app}\\ffmpeg")) and "start.bat" in iss and set(bp.APP_FILES) >= {"start.bat", "audio2wave_gl.py"},
+          "installeur: meme arborescence que le portable (python\\, ffmpeg\\, application, start.bat)")
+    # ---- CI : le portable ne tourne plus tout seul, a la demande seulement
+    chk = (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+    jobs = re.findall(r"^  (\w+):\s*$", chk.split("\njobs:")[1], re.M)
+    check("portable" not in jobs and "installeur" not in jobs, "installeur: le job portable ne fait plus partie de check.yml (jamais joue automatiquement)", str(jobs))
+    pw = (ROOT / ".github" / "workflows" / "portable.yml")
+    ptxt = pw.read_text(encoding="utf-8") if pw.is_file() else ""
+    on_block = re.search(r"^on:\s*\n((?:[ \t]+.*\n|\s*\n)+)", ptxt, re.M)
+    triggers = re.findall(r"^  (\w+):", on_block.group(1), re.M) if on_block else []
+    check(triggers == ["workflow_dispatch"] and re.findall(r"^  (\w+):\s*$", ptxt.split("\njobs:")[1], re.M) == ["portable", "installeur"],
+          "installeur: portable.yml ne se declenche qu'a la demande (workflow_dispatch) et porte les jobs portable et installeur", str(triggers))
+
+
 def check_device_cache() -> None:
     """Liste des entrees audio : relue a chaque fois hors reconstruction de la fenetre, gardee 60 s pendant une reconstruction."""
     import types as types_
@@ -18562,7 +18622,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes")
 
@@ -18571,7 +18631,7 @@ SUITE = (
     "check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
-    "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_core_purity", "check_engine_layer",
+    "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
