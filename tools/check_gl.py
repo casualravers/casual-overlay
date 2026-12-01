@@ -8586,9 +8586,9 @@ def gui_expand_steps(c, s, out) -> None:
     geo3 = bar_geo()
     right_ = (labs_[-1].winfo_rootx() + labs_[-1].winfo_width() - labs_[0].winfo_rootx()) if labs_ else 0
     out["x_tabs280"] = (len(labs_) == 7 and abs(right_ - tabs[0].winfo_width()) <= 12 and len({wd for _, wd in geo0}) <= 2,
-                        geo0 == geo3, labs_[3].cget("bg") != labs_[0].cget("bg") if labs_ else False,
+                        geo0 == geo3, (labs_[3].cget("bg").lower() == "#ffcf6b" and labs_[0].cget("bg").lower() != "#ffcf6b") if labs_ else False,   # #289 : l'onglet choisi est jaune
                         all(str(w.cget("image")) for w in labs_) and len(labs_) == 7)       # chaque onglet a son icone
-    out["x_tabs280_dbg"] = (right_, tabs[0].winfo_width(), geo0[:2] if geo0 else None)
+    out["x_tabs280_dbg"] = (right_, tabs[0].winfo_width(), geo0[:2] if geo0 else None, [w.cget("bg") for w in labs_])
     tabs[0].select(0)
     root.update()
     # memoires de masters, historique et retour, montee / drop, mode silence (par les vrais boutons)
