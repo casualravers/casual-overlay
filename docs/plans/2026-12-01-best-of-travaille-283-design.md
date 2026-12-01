@@ -1,4 +1,4 @@
-# Best of des medias, version travaillee (#283) : design
+﻿# Best of des medias, version travaillee (#283) : design
 
 Suite de `2026-11-19-best-of-medias-design.md` (#106). Statut : **a valider** (une seule PR spec + code).
 
@@ -16,7 +16,7 @@ de haut en bas, doodles et emojis poses PAR-DESSUS les photos, duree cible chois
    decale (reparti sur la premiere moitie de la duree de la photo), a une position et une taille deterministes (graine = nom du fichier : le meme
    dossier donne toujours le meme montage), sans sortir du cadre ni cacher le centre de la photo plus que necessaire (zones laterales et hautes de
    preference). Taille : 22 a 38 % de la largeur du cadre.
-3. **Sans photo** : les surcouches sont groupees par 4 sur un fond sombre (degrade noir / bleu nuit), une diapo par groupe. **Sans surcouche** :
+3. **Sans photo** : les surcouches sont groupees par 4 sur un fond sombre uni (bleu nuit), une diapo par groupe. **Sans surcouche** :
    photos seules, comme avant (mais avec le fond flou).
 4. **Duree cible reglable, 30 s a 3 min** (defaut 60 s, pas de 5 s) dans l'onglet Rec, gardee dans `bestof.json` (`target_s`, les anciens fichiers
    sans cle = defaut). Nombre de diapos et duree d'une diapo : `slot = cible / nombre`, bornee entre `SLOT_MIN_S` (1,5 s) et `SLOT_MAX_S` (porte a
@@ -49,3 +49,4 @@ Synchro des coupes sur le tempo, mouvement des photos (zoom lent), intro / outro
   (pixels differents de la meme diapo sans surcouche), duree reelle = cible (+/- 1 s) avec assez de medias, plus courte sans eux, musique coupee / bouclee.
 - GUI (`check_gui`) : le reglage de duree existe, est borne, est sauve.
 - **Non verifie** : un vrai best of d'une soiree (medias reels, rendu des surcouches sur photos claires, lecture TikTok / Instagram).
+

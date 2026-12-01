@@ -1648,8 +1648,8 @@ def check_gui() -> None:
     bg_ = out.get("bestof_gui") or {}
     check(bg_.get("count") == "Best of : 1 media(s) gardes ce soir" and bg_.get("music") == ("musique : zik.mp3", True),
           "onglet Rec (GUI): le voyant du best of compte les medias gardes ; la musique choisie est affichee et retenue", str((bg_.get("count"), bg_.get("music"))))
-    check(bg_.get("built") == [(True, "zik.mp3", "ffmpeg-test")] and bg_.get("done") == "Best of pret : 1 media(s), 5 s" and bg_.get("busy") is False and bg_.get("same_height"),
-          "onglet Rec (GUI): Monter le best of lance le montage (dossier de la soiree, musique) dans un fil, annonce le resultat, ne change pas la hauteur de l'onglet", str(bg_))
+    check(bg_.get("built") == [(True, "zik.mp3", "ffmpeg-test", 90)] and bg_.get("target") == (90, True) and bg_.get("done") == "Best of pret : 1 media(s), 5 s" and bg_.get("busy") is False and bg_.get("same_height"),
+          "onglet Rec (GUI): Monter le best of lance le montage (dossier de la soiree, musique, duree cible tapee dans le champ et gardee dans les reglages) dans un fil, annonce le resultat, ne change pas la hauteur de l'onglet", str(bg_))
     bm = out.get("bgv_modes", {})
     check(bm == {"live": (True, False, False, "live"), "pattern": (False, True, False, "pattern"),
                  "video": (False, False, True, "video")},
@@ -9872,8 +9872,8 @@ def gui_clips_steps(c, s, out) -> None:
     _bo.settings_path = lambda: bo_tmp / "bestof.json"                       # jamais le vrai ~/.audio2wave
     built = []
 
-    def fake_build(folder, music, out_dir, ffmpeg):
-        built.append((Path(folder) == bo_tmp, Path(music).name, ffmpeg))
+    def fake_build(folder, music, out_dir, ffmpeg, target_s=60):
+        built.append((Path(folder) == bo_tmp, Path(music).name, ffmpeg, target_s))
         return {"state": "pret", "message": "Best of pret : 1 media(s), 5 s", "path": "x.mp4", "count": 1}
     ui["bestof_dir"], ui["bestof_build"], ui["bestof_ffmpeg"] = (lambda: bo_tmp), fake_build, "ffmpeg-test"
     ui["bestof_ask_music"] = lambda: str(bo_tmp / "zik.mp3")
@@ -9884,13 +9884,15 @@ def gui_clips_steps(c, s, out) -> None:
     bo_count = ui["bestof_label"].cget("text")
     widget("Button", "Musique...").invoke()
     bo_music = (widget("Label", "musique : zik.mp3").cget("text"), _bo.load_settings(bo_tmp / "bestof.json")["music"] == str(bo_tmp / "zik.mp3"))
+    ui["bestof_target_var"].set("90")                                          # duree cible tapee dans le champ (#283)
+    bo_target = (_bo.load_settings(bo_tmp / "bestof.json")["target_s"], widget("Label", "Duree cible (s) :") is not None)
     widget("Button", "Monter le best of").invoke()
     t_end = time.monotonic() + 5.0
     while ui.get("bestof_busy") and time.monotonic() < t_end:
         root.update()
         time.sleep(0.02)
     ui["rec_refresh"]()
-    out["bestof_gui"] = {"count": bo_count, "music": bo_music, "built": built, "done": ui["bestof_label"].cget("text"), "busy": ui.get("bestof_busy"), "same_height": tab_h() == bo_h0}
+    out["bestof_gui"] = {"count": bo_count, "music": bo_music, "built": built, "target": bo_target, "done": ui["bestof_label"].cget("text"), "busy": ui.get("bestof_busy"), "same_height": tab_h() == bo_h0}
     _bo.settings_path = real_settings_path
     ui.pop("bestof_ffmpeg", None)
     s.status.pop("bestof", None)
@@ -13154,14 +13156,49 @@ def check_bestof() -> None:
     check(bo.evening_key(day(2026, 11, 19, 23, 30)) == "2026-11-19" and bo.evening_key(day(2026, 11, 20, 2, 15)) == "2026-11-19" and bo.evening_key(day(2026, 11, 20, 7, 0)) == "2026-11-20",
           "soiree: une soiree qui passe minuit reste la meme (changement de jour a 6 h)")
     check(bo.safe_name("1792-abc.png") == "1792-abc.png" and bo.safe_name("../../x y\\z?.png") == "z_.png" and bo.safe_name("") == "media", "nom: un nom du site ne sort jamais du dossier")
-    check(bo.plan(0, 60.0) == (0, 0.0) and bo.plan(10, 60.0) == (10, 5.0) and bo.plan(20, 60.0) == (20, 3.0) and bo.plan(100, 60.0) == (100, 1.5) and bo.plan(5000, 60.0) == (5000, 1.5),
-          "plan: duree par media = musique / nombre (entre 1,5 et 5 s) ; AUCUNE limite de medias (la video depasse alors la musique)", str((bo.plan(10, 60.0), bo.plan(100, 60.0), bo.plan(5000, 60.0))))
-    check(bo.plan(3, 2.0) == (3, 1.5) and not hasattr(bo, "MAX_MEDIA") and bo.BATCH >= 2, "plan: une musique tres courte n'enleve aucun media ; plus de plafond (lots de BATCH medias par commande)")
-    seg = bo.segment_command("ffmpeg", ["a.png", "b.jpg"], "seg.mp4", 3.0, (720, 1280))
+    # ---- #283 : photos / surcouches, repartition reguliere, duree cible
+    check(bo.OVERLAY_SHARE == __import__("core.doodles", fromlist=["x"]).CUTOUT_SHARE and bo.kind_of(0.0) == "photo" and bo.kind_of(bo.OVERLAY_SHARE) == "photo" and bo.kind_of(0.5) == "overlay",
+          "genre: plus de 10 % de pixels transparents = surcouche (doodle, texte, emoji), sinon photo (meme regle que core.doodles)")
+    check((bo.TARGET_MIN, bo.TARGET_MAX, bo.TARGET_DEFAULT, bo.TARGET_STEP) == (30, 180, 60, 5) and bo.clamp_target(10) == 30 and bo.clamp_target(999) == 180 and bo.clamp_target(62) == 60
+          and bo.clamp_target("x") == 60 and bo.clamp_target(None) == 60 and bo.clamp_target(float("nan")) == 60 and bo.clamp_target(95) == 95,
+          "duree cible: 30 a 180 s par pas de 5, 60 par defaut (valeur illisible = defaut)")
+    sp = bo.spread(list(range(10)), 4)
+    check(bo.spread(list(range(5)), 9) == [0, 1, 2, 3, 4] and bo.spread(list(range(10)), 0) == [] and sp[0] == 0 and sp[-1] == 9 and len(sp) == 4 and sp == sorted(set(sp)) and bo.spread([7, 8, 9], 1) == [7],
+          "sous-ensemble regulier: premier et dernier gardes, ordre conserve, sans doublon", str(sp))
+    ph = [f"p{i}.jpg" for i in range(4)]
+    ov = [f"o{i}.png" for i in range(9)]
+    slides, slot = bo.plan(ph, ov, 60)
+    check(len(slides) == 4 and slot == 8.0 and [s["photo"] for s in slides] == ph and [len(s["overlays"]) for s in slides] == [2, 2, 2, 3]
+          and [o for s in slides for o in s["overlays"]] == ov,
+          "plan: 4 photos et 9 surcouches = parts egales a une pres, ordre d'arrivee conserve, rien d'ecarte", str([len(s["overlays"]) for s in slides]))
+    s2, sl2 = bo.plan(ph, [f"o{i}.png" for i in range(60)], 60)
+    check(all(len(s["overlays"]) <= bo.MAX_OVERLAYS for s in s2) and sum(len(s["overlays"]) for s in s2) == 4 * bo.MAX_OVERLAYS and s2[0]["overlays"][0] == "o0.png" and s2[-1]["overlays"][-1] == "o59.png",
+          "plan: au plus 6 surcouches par photo ; le surplus est ecarte regulierement, premiere et derniere gardees")
+    s3, sl3 = bo.plan([f"p{i}.jpg" for i in range(100)], [], 60)
+    check(len(s3) == 40 and s3[0]["photo"] == "p0.jpg" and s3[-1]["photo"] == "p99.jpg" and sl3 == 1.5, "plan: trop de photos pour la cible (60 s / 1,5 s = 40 diapos) = sous-ensemble regulier", str((len(s3), sl3)))
+    s4, sl4 = bo.plan(["a.jpg", "b.jpg"], [], 180)
+    check(len(s4) == 2 and sl4 == bo.SLOT_MAX_S == 8.0 and bo.plan(["a.jpg"], [], 30)[1] == 8.0, "plan: peu de photos = diapos de 8 s au plus (la video est plus courte que la cible)")
+    s5, sl5 = bo.plan([], [f"o{i}.png" for i in range(10)], 60)
+    check(len(s5) == 3 and all(s["photo"] is None for s in s5) and [len(s["overlays"]) for s in s5] == [4, 4, 2] and sl5 == 8.0 and bo.plan([], [], 60) == ([], 0.0),
+          "plan: sans photo les surcouches sont groupees par 4 ; rien du tout = rien")
+    s6, sl6 = bo.plan(["a.jpg"], [], 60)
+    check(s6 == [{"photo": "a.jpg", "overlays": []}], "plan: photo seule = diapo sans surcouche (fond flou quand meme)")
+    la = bo.overlay_layout("o1.png", 0, 3, 6.0, (720, 1280))
+    lb = bo.overlay_layout("o1.png", 0, 3, 6.0, (720, 1280))
+    lay = [bo.overlay_layout(f"o{i}.png", i, 6, 6.0, (720, 1280)) for i in range(6)]
+    check(la == lb and all(0.22 * 720 - 1 <= l["w"] <= 0.38 * 720 + 1 and 0 < l["cx"] < 720 and 0 < l["cy"] < 1280 and 0 < l["t"] < 6.0 for l in lay) and [l["t"] for l in lay] == sorted(l["t"] for l in lay)
+          and len({(l["cx"], l["cy"]) for l in lay}) > 3,
+          "surcouche: position et taille deterministes (graine = nom du fichier), dans le cadre, apparitions etalees dans le temps", str(lay[:2]))
+    bt = bo.batches([{"photo": "p.jpg", "overlays": ["o"] * 6}] * 20, max_slides=30, max_inputs=40)
+    check(all(sum(1 + len(s["overlays"]) for s in b) <= 40 for b in bt) and sum(len(b) for b in bt) == 20 and len(bt) == 4 and bo.batches([], 30, 40) == [],
+          "lots: comptes en ENTREES ffmpeg (au plus 40 par commande), aucune diapo perdue", str([len(b) for b in bt]))
+    seg_slides = [{"photo": "a.png", "overlays": ["o1.png", "o2.png"]}, {"photo": None, "overlays": ["o3.png"]}]
+    seg = bo.segment_command("ffmpeg", seg_slides, "seg.mp4", 3.0, (720, 1280))
     sj = " ".join(seg)
-    check(seg[0] == "ffmpeg" and seg.count("-loop") == 2 and "a.png" in seg and "b.jpg" in seg and seg[-1] == "seg.mp4" and "concat=n=2:v=1:a=0" in sj and "scale=720:1280" in sj
-          and "pad=720:1280" in sj and "fade=t=in" in sj and "-an" in seg and "libx264" in sj and "-t 3.000" in sj and "musique" not in sj,
-          "segment: images plein cadre vertical, bandes noires, fondus, concat, sans son", sj)
+    check(seg[0] == "ffmpeg" and seg.count("-loop") == 4 and "a.png" in seg and "o1.png" in seg and "o3.png" in seg and seg[-1] == "seg.mp4" and "concat=n=2:v=1:a=0" in sj
+          and "force_original_aspect_ratio=increase,crop=720:1280" in sj and "gblur" in sj and "force_original_aspect_ratio=decrease" in sj and "pad=" not in sj
+          and "overlay=" in sj and "alpha=1" in sj and "color=c=" in sj and "fade=t=in" in sj and "-an" in seg and "libx264" in sj and "-t 3.000" in sj and "musique" not in sj,
+          "segment: fond flou plein cadre + photo nette (plus de bandes noires), surcouches en fondu, diapo sans photo sur fond sombre, concat, sans son", sj)
     lst = bo.concat_list(["C:\\tmp\\a.mp4", "it's.mp4"])
     check(lst == "file 'C:/tmp/a.mp4'\nfile 'it'\\''s.mp4'\n", "liste de segments: barres obliques, apostrophe protegee", repr(lst))
     jn = bo.join_command("ffmpeg", "liste.txt", "musique.mp3", "out.mp4", 20.0, True)
@@ -13173,11 +13210,15 @@ def check_bestof() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="casual-bestof-"))
     try:
         cfgp = tmp / "bestof.json"
-        check(bo.load_settings(cfgp) == {"music": ""}, "reglage: absent = pas de musique")
-        bo.save_settings({"music": "C:/musique/libre.mp3"}, cfgp)
-        check(bo.load_settings(cfgp)["music"] == "C:/musique/libre.mp3", "reglage: la musique choisie est gardee")
+        check(bo.load_settings(cfgp) == {"music": "", "target_s": 60}, "reglage: absent = pas de musique, 60 s")
+        bo.save_settings({"music": "C:/musique/libre.mp3", "target_s": 90}, cfgp)
+        check(bo.load_settings(cfgp) == {"music": "C:/musique/libre.mp3", "target_s": 90}, "reglage: la musique et la duree cible choisies sont gardees")
+        cfgp.write_text('{"music": "z.mp3"}', encoding="utf-8")
+        check(bo.load_settings(cfgp) == {"music": "z.mp3", "target_s": 60}, "reglage: ancien fichier sans duree cible = 60 s")
+        bo.save_settings({"music": "", "target_s": 9999}, cfgp)
+        check(bo.load_settings(cfgp)["target_s"] == 180, "reglage: duree cible bornee a 180 s")
         cfgp.write_text("pas du json", encoding="utf-8")
-        check(bo.load_settings(cfgp) == {"music": ""}, "reglage: fichier illisible = valeurs par defaut, jamais d'exception")
+        check(bo.load_settings(cfgp) == {"music": "", "target_s": 60}, "reglage: fichier illisible = valeurs par defaut, jamais d'exception")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -13212,12 +13253,12 @@ def check_bestof_engine() -> None:
         subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=12", str(music)], check=True)
         check(abs(eb.music_duration(str(music), ffmpeg) - 12.0) < 0.2 and eb.music_duration(str(root / "nope.wav"), ffmpeg) == 0.0, "musique: duree lue avec ffmpeg, 0 si illisible")
         out_dir = root / "sorties"
-        res = eb.build(folder, str(music), str(out_dir), ffmpeg)
+        res = eb.build(folder, str(music), str(out_dir), ffmpeg, target_s=30)
         mp4 = Path(res["path"] or "x")
         dur = float(subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp4)], capture_output=True, text=True).stdout.strip() or 0)
         size = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(mp4)], capture_output=True, text=True).stdout.strip()
-        check(res["state"] == "pret" and res["count"] == 2 and mp4.name == "best-of-2026-11-19.mp4" and abs(dur - 10.0) < 0.5 and size == "720,1280" and not list(out_dir.glob("*.tmp.mp4")),
-              "montage: 2 medias sur 12 s de musique = video verticale de 10 s (5 s par media), aucun fichier provisoire", str((res, dur, size)))
+        check(res["state"] == "pret" and res["count"] == 2 and mp4.name == "best-of-2026-11-19.mp4" and abs(dur - 16.0) < 0.5 and size == "720,1280" and not list(out_dir.glob("*.tmp.mp4")),
+              "montage: 2 photos, cible 30 s = video verticale de 16 s (2 diapos de 8 s au plus), aucun fichier provisoire", str((res, dur, size)))
         check(eb.build(root / "vide", str(music), str(out_dir), ffmpeg)["state"] == "vide" and eb.build(folder, "", str(out_dir), ffmpeg)["state"] == "musique"
               and eb.build(folder, str(root / "nope.wav"), str(out_dir), ffmpeg)["state"] == "musique" and eb.build(folder, str(music), str(out_dir), ffmpeg, free_bytes=lambda d: 1)["state"] == "disque",
               "montage: sans media, sans musique, musique introuvable ou disque presque plein = un etat clair, aucune exception")
@@ -13226,12 +13267,63 @@ def check_bestof_engine() -> None:
             eb.save_media(f"2000-{i}.png", png_bytes(8, 8, (i * 40, 0, 0, 255)), night, many)
         short = root / "courte.wav"
         subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=330:duration=4", str(short)], check=True)
-        res5 = eb.build(next((many).iterdir()), str(short), str(out_dir / "lots"), ffmpeg, batch=2)
+        res5 = eb.build(next((many).iterdir()), str(short), str(out_dir / "lots"), ffmpeg, batch=2, target_s=30)
         mp5 = Path(res5["path"] or "x")
         dur5 = float(subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp5)], capture_output=True, text=True).stdout.strip() or 0)
         streams5 = subprocess.run([ffprobe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(mp5)], capture_output=True, text=True).stdout.split()
-        check(res5["state"] == "pret" and res5["count"] == 5 and abs(dur5 - 7.5) < 0.5 and sorted(streams5) == ["audio", "video"] and not list((out_dir / "lots").glob("*.work")) and not list((out_dir / "lots").glob("*.tmp.mp4")),
-              "montage: 5 medias par lots de 2 sur 4 s de musique = tous montes (7,5 s, 1,5 s chacun), musique rejouee en boucle, dossier de travail supprime", str((res5, dur5, streams5)))
+        check(res5["state"] == "pret" and res5["count"] == 5 and abs(dur5 - 30.0) < 0.6 and sorted(streams5) == ["audio", "video"] and not list((out_dir / "lots").glob("*.work")) and not list((out_dir / "lots").glob("*.tmp.mp4")),
+              "montage: 5 photos par lots de 2, cible 30 s = 5 diapos de 6 s (30 s), musique de 4 s rejouee en boucle, dossier de travail supprime", str((res5, dur5, streams5)))
+        # ---- #283 : 9:16 plein cadre (fond flou) et surcouches par-dessus la photo
+        Img = gl.PIL_Image
+
+        def save_png(folder_, name, img):
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            eb.save_media(name, buf.getvalue(), night, folder_)
+
+        def frame_at(mp4, seconds):
+            png = root / f"frame-{mp4.parent.name}.png"
+            subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-ss", str(seconds), "-i", str(mp4), "-frames:v", "1", str(png)], check=True)
+            return Img.open(png).convert("RGB")
+
+        def count_green(img):
+            px_ = img.load()
+            return sum(1 for x in range(0, 720, 3) for y in range(0, 1280, 3) if px_[x, y][1] > 180 and px_[x, y][0] < 90)
+        mix = root / "surcouche"
+        save_png(mix, "1000-photo.png", Img.new("RGBA", (400, 200), (220, 30, 30, 255)))
+        sticker = Img.new("RGBA", (120, 120), (0, 0, 0, 0))
+        sticker.paste(Img.new("RGBA", (60, 60), (0, 255, 0, 255)), (30, 30))
+        save_png(mix, "1001-sticker.png", sticker)
+        folder_mix = next(mix.iterdir())
+        photos_, overlays_ = eb.split_media(eb.list_media(folder_mix))
+        check([Path(x).name for x in photos_] == ["1000-photo.png"] and [Path(x).name for x in overlays_] == ["1001-sticker.png"],
+              "medias: une image opaque est une photo, un sticker detoure (> 10 % transparent) une surcouche", str((photos_, overlays_)))
+        res_m = eb.build(folder_mix, str(music), str(out_dir / "mix"), ffmpeg, target_s=30)
+        mp4_m = Path(res_m["path"] or "x")
+        if mp4_m.is_file():
+            fr = frame_at(mp4_m, 4.0)
+            px = fr.load()
+            corners = [px[2, 2], px[717, 2], px[2, 1277], px[717, 1277]]
+            green = count_green(fr)
+            check(res_m["state"] == "pret" and fr.size == (720, 1280) and all(c[0] > 40 for c in corners),
+                  "montage: une photo paysage remplit le cadre 9:16 jusqu'en haut et en bas (fond flou, plus de bande noire dans les 4 coins)", str((res_m, corners)))
+            check(green > 100, "montage: le sticker est visible par-dessus la photo (pixels verts presents)", f"{green} points verts")
+        else:
+            check(False, "montage: photo + surcouche", str(res_m))
+        solo = root / "sans-surcouche"
+        save_png(solo, "1000-photo.png", Img.new("RGBA", (400, 200), (220, 30, 30, 255)))
+        res_s = eb.build(next(solo.iterdir()), str(music), str(out_dir / "solo"), ffmpeg, target_s=30)
+        if Path(res_s["path"] or "x").is_file():
+            green2 = count_green(frame_at(Path(res_s["path"]), 4.0))
+            check(green2 == 0 and res_s["count"] == 1, "montage: sans surcouche la meme photo n'a aucun point vert (le vert vient bien du sticker)", f"{green2} points verts")
+        else:
+            check(False, "montage: photo seule", str(res_s))
+        only = root / "stickers"
+        for i in range(5):
+            save_png(only, f"200{i}-s.png", sticker)
+        res_o = eb.build(next(only.iterdir()), str(music), str(out_dir / "stickers"), ffmpeg, target_s=30)
+        dur_o = float(subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(res_o["path"] or "x")], capture_output=True, text=True).stdout.strip() or 0)
+        check(res_o["state"] == "pret" and res_o["count"] == 5 and abs(dur_o - 16.0) < 0.6, "montage: sans photo, 5 stickers = 2 diapos groupees (4 + 1) sur fond sombre (16 s)", str((res_o, dur_o)))
         bad = eb.build(folder, str(music), str(out_dir), ffmpeg, run=lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", b"") if "-filter_complex" in a[0] else subprocess.run(*a, **k))
         check(bad["state"] == "erreur" and not list(out_dir.glob("*.tmp.mp4")), "montage: ffmpeg en echec = erreur annoncee, fichier provisoire retire")
     finally:
