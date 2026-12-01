@@ -298,7 +298,15 @@ begin
   DelTree(Dest, True, True, True);
   ForceDirectories(Layout);
   if not Lance(ExpandConstant('{tmp}\python-installeur.exe'), '/layout "' + Layout + '" /quiet', ExpandConstant('{tmp}')) then Exit;
+  { l'extraction peut se poursuivre apres le retour du programme : on attend core.msi (racine ou amd64), 60 s au plus }
+  for I := 1 to 120 do
+  begin
+    if FileExists(Layout + '\core.msi') or FileExists(Layout + '\amd64\core.msi') then Break;
+    Sleep(500);
+  end;
   if not FileExists(Layout + '\core.msi') then Layout := Layout + '\amd64';
+  if not FileExists(Layout + '\core.msi') then
+    LanceLog('dir /s /b "' + ExpandConstant('{tmp}\pylayout') + '"', ExpandConstant('{tmp}'));
   SetArrayLength(Liste, 4);
   Liste[0] := 'core'; Liste[1] := 'exe'; Liste[2] := 'lib'; Liste[3] := 'tcltk';
   for I := 0 to 3 do

@@ -32,8 +32,7 @@ jobs:
       - uses: ./.github/actions/mesa
         with:
           version: ${{ env.MESA_VERSION }}
-      - name: ffmpeg (sur le PATH pour la fabrication)
-        if: ${{ inputs.ffmpeg }}
+      - name: ffmpeg (sur le PATH : la verification du dossier le exige, meme si on ne l'embarque pas)
         shell: pwsh
         run: |
           choco install ffmpeg -y --no-progress | Out-Null
