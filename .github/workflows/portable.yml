@@ -115,7 +115,7 @@ jobs:
           "--- diagnostic.txt (ecrit par l'installeur)"
           Get-Content "$env:DOSSIER\diagnostic.txt" -TotalCount 40
       - name: Essai 3 - le dossier installe se lance (diagnostic + rendu synthetique avec SON Python)
-        run: python tools\build_portable.py --verifier "%DOSSIER%"
+        run: '"%DOSSIER%\python\python.exe" "%DOSSIER%\tools\build_portable.py" --verifier "%DOSSIER%"'
         shell: cmd
       - name: Essai 4 - reinstallation par-dessus (rien a retelecharger, reglages intacts)
         shell: pwsh
