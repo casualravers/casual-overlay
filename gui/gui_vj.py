@@ -404,6 +404,7 @@ def install(c):
         box = tk.Frame(parent, bg=a2w.GUI_PANEL_BG)
         nb = ttk.Notebook(box)
         nb.pack(fill="both", expand=True, padx=2, pady=(2, 0))
+        skin.tab_bar(nb)            # les onglets occupent toute la largeur (#280)
         knobs: list = []
         vars_: dict = {}
         vj_ui["knobs"], vj_ui["vars"] = knobs, vars_

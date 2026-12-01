@@ -1465,6 +1465,9 @@ def check_gui() -> None:
     check(out.get("x_tabs250") == (True,) * 5,
           "reglages VJ (#250): Son (trois blocs lisibles, entree audio, synchro), Look, Rappel (memoires + historique), Affichage sans l'entree ni la synchro",
           str(out.get("x_tabs250")))
+    check(out.get("x_tabs280") == (True,) * 3,
+          "reglages VJ (#280): les onglets occupent toute la largeur du carnet et ne bougent pas d'un onglet a l'autre",
+          f"{out.get('x_tabs280')} {out.get('x_tabs280_dbg')}")
     check(out.get("x_master_panel") == (True,) * 6,
           "panneau etendu: espace de controle global a droite de la liste (7 onglets, curseurs qui ecrivent les masters, strobe, verrou), plus rien dans la barre",
           str(out.get("x_master_panel")))
@@ -8569,6 +8572,22 @@ def gui_expand_steps(c, s, out) -> None:
                         any(t.startswith("Segments") for t in look_l) and any(t.startswith("Cycle") for t in look_l),
                         any(t.startswith("1  ") for t in rap_b) and any("Retour" in t for t in rap_b) and rap_lb,
                         not any(t in ("SYNCHRO SON / IMAGE", "ENTREE AUDIO") for t in aff_l) and any("Plein" in t for t in aff_b))
+    tabs[0].select(0)
+    root.update()
+    # #280 : les onglets occupent toute la largeur du carnet, et ne bougent pas d'un onglet a l'autre
+    bar_ = next((w for w in tabs[0].master.winfo_children() if w is not tabs[0] and w.winfo_class() == "Frame"
+                 and len(w.winfo_children()) == tabs[0].index("end")), None)
+    labs_ = list(bar_.winfo_children()) if bar_ is not None else []
+    def bar_geo() -> tuple:
+        return tuple((w.winfo_rootx(), w.winfo_width()) for w in labs_)
+    geo0 = bar_geo()
+    tabs[0].select(3)
+    root.update()
+    geo3 = bar_geo()
+    right_ = (labs_[-1].winfo_rootx() + labs_[-1].winfo_width() - labs_[0].winfo_rootx()) if labs_ else 0
+    out["x_tabs280"] = (len(labs_) == 7 and abs(right_ - tabs[0].winfo_width()) <= 12 and len({wd for _, wd in geo0}) <= 2,
+                        geo0 == geo3, labs_[3].cget("bg") != labs_[0].cget("bg") if labs_ else False)
+    out["x_tabs280_dbg"] = (right_, tabs[0].winfo_width(), geo0[:2] if geo0 else None)
     tabs[0].select(0)
     root.update()
     # memoires de masters, historique et retour, montee / drop, mode silence (par les vrais boutons)

@@ -772,6 +772,51 @@ def skin_notebook(nb: ttk.Notebook) -> None:
     paint()
     nb.bind("<<NotebookTabChanged>>", paint, add="+")
 
+def tab_bar(nb: ttk.Notebook) -> tk.Frame:
+    """Barre d'onglets de `nb` sur TOUTE la largeur (#280) : les onglets natifs du ttk.Notebook ne s'etirent pas (chacun a la largeur de son texte) ;
+    on les cache (style sans disposition) et on pose au-dessus une rangee d'etiquettes de largeur egale (`uniform`), qui choisissent la page par
+    `nb.select`. Avantage sur une marge calculee : la barre n'impose aucune largeur au panneau (pas de boucle de mise en page). Les icones et
+    l'accent suivent `skin_notebook` ; la barre se met a jour toute seule quand des pages sont ajoutees ou qu'une autre est choisie."""
+    style = ttk.Style(nb)
+    style.layout("Bar.TNotebook.Tab", [])
+    nb.configure(style="Bar.TNotebook")
+    bar = tk.Frame(nb.master, bg=T.BG)
+    bar.pack(before=nb, fill="x", padx=nb.pack_info().get("padx", 0))
+    accent = accent_for(nb)
+    labels: list = []
+
+    def select(i: int) -> None:
+        try:
+            nb.select(i)
+        except tk.TclError:
+            pass
+
+    def sync(_e=None) -> None:
+        try:
+            tabs, current = nb.tabs(), nb.index("current")
+        except tk.TclError:
+            return
+        for i in range(len(labels), len(tabs)):
+            lab = tk.Label(bar, bg=T.BG, fg=T.MUTED, font=("Segoe UI", 9, "bold"), compound="left", padx=4, pady=7, cursor="hand2")
+            lab.grid(row=0, column=i, sticky="ew")
+            bar.columnconfigure(i, weight=1, uniform="tabs")
+            lab.bind("<Button-1>", lambda _e, i=i: select(i))
+            lab.bind("<Enter>", lambda _e, lab=lab: lab["bg"] == T.BG and lab.configure(bg=T.PANEL))
+            lab.bind("<Leave>", lambda _e, i=i, lab=lab: lab.configure(bg=T.CARD if i == cur[0] else T.BG))
+            labels.append(lab)
+        cur[0] = current
+        for i, lab in enumerate(labels):
+            text = nb.tab(i, "text")
+            ic = icons.for_text(text)
+            on = i == current
+            lab.configure(text=text, bg=T.CARD if on else T.BG, fg=accent if on else T.MUTED)
+            if ic:
+                lab.configure(image=photo(nb, icons.image(ic, ICON_PX, accent if on else T.MUTED)))
+    cur = [-1]
+    nb.bind("<<NotebookTabChanged>>", sync, add="+")
+    nb.bind("<Map>", sync, add="+")
+    return bar
+
 def apply(root: tk.Misc) -> int:
     """Habille `root` et tous ses descendants. Rend le nombre de widgets habilles."""
     install()
