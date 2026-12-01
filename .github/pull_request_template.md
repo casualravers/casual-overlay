@@ -4,7 +4,7 @@
 
 ## Issue
 
-<!-- `Closes #N` si la PR termine l'idee, `Refs #N` si c'est un lot parmi d'autres. -->
+<!-- Toujours `Refs #N`, jamais `Closes` : l'issue reste ouverte (label `a-tester`) jusqu'a ce que l'utilisateur la ferme apres avoir verifie en vrai. -->
 
 Refs #
 
@@ -31,7 +31,7 @@ Refs #
 
 ## A verifier par toi (ce que la CI et les outils ne verifient pas)
 
-<!-- Coche ce qui demande ton oeil ou du materiel et qui reste a regarder. La carte passe en « A tester » a la fusion : l'utilisateur la ferme quand c'est valide. -->
+<!-- Coche ce qui demande ton oeil ou du materiel et qui reste a regarder. La carte passe en « A tester » a la fusion et l'issue prend le label `a-tester` (elle reste ouverte) : l'utilisateur la ferme quand c'est valide. -->
 
 - [ ] videoprojecteur (rendu, plein ecran, ecrans multiples)
 - [ ] micro / haut-parleur reels (kick, BPM, latence)
