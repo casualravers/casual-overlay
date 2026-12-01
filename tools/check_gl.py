@@ -3570,6 +3570,21 @@ def check_holo_contour() -> None:
           "halo: entre deux formes, le champ est celui de leur union (distance a la plus proche) : plus fort pres de chacune qu'au milieu",
           f"milieu {mid:.2f} (attendu {max(expect, 0.0):.2f})")
     check(np.array_equal(shot(r, holo_on=0.0), off), "halo: coupe = image d'origine")
+    # ---- halo d'origine (#291) : l'ancien champ (mipmaps), la lumiere sans plafond ; decoche = le halo actuel, inchange
+    check(gl.DEFAULT_PARAMS["holo_legacy"] == 0.0, "halo d'origine: decoche par defaut (le halo actuel ne change pas)")
+    cur = shot(r, holo_on=1.0, holo_intensity=1.0)
+    check(np.array_equal(shot(renderer(square), holo_on=1.0, holo_intensity=1.0), shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_legacy=0.0)),
+          "halo d'origine: legacy=0 = rendu actuel, image pour image (deux rendus neufs, meme phase)")
+    leg1 = shot(r, holo_on=1.0, holo_intensity=1.0, holo_legacy=1.0)
+    check(int((np.abs(leg1 - off).max(axis=2) > 12).sum()) > 500 and not np.array_equal(leg1, cur),
+          "halo d'origine: la case cochee dessine un halo (l'ancien champ) different de l'actuel")
+    leg3 = lum(shot(r, holo_on=1.0, holo_intensity=3.0, holo_legacy=1.0)) - lum(off)
+    leg_far = float(leg3[far].sum() / max(float(lum(leg1)[far].sum() - lum(off)[far].sum()), 1.0))
+    check(leg_far > 1.8, "halo d'origine: a l'intensite 3 la lumiere lointaine monte (pas de plafond #240, contrairement au halo actuel x1,25 au plus)", f"lointains x{leg_far:.2f}")
+    r_leg = renderer(square)
+    shot(r_leg, holo_on=1.0, holo_legacy=1.0)
+    check(float(field(r_leg)[:, :, 0].max()) > 0.9 and field(r_leg).shape == f.shape, "halo d'origine: le champ legacy est ecrit (v proche de 1 contre le sujet)")
+    check(np.array_equal(shot(r, holo_on=0.0, holo_legacy=1.0), off), "halo d'origine: coupe = image d'origine, case cochee ou non")
 
 
 def check_holo() -> None:

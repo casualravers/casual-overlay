@@ -207,6 +207,12 @@ def install(c):
     holo_box = tk.Frame(tab_aura)            # les reglages tiennent dans l'onglet: plus besoin de les replier
     holo_box.grid(row=zone_aura.next_row(), column=0, columnspan=3, sticky="nw")
     cz = Zone(holo_box)
+    legacy_var = tk.IntVar(value=int(float(params["holo_legacy"]) >= 0.5))       # halo d'origine (#291)
+    bind_param("holo_legacy", legacy_var, float)
+    legacy_check = tk.Checkbutton(holo_box, text="Halo d'origine (avant #240)", variable=legacy_var)
+    legacy_check.grid(row=cz.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(legacy_check, "Retrouve le halo tel qu'il etait avant les retouches du 27/11 (anneaux ovales centres, lumiere sans plafond ni compression). "
+                          "Les irregularites des anneaux n'existent pas dans ce rendu : leurs curseurs sont grises. Decoche : le halo actuel.")
     Tooltip(holo_check, "Lumiere holographique a grande portee autour du logo (image, texte ou video): elle "
                         "deforme le FOND (lentille, ondes qui se propagent), l'irise, et y traine de la "
                         "poussiere d'etoiles. Le logo reste intact. Anime par le temps seulement (reaction a "
@@ -322,4 +328,4 @@ def install(c):
         noise_bars[name] = noise_meter.create_rectangle(52, y0, 52, y0 + 10, fill=color, width=0)
 
     import types
-    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)
+    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, legacy_var=legacy_var, link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)

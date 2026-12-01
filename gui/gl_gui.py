@@ -1475,6 +1475,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     fxl_on_vars = gui_effects_ctl.fxl_on_vars
     holo_box = gui_effects_ctl.holo_box
     holo_var = gui_effects_ctl.holo_var
+    legacy_var = gui_effects_ctl.legacy_var
     link_var = gui_effects_ctl.link_var
     logo_fx_box = gui_effects_ctl.logo_fx_box
     master_var = gui_effects_ctl.master_var
@@ -1557,6 +1558,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     # ---- Reglages incompatibles grises : un effet coupe, ou une palette qui ignore ces curseurs
     gates = gui_gates.Gates(a2w.GUI_MUTED_FG)
     gates.add([holo_box], lambda: holo_var.get() == 1)
+    gates.add([w for lb in ("Irregularite", "Vitesse irregul.") for w in gui_gates.row_of_label(holo_box, lb, panels=False)], lambda: legacy_var.get() == 0)     # absentes du halo d'origine (#291)
     gates.add(gui_gates.rows_after(tab_melt, melt_row), lambda: melt_var.get() == 1)
     gates.add(gui_gates.rows_after(tab_cell, cell_row), lambda: cell_var.get() == 1)
     palette_var = synced["bg_palette"]
@@ -1591,7 +1593,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     text_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(text_box, lb, panels=False)]
     gates.add(text_rows("Duree du balayage", "Periode", "Fondu d'une lettre"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
     gates.add(text_rows("Duree par lettre", "Ecart de depart", "Finesse", "Contraste", "Bord", "Ligne du front", "Scintillement", "Remise a zero"), lambda: gui_logo_ctl.fill_var.get() == 1)
-    for var in (holo_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var):
+    for var in (holo_var, legacy_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()
 
@@ -1638,6 +1640,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                     var.set(params[name][i])
             link_var.set(int(float(params["fx_link"]) >= 0.5))
             holo_var.set(int(float(params["holo_on"]) >= 0.5))
+            legacy_var.set(int(float(params["holo_legacy"]) >= 0.5))
             melt_var.set(int(float(params["melt_on"]) >= 0.5))
             cell_var.set(int(float(params["cell_on"]) >= 0.5))
             logo_var.set(params["logo_path"])
@@ -2520,6 +2523,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             melt_var.set(int(float(params["melt_on"]) >= 0.5))
         if holo_var.get() != int(float(params["holo_on"]) >= 0.5):
             holo_var.set(int(float(params["holo_on"]) >= 0.5))
+        if legacy_var.get() != int(float(params["holo_legacy"]) >= 0.5):
+            legacy_var.set(int(float(params["holo_legacy"]) >= 0.5))
         for var, key in ((gui_logo_ctl.ola_var, "text_ola_on"), (gui_logo_ctl.fill_var, "text_fill_on"), (gui_logo_ctl.clear_var, "text_fill_clear")):   # cases du panneau Masters, panique
             if var.get() != int(float(params[key]) >= 0.5):
                 var.set(int(float(params[key]) >= 0.5))

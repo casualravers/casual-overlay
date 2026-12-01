@@ -490,6 +490,7 @@ class Renderer:
         self.holo_jfa_tex: list = []               # halo (#240) : deux textures de ping-pong du jump flooding (RG, position de la graine la plus proche)
         self.holo_jfa_fbo: list = []
         self.holo_jfa_prog = self.holo_jfa_vao = None
+        self.holo_legacy_prog = self.holo_legacy_vao = None     # halo d'origine (#291) : l'ancien champ par mipmaps, avant le jump flooding
         self.bolt = Lightning(1)                   # mode Foudre du strobe (core/foudre.py) : arbre de lumiere declenche par les kicks
         self._new_kicks, self._fired_seen = 0, 0   # kicks vus a cette image, eclairs du strobe deja traduits en decharges
         self._drop_seen = self._clear_seen = None  # compteurs foudre_drop / foudre_clear deja vus (None : pas encore lus)
@@ -662,6 +663,7 @@ class Renderer:
             post = make_program(self.ctx, vert, self._read("post.frag"))
             holo = make_program(self.ctx, vert, self._read("holo.frag"))
             holo_jfa = make_program(self.ctx, vert, self._read("holo_jfa.frag"))
+            holo_legacy = make_program(self.ctx, vert, self._read("holo_legacy.frag"))
             foudre = make_program(self.ctx, self._read("foudre.vert"), self._read("foudre.frag"))
             sto_field = make_program(self.ctx, vert, self._read("sto_field.frag"))
         except Exception as exc:
@@ -675,6 +677,8 @@ class Renderer:
         self.holo_vao = self.ctx.vertex_array(holo, [(self.vbo, "2f", "in_pos")])
         self.holo_jfa_prog = holo_jfa                   # halo (#240) : distance au contour du sujet par jump flooding, a basse resolution
         self.holo_jfa_vao = self.ctx.vertex_array(holo_jfa, [(self.vbo, "2f", "in_pos")])
+        self.holo_legacy_prog = holo_legacy             # halo d'origine (#291, case « Halo d'origine ») : holo.frag du commit 4ad3246, tel quel
+        self.holo_legacy_vao = self.ctx.vertex_array(holo_legacy, [(self.vbo, "2f", "in_pos")])
 
     def _ensure_scene(self, size: tuple[int, int]) -> None:
         if self.scene_tex is not None and self.scene_tex.size == size:
@@ -1478,41 +1482,57 @@ class Renderer:
             self.layer_tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             # (#240) La distance au contour du sujet vient d'un jump flooding : graines (couche non vide) puis passes de pas decroissant
             # (core.holo.jfa_steps), a la resolution du champ ; holo.frag en tire v (anneaux = copies du contour, arrondis loin du sujet).
-            hp, jp = self.holo_prog, self.holo_jfa_prog
             hw, hh = self.holo_tex.size
-            aspect = width / max(height, 1)
-            dmax = core_holo.halo_range(float(p["holo_reach"]), 2.0 * float(rect[2]) * aspect, 2.0 * float(rect[3]))     # taille du logo en hauteurs d'ecran
-            self._set(jp, "u_logo", 0)
-            self._set(jp, "u_state", 1)
-            self._set(jp, "u_texel", (1.0 / hw, 1.0 / hh))
-            self._set(jp, "u_aspect", aspect)
-            self._set(jp, "u_seed_alpha", core_holo.SEED_ALPHA)
-            self.layer_tex.use(0)
-            for fbo in self.holo_jfa_fbo:
-                fbo.viewport = (0, 0, hw, hh)
-            self.holo_jfa_fbo[0].use()
-            self._set(jp, "u_init", 1)
-            self.holo_jfa_vao.render(moderngl.TRIANGLE_STRIP)
-            cur = 0
-            self._set(jp, "u_init", 0)
-            for step in core_holo.jfa_steps(hw, hh):
-                self.holo_jfa_tex[cur].use(1)
-                cur = 1 - cur
-                self.holo_jfa_fbo[cur].use()
-                self._set(jp, "u_step", float(step))
+            if float(p["holo_legacy"]) >= 0.5:
+                # Halo d'origine (#291) : l'ancien champ (mipmaps du logo, pas de jump flooding), memes uniforms qu'avant #240.
+                lp = self.holo_legacy_prog
+                self._set(lp, "u_logo", 0)
+                self._set(lp, "u_res", (float(width), float(height)))
+                self._set(lp, "u_holo_reach", max(float(p["holo_reach"]), 0.05))
+                self._set(lp, "u_holo_lod0", math.log2(max(height, 1) / 720.0))
+                self._set(lp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))
+                self.layer_tex.use(0)
+                self.holo_fbo.viewport = (0, 0, hw, hh)
+                self.holo_fbo.use()
+                self.holo_legacy_vao.render(moderngl.TRIANGLE_STRIP)
+                legacy_done = True
+            else:
+                legacy_done = False
+            if not legacy_done:               # halo actuel : jump flooding (#240) puis champ holo.frag
+                hp, jp = self.holo_prog, self.holo_jfa_prog
+                aspect = width / max(height, 1)
+                dmax = core_holo.halo_range(float(p["holo_reach"]), 2.0 * float(rect[2]) * aspect, 2.0 * float(rect[3]))     # taille du logo en hauteurs d'ecran
+                self._set(jp, "u_logo", 0)
+                self._set(jp, "u_state", 1)
+                self._set(jp, "u_texel", (1.0 / hw, 1.0 / hh))
+                self._set(jp, "u_aspect", aspect)
+                self._set(jp, "u_seed_alpha", core_holo.SEED_ALPHA)
+                self.layer_tex.use(0)
+                for fbo in self.holo_jfa_fbo:
+                    fbo.viewport = (0, 0, hw, hh)
+                self.holo_jfa_fbo[0].use()
+                self._set(jp, "u_init", 1)
                 self.holo_jfa_vao.render(moderngl.TRIANGLE_STRIP)
-            self._set(hp, "u_logo", 0)
-            self._set(hp, "u_state", 1)
-            self._set(hp, "u_res", (float(width), float(height)))
-            self._set(hp, "u_holo_shape", (dmax, core_holo.CIRC_K * min(2.0 * float(rect[2]) * aspect, 2.0 * float(rect[3])) / 2.0, 1.0 if self.has_logo else 0.0, 0.0))
-            self._set(hp, "u_holo_lod0", math.log2(max(height, 1) / 720.0))
-            wobble = float(p["holo_wobble"])
-            self._set(hp, "u_holo_wobble", (min(wobble, core_holo.WOBBLE_MAX) if math.isfinite(wobble) and wobble > 0.0 else 0.0, self._holo_wt))      # irregularites (#256) ; pas de modulo : un saut serait visible, et float32 tient des heures (2500 apres 1 h a la vitesse 2)
-            self._set(hp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))
-            self.holo_jfa_tex[cur].use(1)
-            self.holo_fbo.viewport = (0, 0, hw, hh)
-            self.holo_fbo.use()
-            self.holo_vao.render(moderngl.TRIANGLE_STRIP)
+                cur = 0
+                self._set(jp, "u_init", 0)
+                for step in core_holo.jfa_steps(hw, hh):
+                    self.holo_jfa_tex[cur].use(1)
+                    cur = 1 - cur
+                    self.holo_jfa_fbo[cur].use()
+                    self._set(jp, "u_step", float(step))
+                    self.holo_jfa_vao.render(moderngl.TRIANGLE_STRIP)
+                self._set(hp, "u_logo", 0)
+                self._set(hp, "u_state", 1)
+                self._set(hp, "u_res", (float(width), float(height)))
+                self._set(hp, "u_holo_shape", (dmax, core_holo.CIRC_K * min(2.0 * float(rect[2]) * aspect, 2.0 * float(rect[3])) / 2.0, 1.0 if self.has_logo else 0.0, 0.0))
+                self._set(hp, "u_holo_lod0", math.log2(max(height, 1) / 720.0))
+                wobble = float(p["holo_wobble"])
+                self._set(hp, "u_holo_wobble", (min(wobble, core_holo.WOBBLE_MAX) if math.isfinite(wobble) and wobble > 0.0 else 0.0, self._holo_wt))      # irregularites (#256) ; pas de modulo : un saut serait visible, et float32 tient des heures (2500 apres 1 h a la vitesse 2)
+                self._set(hp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))
+                self.holo_jfa_tex[cur].use(1)
+                self.holo_fbo.viewport = (0, 0, hw, hh)
+                self.holo_fbo.use()
+                self.holo_vao.render(moderngl.TRIANGLE_STRIP)
         if not holo_on:
             # Sans mipmaps construites, le filtre a mipmaps rendrait la texture incomplete (noire).
             self.layer_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -1601,6 +1621,7 @@ class Renderer:
         self._set(pp, "u_since_beat", float(state["since_beat"]))
         self._set(pp, "u_holo", (1.0 + h_react * float(lg_beat) * 1.5) * ov if holo_on else 0.0)
         self._set(pp, "u_holo_light", float(p["holo_intensity"]) * ov)
+        self._set(pp, "u_holo_legacy", 1.0 if float(p["holo_legacy"]) >= 0.5 else 0.0)
         self._set(pp, "u_holo_reach", max(float(p["holo_reach"]), 0.05))
         self._set(pp, "u_holo_warp", float(p["holo_warp"]))
         self._set(pp, "u_holo_dust", float(p["holo_dust"]))
