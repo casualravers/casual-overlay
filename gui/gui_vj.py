@@ -58,7 +58,12 @@ def install(c):
     vj_ui = c.vj_ui
 
     build_ui: dict = {"t0": None}
-    SYM_MODES = (("Aucune", 0), ("Miroir G", 1), ("Miroir H", 2), ("Quadrants", 3), ("Kaleido", 4))
+    # Symetries de la composition (#267), groupees pour la liste deroulante : (titre du groupe, ((libelle, valeur de comp_sym), ...)).
+    SYM_GROUPS = (("", (("Aucune", 0),)),
+                  ("Miroirs", (("Miroir gauche", 1), ("Miroir haut", 2), ("Quadrants", 3), ("Papillon", 5))),
+                  ("Kaleidoscopes", (("Kaleidoscope", 4), ("Rosace (centre reglable)", 6), ("Deux centres", 7), ("Spirale", 8))),
+                  ("Pavages", (("Nid d'abeille", 9), ("Nuage de clones", 10))))
+    SYM_MODES = tuple(item for _title, items in SYM_GROUPS for item in items)
 
     def strobe_text() -> str:
         return "Strobe" + (" auto \u25cf" if float(params.get("strobe_auto", 0.0)) >= 0.5 else "")
@@ -490,6 +495,34 @@ def install(c):
                 if tip:
                     Tooltip(rb, tip)
 
+        def sym_menu(f, row: int) -> None:
+            """Liste deroulante groupee des symetries (#267) : le libelle du bouton suit `comp_sym` (aussi quand la panique ou une memoire le change)."""
+            var = tk.IntVar(value=int(round(float(params.get("comp_sym", 0.0)))))
+            vars_["comp_sym"] = var
+            names = {value: text for text, value in SYM_MODES}
+            holder = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+            holder.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(2, 2))
+            tk.Label(holder, text="Symetrie", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, width=9, anchor="w").pack(side="left")
+            shown = tk.StringVar(value=names.get(var.get(), "Aucune"))
+            mb = tk.Menubutton(holder, textvariable=shown, indicatoron=True, relief="flat", bd=0, padx=8, pady=2, cursor="hand2", bg=a2w.GUI_BG,
+                               fg=a2w.GUI_FG, activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG, width=24, anchor="w")
+            mb.pack(side="left", padx=4)
+            menu = tk.Menu(mb, tearoff=0)
+            mb["menu"] = menu
+
+            def chosen() -> None:
+                params["comp_sym"] = float(var.get())
+
+            for title, items in SYM_GROUPS:
+                if title:
+                    menu.add_separator()
+                    menu.add_command(label=title.upper(), state="disabled")
+                for text, value in items:
+                    menu.add_radiobutton(label=text, variable=var, value=value, command=chosen)
+            var.trace_add("write", lambda *_a: shown.set(names.get(int(var.get() or 0), "Aucune")))
+            Tooltip(mb, "Symetrie appliquee a toute l'image (fond et logo, sauf si « Logo hors symetrie » est coche) : miroirs, papillon, kaleidoscopes "
+                        "(rosace a centre reglable, deux centres, spirale), nid d'abeille, nuage de clones. Toutes se replient en miroir : pas de couture.")
+
         # ---- Masters
         def fill_0(f) -> None:
             for i, args in enumerate((
@@ -680,9 +713,17 @@ def install(c):
 
         def fill_3(f) -> None:
             f = sub_frame(f, 0)
-            radios(f, "comp_sym", SYM_MODES, row=0, span=6, tip="Symetrie appliquee a toute l'image : miroir gauche / haut, quatre quadrants, kaleidoscope.")
-            slider(f, (1, 0), "comp_seg", "Segments", 2, 16, 1, 1.0, "", 6, "Nombre de segments du kaleidoscope.")
-            slider(f, (2, 0), "comp_rot", "Rotation", -90, 90, 1, 1.0, "\u00b0/s", 0, "Rotation du kaleidoscope, en degres par seconde.")
+            sym_menu(f, row=0)
+            slider(f, (1, 0), "comp_seg", "Segments", 2, 24, 1, 1.0, "", 6, "Nombre de segments du kaleidoscope, de la rosace, des deux centres et de la spirale.")
+            slider(f, (2, 0), "comp_rot", "Rotation", -90, 90, 1, 1.0, "\u00b0/s", 0, "Rotation de la symetrie, en degres par seconde.")
+            slider(f, (3, 3), "comp_amount", "Intensite", 0, 100, 1, 100.0, "%", 100,
+                   "Intensite de la symetrie : 0 = image naturelle, 100 = symetrie pleine. Entre les deux, le fond dessine la forme sans qu'on sente la coupe.")
+            slider(f, (4, 0), "comp_cx", "Centre X", 0, 100, 1, 100.0, "%", 50, "Centre de la rosace, horizontalement.")
+            slider(f, (4, 3), "comp_cy", "Centre Y", 0, 100, 1, 100.0, "%", 50, "Centre de la rosace, verticalement.")
+            slider(f, (5, 0), "comp_tile", "Taille", 0, 100, 1, 100.0, "%", 30,
+                   "Nid d'abeille : taille des cellules. Nuage de clones : nombre de copies (petit = beaucoup, grand = peu).")
+            toggle(f, "comp_logo_free", "Logo hors symetrie", "Le fond se plie, le logo reste intact (la pixelisation, la deformation et le drop le touchent toujours). "
+                                                              "La panique (X) la decoche.", row=5, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
             slider(f, (1, 3), "comp_pix", "Pixel", 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
             slider(f, (2, 3), "comp_trail", "Trainee", 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
             slider(f, (3, 0), "comp_warp", "Deform", 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
