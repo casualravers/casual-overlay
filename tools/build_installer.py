@@ -295,6 +295,40 @@ begin
   if (Dir <> '') and FileExists(Dir + '\python.exe') then Result := Dir;
 end;
 
+{ Vrai si Nom ressemble a « Python 3.12.N (64-bit) » (l'entree de l'installeur officiel, pas celles de ses composants) }
+function EstPythonBundle(Nom: String): Boolean;
+var
+  Milieu: String;
+begin
+  Result := False;
+  if (Pos('Python 3.12.', Nom) = 1) and (Length(Nom) > 12 + 9 + 1) then
+  begin
+    Milieu := Copy(Nom, 13, Length(Nom) - 12 - 9);
+    Result := (Copy(Nom, Length(Nom) - 8, 9) = ' (64-bit)') and (Pos(' ', Milieu) = 0);
+  end;
+end;
+
+function BundleSous(Racine: Integer): Boolean;
+var
+  Noms: TArrayOfString;
+  I: Integer;
+  Nom: String;
+begin
+  Result := False;
+  if not RegGetSubkeyNames(Racine, 'Software\Microsoft\Windows\CurrentVersion\Uninstall', Noms) then Exit;
+  for I := 0 to GetArrayLength(Noms) - 1 do
+    if RegQueryStringValue(Racine, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + Noms[I], 'DisplayName', Nom) and EstPythonBundle(Nom) then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
+
+{ Un Python 3.12 officiel est declare dans Windows (utilisateur ou machine) : l'installeur officiel le reparerait puis le desinstallerait }
+function BundlePythonPresent: Boolean;
+begin
+  Result := BundleSous(HKCU) or BundleSous(HKLM64);
+end;
 { Le Python officiel n'offre pas d'extraction sans installation (les MSI sont dans le conteneur de l'installeur) : on l'installe dans un dossier
   temporaire (pour l'utilisateur, sans lanceur ni association ni PATH), on COPIE ce dossier (un Python est deplacable), puis on le desinstalle :
   aucune trace dans le registre. Si un Python 3.12 est deja la, on copie le sien sans rien lancer (jamais modifie ni desinstalle). }
@@ -324,6 +358,11 @@ begin
     Journal('Python 3.12 deja present : on copie ' + Source + ' (il reste intact).')
   else
   begin
+    if BundlePythonPresent then
+    begin
+      Journal('Un Python 3.12 (64 bits) est deja declare dans Windows mais son dossier est introuvable : on ne touche pas a une installation que nous n''avons pas faite. Repare-le ou desinstalle-le, puis relance l''installeur.');
+      Exit;
+    end;
     Etat('Installation de Python ' + PythonVersion + ' (installeur officiel, dossier temporaire)...');
     if not Lance(Exe, '/quiet InstallAllUsers=0 TargetDir="' + Temp + '" Include_launcher=0 InstallLauncherAllUsers=0 Include_test=0 Include_doc=0 Include_dev=0 '
       + 'Include_debug=0 Include_symbols=0 Include_tools=0 Include_pip=1 Include_tcltk=1 Include_lib=1 AssociateFiles=0 Shortcuts=0 PrependPath=0 CompileAll=0',

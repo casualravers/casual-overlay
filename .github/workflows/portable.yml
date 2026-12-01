@@ -85,12 +85,23 @@ jobs:
           foreach ($k in "HKCU:\Software\Python\PythonCore\3.12", "HKLM:\SOFTWARE\Python\PythonCore\3.12") {
             if (Test-Path $k) { "suppression de $k"; Remove-Item $k -Recurse -Force }
           }
+          # l'entree de desinstallation de l'installeur officiel (sinon il « repare » le Python du serveur puis le desinstalle)
+          foreach ($r in "HKCU:", "HKLM:") {
+            $u = "$r\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+            Get-ChildItem $u -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -match '^Python 3\.12\.\d+ \(64-bit\)$' } | ForEach-Object {
+              "suppression de $($_.Name)"; Remove-Item $_.PSPath -Recurse -Force
+            }
+          }
       - name: Essai 1 - installation silencieuse complete (tout coche), sans droits administrateur requis par l'installeur
         shell: pwsh
         run: |
           $p = Start-Process -FilePath dist\casual-overlay-installeur.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$env:DOSSIER","/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
           "code de sortie de l'installeur : $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { exit 1 }
+      - name: OpenGL logiciel (Mesa) dans le Python installe (le serveur n'a pas de carte graphique)
+        shell: pwsh
+        run: |
+          foreach ($n in "opengl32.dll", "libgallium_wgl.dll") { Copy-Item "mesa\x64\$n" "$env:DOSSIER\python" -Force }
       - name: Essai 2 - le resultat (fichiers, modules, tkinter, ffmpeg)
         shell: pwsh
         run: |
