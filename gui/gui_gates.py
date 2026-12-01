@@ -88,6 +88,8 @@ class Gates:
         self.muted_fg = muted_fg
         self.rules: list[tuple[list, Callable[[], bool]]] = []
         self._orig: dict[str, dict] = {}
+        self._hold = 0                                     # > 0 : refresh() differe (voir batch)
+        self._pending = False
 
     def add(self, widgets, cond: Callable[[], bool]) -> None:
         targets = []
@@ -118,7 +120,27 @@ class Gates:
         except tk.TclError:                       # widget detruit entre-temps (reconstruction de la fenetre)
             pass
 
+    def batch(self):
+        """`with gates.batch():` : les `refresh()` demandes pendant le bloc (une trace par variable ecrite) sont fusionnes en UN seul a la sortie (#264 :
+        charger une scene ecrit ~420 variables, chaque ecriture relancait tous les grisages)."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def ctx():
+            self._hold += 1
+            try:
+                yield
+            finally:
+                self._hold -= 1
+                if self._hold == 0 and self._pending:
+                    self._pending = False
+                    self.refresh()
+        return ctx()
+
     def refresh(self) -> None:
+        if self._hold:
+            self._pending = True
+            return
         state: dict = {}
         for targets, cond in self.rules:
             ok = bool(cond())

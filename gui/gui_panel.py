@@ -1040,10 +1040,89 @@ def install(c):
     ROWS_FIRST, ROWS_BATCH = 10, 4
 
     def panel_signature(rows: list[dict], settings: dict) -> str:
-        """Tout ce qui, hors la scene active, change ce que le panneau affiche : s'il est identique, on ne reconstruit rien."""
-        return json.dumps([settings, rows, rnd["info"] if settings["order"] == "alea" else "",
+        """Tout ce qui, hors la scene active, change ce que le panneau affiche : s'il est identique, on ne reconstruit rien. L'ORDRE du VJ n'y est pas
+        (#264) : le libelle « ordre : ... » et le resume sont mis a jour en place (`sync_head`), et passer de / vers Full Randomizer ne fait que
+        changer de corps (`show_view` : les lignes des scenes sont cachees et gardees, pas detruites : ~1,2 s)."""
+        return json.dumps([{k: v for k, v in settings.items() if k != "order"}, rows, rnd["info"],
                            [len(b) for b in rnd["bank"].values()], sum(1 for v in getattr(s, "thumb_cache", {}).values() if v != "pending"), dnd["ok"],
                            scene_book.active_set_name(), scene_book.set_names()], sort_keys=True, default=str)
+
+    ORDER_TEXT = {"seq": "dans l'ordre", "random": "au hasard", "alea": "Full Randomizer"}
+
+    def sync_head(rows: list[dict], settings: dict, current: int | None) -> None:
+        """Ordre du VJ change sans reconstruire (#264) : libelle de l'ordre, resume, et corps (liste des scenes <-> Full Randomizer)."""
+        btn, summary = panel_state.get("order_btn"), panel_state.get("summary")
+        try:
+            if btn is not None:
+                btn.configure(text="ordre : " + ORDER_TEXT[settings["order"]] + " ▾")
+            if summary is not None:
+                summary.set(panel_summary(rows, settings))
+        except tk.TclError:
+            return
+        view = "alea" if settings["order"] == "alea" else "list"
+        if panel_state.get("view") != view and panel_state.get("inner") is not None:
+            show_view(rows, settings, current)
+
+    def show_view(rows: list[dict], settings: dict, current: int | None) -> None:
+        """Corps du panneau : les lignes des scenes (ordre dans l'ordre / au hasard) ou le Full Randomizer. Les lignes, une fois construites, sont
+        CACHEES quand le Full Randomizer est actif (pas detruites : leur destruction coutait ~1,2 s) et re-affichees au retour ; le corps du Full
+        Randomizer, petit, est detruit au retour."""
+        inner = panel_state["inner"]
+        inner.columnconfigure(0, weight=1)
+        rows_holder, rand_holder = panel_state.get("rows_holder"), panel_state.get("rand_holder")
+        if settings["order"] == "alea":
+            # les deux corps occupent la MEME case de la grille (le dernier cree est dessus) : les lignes restent affichees sous le Full Randomizer,
+            # sans etre retirees puis re-posees (re-poser ~1200 widgets coutait ~0,5 s de mise en page)
+            if rand_holder is not None:
+                rand_holder.destroy()
+            rand_holder = tk.Frame(inner, bg=a2w.GUI_BG)
+            rand_holder.grid(row=0, column=0, sticky="nsew")
+            build_random_body(rand_holder, settings)
+            skin.apply(rand_holder)
+            panel_state["rand_holder"], panel_state["view"] = rand_holder, "alea"
+            return
+        if rand_holder is not None:
+            rand_holder.destroy()
+            panel_state["rand_holder"] = None
+        panel_state["view"] = "list"
+        if rows_holder is not None:
+            rows_holder.tkraise()
+            return
+        rows_holder = tk.Frame(inner, bg=a2w.GUI_BG)
+        rows_holder.grid(row=0, column=0, sticky="nsew")
+        panel_state["rows_holder"] = rows_holder
+        if not rows:
+            tk.Label(rows_holder, text="Ce set est vide : '+ Scene' pour en ajouter.", bg=a2w.GUI_BG, fg=a2w.GUI_MUTED_FG).pack(pady=20)
+        # Un gros set (plusieurs dizaines de lignes) ne gele plus la fenetre : les premieres lignes sont construites tout de suite, les
+        # autres par petits lots entre deux evenements (ROWS_FIRST puis ROWS_BATCH ; un nouveau rafraichissement abandonne le lot en cours).
+        def add_rows(batch: list[dict], dress: bool) -> None:
+            for row in batch:
+                refs = build_panel_row(rows_holder, row, row["index"] == current)
+                panel_state["rows"][row["index"]] = refs
+                panel_state["dur"][row["index"]] = refs["dur"]
+                if dress:
+                    skin.apply(refs["frame"])
+
+        with STATS.timed("panel.lignes"):
+            add_rows(rows[:ROWS_FIRST], False)
+        rest = rows[ROWS_FIRST:]
+        panel_state["filling"] = bool(rest)                # l'ecran de chargement attend la fin du remplissage
+        if rest:
+            gen = panel_state["gen"]
+
+            def more() -> None:
+                if panel_state.get("gen") != gen:
+                    return
+                if not rows_holder.winfo_exists():
+                    panel_state["filling"] = False
+                    return
+                with STATS.timed("panel.lot"):
+                    add_rows([rest.pop(0) for _ in range(min(ROWS_BATCH, len(rest)))], True)
+                if rest:
+                    root.after(1, more)
+                else:
+                    panel_state["filling"] = False
+            root.after(1, more)
 
     def refresh_scene_panel(force: bool = False) -> None:
         """Construit / met a jour le panneau etendu. Rien n'est reconstruit si seul l'ordre d'affichage actif a change (la ligne
@@ -1053,13 +1132,14 @@ def install(c):
                 child.destroy()
             scene_panel.pack_forget()
             panel_state["gen"] = panel_state.get("gen", 0) + 1
-            panel_state.update(sig=None, rows={}, cv=None, summary=None, dur={})
+            panel_state.update(sig=None, rows={}, cv=None, summary=None, dur={}, inner=None, rows_holder=None, rand_holder=None, view=None, order_btn=None)
             return
         rows = scene_book.rows()
         settings = scene_book.vj()
         current = current_index(rows)
         sig = panel_signature(rows, settings)
         if not force and sig == panel_state["sig"] and scene_panel.winfo_children():
+            sync_head(rows, settings, current)
             for refs in panel_state["rows"].values():
                 restyle_row(refs, refs["index"] == current)
             refresh_library(rows)
@@ -1079,16 +1159,17 @@ def install(c):
             child.destroy()
         panel_state["sel"].intersection_update(range(len(rows)))
         panel_state["gen"] = panel_state.get("gen", 0) + 1          # abandonne le remplissage par lots d'une construction precedente
-        panel_state.update(sig=sig, rows={}, cv=None, summary=None, dur={})
+        panel_state.update(sig=sig, rows={}, cv=None, summary=None, dur={}, inner=None, rows_holder=None, rand_holder=None, view=None, order_btn=None)
         scene_panel.pack(fill="x")
         head = tk.Frame(scene_panel, bg=a2w.GUI_PANEL_BG)
         head.pack(fill="x")
         tk.Label(head, text=f" SET  {scene_book.active_set_name()}", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, font=BOLD).pack(
             side="left", padx=(6, 12), pady=4)
-        order = tk.Menubutton(head, text="ordre : " + {"seq": "dans l'ordre", "random": "au hasard", "alea": "Full Randomizer"}[settings["order"]] + " \u25be",
+        order = tk.Menubutton(head, text="ordre : " + ORDER_TEXT[settings["order"]] + " \u25be",
                               relief="flat", bd=0, padx=8, cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG,
                               activebackground=a2w.GUI_PANEL_BG, activeforeground=a2w.GUI_FG)
         order.pack(side="left", padx=2)
+        panel_state["order_btn"] = order
         om = tk.Menu(order, tearoff=0)
         om.add_command(label="Dans l'ordre", command=lambda: set_vj_option(order="seq"))
         om.add_command(label="Au hasard (jamais la meme deux fois)", command=lambda: set_vj_option(order="random"))
@@ -1255,41 +1336,8 @@ def install(c):
                 cv.yview_moveto(frac)
         inner.bind("<Configure>", on_inner)
         panel_state["cv"] = cv
-        if settings["order"] == "alea":
-            build_random_body(inner, settings)
-        else:
-            if not rows:
-                tk.Label(inner, text="Ce set est vide : '+ Scene' pour en ajouter.", bg=a2w.GUI_BG, fg=a2w.GUI_MUTED_FG).pack(pady=20)
-            # Un gros set (plusieurs dizaines de lignes) ne gele plus la fenetre : les premieres lignes sont construites tout de suite, les
-            # autres par petits lots entre deux evenements (ROWS_FIRST puis ROWS_BATCH ; un nouveau rafraichissement abandonne le lot en cours).
-            def add_rows(batch: list[dict], dress: bool) -> None:
-                for row in batch:
-                    refs = build_panel_row(inner, row, row["index"] == current)
-                    panel_state["rows"][row["index"]] = refs
-                    panel_state["dur"][row["index"]] = refs["dur"]
-                    if dress:
-                        skin.apply(refs["frame"])
-
-            with STATS.timed("panel.lignes"):
-                add_rows(rows[:ROWS_FIRST], False)
-            rest = rows[ROWS_FIRST:]
-            panel_state["filling"] = bool(rest)                # l'ecran de chargement attend la fin du remplissage
-            if rest:
-                gen = panel_state["gen"]
-
-                def more() -> None:
-                    if panel_state.get("gen") != gen:
-                        return
-                    if not inner.winfo_exists():
-                        panel_state["filling"] = False
-                        return
-                    with STATS.timed("panel.lot"):
-                        add_rows([rest.pop(0) for _ in range(min(ROWS_BATCH, len(rest)))], True)
-                    if rest:
-                        root.after(1, more)
-                    else:
-                        panel_state["filling"] = False
-                root.after(1, more)
+        panel_state["inner"] = inner
+        show_view(rows, settings, current)             # lignes des scenes ou Full Randomizer (voir show_view)
         with STATS.timed("panel.habillage"):
             skin.apply(scene_panel)                    # TOUJOURS : un panneau reconstruit sans habillage (vignettes pretes, Rescanner...) laissait les cases brutes
 

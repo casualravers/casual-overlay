@@ -1615,36 +1615,40 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         (`Gates`), et Tk rend alors a un curseur la valeur PERIMEE de sa variable, qui reecrit `params` par la trace :
         on part donc d'un instantane, on passe deux fois, et on remet l'instantane dans `params` a la fin."""
         snapshot = {key: params.get(key) for key in synced}
-        for _pass in range(2):
-            for key, var in synced.items():
-                value = snapshot[key]
-                try:
-                    if isinstance(var, tk.StringVar):
-                        var.set(str(value))
-                    elif isinstance(var, tk.IntVar):
-                        var.set(int(float(value) >= 0.5))
-                    else:
-                        var.set(float(value))
-                except (tk.TclError, ValueError, TypeError):
-                    pass
-        for key, value in snapshot.items():
+        with gates.batch():                          # un seul recalcul des grisages (#264) au lieu d'un par variable ecrite
+            for _pass in range(2):
+                for key, var in synced.items():
+                    value = snapshot[key]
+                    try:
+                        if isinstance(var, tk.StringVar):
+                            var.set(str(value))
+                        elif isinstance(var, tk.IntVar):
+                            var.set(int(float(value) >= 0.5))
+                        else:
+                            var.set(float(value))
+                    except (tk.TclError, ValueError, TypeError):
+                        pass
+            for key, value in snapshot.items():
+                if value is not None:
+                    params[key] = value
+            for name, variables in (("fx_on", fx_on_vars), ("fx_int", fx_int_vars),
+                                    ("fxl_on", fxl_on_vars), ("fxl_int", fxl_int_vars),
+                                    ("noise_fx", noise_fx_vars)):
+                for i, var in enumerate(variables):
+                    var.set(params[name][i])
+            link_var.set(int(float(params["fx_link"]) >= 0.5))
+            holo_var.set(int(float(params["holo_on"]) >= 0.5))
+            melt_var.set(int(float(params["melt_on"]) >= 0.5))
+            cell_var.set(int(float(params["cell_on"]) >= 0.5))
+            logo_var.set(params["logo_path"])
+            video_var.set(params["logo_video"])
+            bgv_var.set(params["bg_video"])
+            key_var.set(params["logo_key"])
+            text_widget.delete("1.0", "end")
+            text_widget.insert("1.0", params["text_content"])
+        for key, value in snapshot.items():             # apres le recalcul des grisages : l'instantane fait foi
             if value is not None:
                 params[key] = value
-        for name, variables in (("fx_on", fx_on_vars), ("fx_int", fx_int_vars),
-                                ("fxl_on", fxl_on_vars), ("fxl_int", fxl_int_vars),
-                                ("noise_fx", noise_fx_vars)):
-            for i, var in enumerate(variables):
-                var.set(params[name][i])
-        link_var.set(int(float(params["fx_link"]) >= 0.5))
-        holo_var.set(int(float(params["holo_on"]) >= 0.5))
-        melt_var.set(int(float(params["melt_on"]) >= 0.5))
-        cell_var.set(int(float(params["cell_on"]) >= 0.5))
-        logo_var.set(params["logo_path"])
-        video_var.set(params["logo_video"])
-        bgv_var.set(params["bg_video"])
-        key_var.set(params["logo_key"])
-        text_widget.delete("1.0", "end")
-        text_widget.insert("1.0", params["text_content"])
 
     # ---- SCENES : une rangee de touches toujours visible en haut (un clic = tout le look change ; F1..F9 dans la fenetre de
     # rendu). Une scene = (fond audio2wave OU motif genere) + overlay, voir scenes.py.

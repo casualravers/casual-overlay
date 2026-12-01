@@ -60,17 +60,26 @@ def install(c):
     vj_ui = c.vj_ui
 
     def bar_signature() -> tuple:
-        """Tout ce que la barre affiche SAUF la scene active : identique = rien a reconstruire (le VJ qui enchaine les scenes ne la
-        detruit plus a chaque changement, elle clignotait)."""
-        vjs = scene_book.vj()
+        """Tout ce que la barre affiche SAUF la scene active et les reglages du VJ (ordre, duree, drop : les variables de son menu sont mises a
+        jour en place, #264) : identique = rien a reconstruire (le VJ qui enchaine les scenes ne la detruit plus a chaque changement)."""
         rows_ = scene_book.rows()
         return (
             tuple((r["index"], r["name"], str(r["media"]), r["scene"].get("bg"), r["scene"].get("mode")) for r in rows_),
             scene_book.active_set_name(), tuple((n, len(scene_book.get_set(n)["entries"])) for n in scene_book.set_names()),
             tuple(scene_book.names()), scene_book.undo_label(), scene_book.redo_label(),
-            tuple(sorted((k, str(v)) for k, v in vjs.items() if k != "random")),
             bool(scene_state["adding"]), bool(getattr(s, "scenes_expanded", False)), bool(getattr(s, "scene_lock", False)),
             projection is not None, str(root.cget("bg")))
+
+    def sync_vj_vars() -> None:
+        """Reglages du VJ -> variables du menu « reglages VJ » (sans reconstruire la barre : la bascule d'ordre y perdait ~1,5 s)."""
+        vars_ = proj_ui.get("vj_vars")
+        if not vars_:
+            return
+        vjs = scene_book.vj()
+        order_v, when_v, drop_v = vars_
+        order_v.set(vjs["order"])
+        when_v.set(f"b{vjs['bars']}" if vjs["unit"] == "bars" else f"s{int(vjs['seconds'])}")
+        drop_v.set(int(bool(vjs["on_drop"])))
 
     @STATS.watched("refresh_scene_bar")
     def refresh_scene_bar() -> None:
@@ -85,6 +94,7 @@ def install(c):
                 if on_:
                     active_ = btn_
             proj_ui["bar_active"] = active_
+            sync_vj_vars()
             proj_ui["bar_show"]()
             refresh_scene_panel()
             return
@@ -154,6 +164,7 @@ def install(c):
         menu.add_command(label="Rapport de fluidite de l'interface...", command=lambda: choice_dialog(
             root, "Fluidite de l'interface", "\n".join(STATS.report(12)), ["Fermer"]))
         opts["menu"] = menu
+        proj_ui["vj_vars"] = (order_var, when_var, drop_var)
         Tooltip(opts, "Ordre et duree du VJ (propres a chaque set), console VJ et aide des raccourcis.")
         nxt = tk.Button(scene_bar, text="\u25b6\u25b6", command=vj_advance, relief="flat", bd=0, padx=8, pady=3,
                         cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG, activebackground=SCENE_COLOR,
