@@ -881,7 +881,7 @@ def install(c):
 
             def music_text() -> str:
                 name = os.path.basename(bo_settings["music"]) or "aucune"
-                return "musique : " + (name if len(name) <= 28 else name[:25] + "...")
+                return "musique : " + (name if len(name) <= 18 else name[:15] + "...")
 
             def ask_music() -> str:
                 return filedialog.askopenfilename(parent=root, title="Musique du best of", filetypes=[("Audio", "*.mp3 *.wav *.m4a *.flac *.ogg *.aac"), ("Tous les fichiers", "*.*")])
@@ -902,14 +902,14 @@ def install(c):
                     s.status["bestof"] = {"state": "erreur", "message": "Best of : ffmpeg introuvable."}
                     rec_refresh()
                     return
-                folder, music = vj_ui["bestof_dir"](), bo_settings["music"]
+                folder, music, target_s = vj_ui["bestof_dir"](), bo_settings["music"], bo_settings["target_s"]
                 out_dir = core_rec.resolve_dir(str(params.get("rec_dir", core_rec.DEFAULT_DIR)))
                 vj_ui["bestof_busy"] = True
                 s.status["bestof"] = {}
 
                 def work() -> None:
                     try:
-                        s.status["bestof"] = vj_ui["bestof_build"](folder, music, out_dir, ffmpeg)
+                        s.status["bestof"] = vj_ui["bestof_build"](folder, music, out_dir, ffmpeg, target_s=target_s)
                     except Exception as exc:                                          # jamais de fil mort sans message
                         s.status["bestof"] = {"state": "erreur", "message": f"Best of impossible : {exc}"}
                     finally:
@@ -918,12 +918,25 @@ def install(c):
                 rec_refresh()
             bo_btn = button(bo_row, "Monter le best of", run_bestof, row=0, column=0)
             bo_btn.configure(width=18)
-            Tooltip(bo_btn, "Monte une video verticale avec les medias recus du site ce soir (doodles et photos, tous, sans validation), chacun plein cadre quelques secondes, sur la musique "
-                            "choisie. Le fichier best-of-<date>.mp4 est ecrit dans le dossier des enregistrements. Les medias sont gardes tant que « Recuperer les medias » est coche.")
+            Tooltip(bo_btn, "Monte une video verticale 9:16 avec les medias recus du site ce soir : chaque photo plein cadre (fond flou), les doodles et emojis poses par-dessus, "
+                            "sur la musique choisie et la duree cible. Le fichier best-of-<date>.mp4 est ecrit dans le dossier des enregistrements. "
+                            "Les medias sont gardes tant que « Recuperer les medias » est coche.")
             music_btn = button(bo_row, "Musique...", pick_music, row=0, column=1, padx=(6, 0))
-            Tooltip(music_btn, "Choisis la musique du best of (un fichier libre de droits : mp3, wav, m4a...). Elle fixe la duree : chaque media dure entre 1,5 et 5 s.")
-            music_label = tk.Label(bo_row, text=music_text(), bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", width=32)
+            Tooltip(music_btn, "Choisis la musique du best of (un fichier libre de droits : mp3, wav, m4a...). Plus longue que la video, elle est coupee avec un fondu ; plus courte, elle est rejouee en boucle.")
+            music_label = tk.Label(bo_row, text=music_text(), bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", width=24)
             music_label.grid(row=0, column=2, sticky="w", padx=(8, 0))
+            target_var = tk.StringVar(value=str(bo_settings["target_s"]))
+            vj_ui["bestof_target_var"] = target_var
+
+            def target_changed(*_a) -> None:
+                bo_settings["target_s"] = core_bo.clamp_target(target_var.get())     # valeur illisible = 60 s ; le champ garde ce que l'utilisateur tape
+                core_bo.save_settings(bo_settings)
+            target_var.trace_add("write", target_changed)
+            tk.Label(bo_row, text="Duree cible (s) :", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(row=0, column=3, padx=(10, 2))
+            target_spin = tk.Spinbox(bo_row, from_=core_bo.TARGET_MIN, to=core_bo.TARGET_MAX, increment=core_bo.TARGET_STEP, width=4, textvariable=target_var)
+            target_spin.grid(row=0, column=4)
+            Tooltip(target_spin, "Duree visee de la video, de 30 s a 3 min. Chaque diapo (une photo avec ses doodles et emojis) dure cette duree divisee par leur nombre, entre 1,5 et 8 s. "
+                                 "Trop de medias : on en garde une partie, repartie regulierement ; trop peu : la video est plus courte.")
             bo_label = tk.Label(f, text="", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", width=60)
             bo_label.grid(row=9, column=0, columnspan=6, sticky="w", padx=6)
             vj_ui["bestof_label"] = bo_label

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from core import bestof as bo
 from core import sessionlog
+from engine import deps
 
 MIN_FREE_BYTES = 200 * 1024 * 1024
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -68,10 +69,31 @@ def music_duration(path: str, ffmpeg: str, run=subprocess.run) -> float:
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
 
 
-def build(folder: Path, music: str, out_dir: str, ffmpeg: str, *, run=subprocess.run, free_bytes=None, batch: int = bo.BATCH) -> dict:
+def transparent_share(path: str) -> float:
+    """Part de pixels (presque) transparents d'une image (alpha < 250, comme `core.doodles`) ; 0.0 si elle est opaque, illisible ou sans Pillow."""
+    try:
+        with deps.PIL_Image.open(path) as img:
+            if "A" not in img.getbands():
+                return 0.0
+            hist = img.getchannel("A").histogram()
+    except Exception:                                  # Pillow absent, fichier illisible : on le traite en photo
+        return 0.0
+    total = sum(hist)
+    return sum(hist[:250]) / total if total else 0.0
+
+
+def split_media(images: list[str]) -> tuple[list[str], list[str]]:
+    """(photos, surcouches) : un media avec plus de 10 % de pixels transparents (doodle, texte, emoji) est une surcouche. Ordre conserve."""
+    photos, overlays = [], []
+    for path in images:
+        (overlays if bo.kind_of(transparent_share(path)) == "overlay" else photos).append(path)
+    return photos, overlays
+
+
+def build(folder: Path, music: str, out_dir: str, ffmpeg: str, *, run=subprocess.run, free_bytes=None, batch: int = bo.BATCH, target_s: float = bo.TARGET_DEFAULT) -> dict:
     """Monte le best of du dossier `folder`. Rend `{"state", "message", "path", "count"}` ; `state` : `pret`, `vide` (aucun media), `musique`
-    (absente ou illisible), `disque` (moins de 200 Mo), `erreur`. Tous les medias sont montes, par lots de `batch` (un segment
-    par lot, puis un assemblage sans re-encodage avec la musique) : aucune limite de nombre."""
+    (absente ou illisible), `disque` (moins de 200 Mo), `erreur`. Une diapo par photo avec ses surcouches (doodles, emojis) par-dessus, sur la duree cible
+    `target_s` (30 a 180 s ; `core.bestof.plan`), par lots de `batch` diapos et 40 entrees ffmpeg (un segment par lot, puis un assemblage sans re-encodage avec la musique)."""
     free_bytes = free_bytes or (lambda d: shutil.disk_usage(d).free)
 
     def out(state: str, message: str, path: str | None = None, count: int = 0) -> dict:
@@ -89,7 +111,10 @@ def build(folder: Path, music: str, out_dir: str, ffmpeg: str, *, run=subprocess
         os.makedirs(out_dir, exist_ok=True)
         if free_bytes(out_dir) < MIN_FREE_BYTES:
             return out("disque", "Best of : moins de 200 Mo libres, pas de montage.")
-        count, slot = bo.plan(len(images), music_s)
+        photos, overlays = split_media(images)
+        slides, slot = bo.plan(photos, overlays, target_s)
+        count = len(slides)
+        used = sum((1 if s["photo"] else 0) + len(s["overlays"]) for s in slides)
         total = count * slot
         target = os.path.join(out_dir, bo.out_name(folder.name))
         tmp = target[:-4] + ".tmp.mp4"
@@ -97,9 +122,9 @@ def build(folder: Path, music: str, out_dir: str, ffmpeg: str, *, run=subprocess
         try:
             os.makedirs(work, exist_ok=True)
             segments = []
-            for n, start in enumerate(range(0, count, max(1, batch)), 1):
+            for n, group in enumerate(bo.batches(slides, max_slides=batch), 1):
                 seg = os.path.join(work, f"segment-{n:04d}.mp4")
-                done = run(bo.segment_command(ffmpeg, images[start:start + max(1, batch)], seg, slot), capture_output=True, timeout=1800, creationflags=_NO_WINDOW)
+                done = run(bo.segment_command(ffmpeg, group, seg, slot), capture_output=True, timeout=1800, creationflags=_NO_WINDOW)
                 if done.returncode != 0 or not os.path.isfile(seg):
                     raise RuntimeError("ffmpeg a echoue (segment)")
                 segments.append(seg)
@@ -121,5 +146,5 @@ def build(folder: Path, music: str, out_dir: str, ffmpeg: str, *, run=subprocess
     except Exception as exc:                          # jamais d'exception vers le fil appelant
         sessionlog.error("Best of", exc)
         return out("erreur", f"Best of impossible : {exc}")
-    sessionlog.event(f"Best of : {count} media(s), {total:.0f} s -> {target}")
-    return out("pret", f"Best of pret : {count} media(s), {total:.0f} s", target, count)
+    sessionlog.event(f"Best of : {used} media(s) sur {len(images)} en {count} diapo(s), {total:.0f} s (cible {bo.clamp_target(target_s)} s) -> {target}")
+    return out("pret", f"Best of pret : {used} media(s), {total:.0f} s", target, used)
