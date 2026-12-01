@@ -950,7 +950,7 @@ def install(c):
         except (tk.TclError, ValueError):
             pass
         build_current()
-        nb.bind("<<NotebookTabChanged>>", build_current)
+        nb.bind("<<NotebookTabChanged>>", build_current, add="+")      # add : ne pas remplacer la liaison de la barre d'onglets (#289)
         vj_ui["tabs"] = (nb, build_current, pending)
 
         def led_tick() -> None:

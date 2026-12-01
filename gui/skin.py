@@ -802,16 +802,17 @@ def tab_bar(nb: ttk.Notebook) -> tk.Frame:
             bar.columnconfigure(i, weight=1, uniform="tabs")
             lab.bind("<Button-1>", lambda _e, i=i: select(i))
             lab.bind("<Enter>", lambda _e, lab=lab: lab["bg"] == T.BG and lab.configure(bg=T.PANEL))
-            lab.bind("<Leave>", lambda _e, i=i, lab=lab: lab.configure(bg=T.CARD if i == cur[0] else T.BG))
+            lab.bind("<Leave>", lambda _e, i=i, lab=lab: lab.configure(bg=accent if i == cur[0] else T.BG))
             labels.append(lab)
         cur[0] = current
         for i, lab in enumerate(labels):
             text = nb.tab(i, "text")
             ic = icons.for_text(text)
             on = i == current
-            lab.configure(text=text, bg=T.CARD if on else T.BG, fg=accent if on else T.MUTED)
+            # l'onglet choisi est plein a l'accent (jaune pour les reglages VJ), texte et icone sombres : visible meme de loin (#289)
+            lab.configure(text=text, bg=accent if on else T.BG, fg=T.ON_ACCENT if on else T.MUTED)
             if ic:
-                lab.configure(image=photo(nb, icons.image(ic, ICON_PX, accent if on else T.MUTED)))
+                lab.configure(image=photo(nb, icons.image(ic, ICON_PX, T.ON_ACCENT if on else T.MUTED)))
     cur = [-1]
     nb.bind("<<NotebookTabChanged>>", sync, add="+")
     nb.bind("<Map>", sync, add="+")
