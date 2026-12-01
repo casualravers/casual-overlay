@@ -79,6 +79,12 @@ jobs:
           name: casual-overlay-installeur
           path: dist/casual-overlay-installeur.exe
           if-no-files-found: error
+      - name: Masquer le Python 3.12 du serveur (pour essayer le chemin « installeur officiel dans un dossier temporaire »)
+        shell: pwsh
+        run: |
+          foreach ($k in "HKCU:\Software\Python\PythonCore\3.12", "HKLM:\SOFTWARE\Python\PythonCore\3.12") {
+            if (Test-Path $k) { "suppression de $k"; Remove-Item $k -Recurse -Force }
+          }
       - name: Essai 1 - installation silencieuse complete (tout coche), sans droits administrateur requis par l'installeur
         shell: pwsh
         run: |
