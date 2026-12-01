@@ -6,8 +6,8 @@ name: Board
 #   PR de code (au moins un fichier hors docs/plans/)       ouverte -> « En cours »         fusionnee -> « A tester »
 #   PR fermee sans fusion : la carte ne bouge pas.
 #
-# Une PR cite ses issues par `Closes #N` / `Fixes #N` / `Resolves #N` ou `Refs #N` (`Refs` est la forme a utiliser : l'issue reste ouverte, avec le label `a-tester`, jusqu'a la validation en vrai). Les PR
-# de toutes les sessions suivent la meme regle. Le passage en « Fait » reste a la main (l'utilisateur ferme l'issue quand c'est valide en vrai).
+# Une PR cite ses issues par `Closes #N` / `Fixes #N` / `Resolves #N` ou `Refs #N` (l'issue est fermee apres la fusion avec le label `a-tester`, retrouvable par `is:closed label:a-tester`). Les PR
+# de toutes les sessions suivent la meme regle. Le passage en « Fait » reste a la main (l'utilisateur enleve le label `a-tester` quand c'est valide en vrai).
 #
 # JETON : le GITHUB_TOKEN du depot ne peut PAS modifier un Project d'utilisateur. Il faut un jeton personnel (classique, portee `project`) enregistre
 # dans les secrets du depot sous le nom PROJECT_TOKEN. Sans lui le job se termine avec un avertissement (aucun echec : la PR n'est jamais bloquee).
