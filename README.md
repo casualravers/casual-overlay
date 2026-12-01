@@ -8,6 +8,10 @@ audio2wave (le visuel de fond : spectre, Snap, Ridge) est **interne** : une copi
 `sources/audio2wave/VENDORED.md`). Plus de depot voisin a cloner ; `--a2w-dir` permet d'essayer une autre version (il faut `common.API_VERSION` >= 2,
 sinon le programme s'arrete avec un message clair).
 
+## Installeur .exe (assistant, dependances telechargees)
+
+`casual-overlay-installeur.exe` (artefact du workflow « Portable et installeur », a lancer a la demande dans l'onglet Actions ; ou `python tools/build_installer.py` avec Inno Setup 6) : un assistant avec des cases a cocher (Python, modules, glisser-deposer, ffmpeg ; tout coche par defaut) qui telecharge les dependances des depots officiels et installe tout dans `%LOCALAPPDATA%\casual-overlay`, sans droits administrateur. Les reglages (`~/.audio2wave`) sont conserves a la reinstallation. L'.exe n'est pas signe : Windows peut afficher un avertissement SmartScreen (« Informations complementaires > Executer quand meme »). Detail : docs/fonctions/outillage.md.
+
 ## Version portable (rien a installer)
 
 Pour un PC de salle ou de scene : `python tools/build_portable.py --zip` (sur ta machine de dev) fabrique `dist/casual-overlay-portable/`
