@@ -86,8 +86,8 @@ jobs:
             if (Test-Path $k) { "suppression de $k"; Remove-Item $k -Recurse -Force }
           }
           # l'entree de desinstallation de l'installeur officiel (sinon il « repare » le Python du serveur puis le desinstalle)
-          foreach ($r in "HKCU:", "HKLM:") {
-            $u = "$r\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+          foreach ($r in "HKCU:", "HKLM:", "HKLM:\SOFTWARE\WOW6432Node") {
+            $u = if ($r -like "*WOW6432Node") { "$r\Microsoft\Windows\CurrentVersion\Uninstall" } else { "$r\Software\Microsoft\Windows\CurrentVersion\Uninstall" }
             Get-ChildItem $u -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -match '^Python 3\.12\.\d+ \(64-bit\)$' } | ForEach-Object {
               "suppression de $($_.Name)"; Remove-Item $_.PSPath -Recurse -Force
             }

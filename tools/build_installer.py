@@ -327,7 +327,7 @@ end;
 { Un Python 3.12 officiel est declare dans Windows (utilisateur ou machine) : l'installeur officiel le reparerait puis le desinstallerait }
 function BundlePythonPresent: Boolean;
 begin
-  Result := BundleSous(HKCU) or BundleSous(HKLM64);
+  Result := BundleSous(HKCU) or BundleSous(HKLM64) or BundleSous(HKLM32);
 end;
 { Le Python officiel n'offre pas d'extraction sans installation (les MSI sont dans le conteneur de l'installeur) : on l'installe dans un dossier
   temporaire (pour l'utilisateur, sans lanceur ni association ni PATH), on COPIE ce dossier (un Python est deplacable), puis on le desinstalle :
