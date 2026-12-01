@@ -25,8 +25,13 @@ uniform float u_nz_beat;
 uniform float u_nz_since;
 uniform float u_nz_amount;
 uniform vec4  u_nz_fx;
-uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope
-uniform float u_cseg;         // segments du kaleidoscope
+uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace, 7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones
+uniform float u_cseg;         // segments du kaleidoscope / de la rosace / des deux centres / de la spirale
+uniform float u_camount;      // intensite de la symetrie 0..1 (melange des coordonnees)
+uniform float u_clogo;        // 1 = le logo est dessine hors symetrie
+uniform float u_ccx;          // centre de la rosace (UV)
+uniform float u_ccy;
+uniform float u_ctile;        // taille des cellules (nid d'abeille) / nombre de copies (nuage)
 uniform float u_crot;         // rotation du kaleidoscope (radians)
 uniform float u_cpix;         // pixelisation 0..1 (0 = aucune ; au-dela : blocs de 2 a 8 px ecran, echelle logarithmique)
 uniform float u_cwarp;        // deformation globale 0..1
@@ -250,7 +255,24 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
                + 0.6 * dust_layer(px, c, 8.0 * scale, 1.2, 0.35, 23.0);
     light += holo_palette(hue + 0.3) * dust * flow * (0.25 + 0.75 * v) * smoothstep(0.0, 0.25, v) * u_holo_dust * u_holo * 2.6 * open_;
 }
-vec2 comp_uv(vec2 uv) {
+// Repli en miroir d'un point hors cadre : jamais ecrase sur le bord.
+vec2 frame_mirror(vec2 p) {
+    return 1.0 - abs(1.0 - mod(p, 2.0));
+}
+// Rosace : le plan (centre sur l'origine, aspect corrige) est replie en `seg` secteurs en miroir (continu aux plis, sans couture).
+vec2 fold_rosette(vec2 q, float seg, float rot) {
+    float r = length(q);
+    float s = 6.2831853 / max(seg, 2.0);
+    float a = atan(q.y, q.x) + rot;
+    a = abs(mod(a, s) - s * 0.5);
+    return r * vec2(cos(a), sin(a));
+}
+vec2 rot2(vec2 q, float a) {
+    float c = cos(a), s = sin(a);
+    return vec2(c * q.x - s * q.y, s * q.x + c * q.y);
+}
+// `sym` = faux : la composition SANS symetrie (logo hors symetrie : pixelisation et deformation restent).
+vec2 comp_uv(vec2 uv, bool sym) {
     vec2 p = uv;
     float aspect = u_res.x / u_res.y;
     if (u_cwarp > 0.001) {                                  // deformation globale : ondes lentes sur tout le cadre
@@ -262,19 +284,57 @@ vec2 comp_uv(vec2 uv) {
         vec2 g = u_res / sz;
         p = (floor(p * g) + 0.5) / g;
     }
-    if (u_csym > 0.5 && u_csym < 3.5) {                     // miroirs : on garde la moitie gauche / haute
+    vec2 asp = vec2(aspect, 1.0);
+    vec2 p0 = p;
+    if (sym && u_csym > 0.5 && u_csym < 3.5) {              // miroirs : on garde la moitie gauche / haute
         if (u_csym < 1.5 || u_csym > 2.5) p.x = 0.5 - abs(p.x - 0.5);
         if (u_csym > 1.5) p.y = 0.5 - abs(p.y - 0.5);
-    } else if (u_csym > 3.5) {                              // kaleidoscope : le plan est replie en u_cseg secteurs
-        vec2 q = (p - 0.5) * vec2(aspect, 1.0);
-        float r = length(q);
-        float seg = 6.2831853 / max(u_cseg, 2.0);
-        float a = atan(q.y, q.x) + u_crot;
-        a = abs(mod(a, seg) - seg * 0.5);
-        q = r * vec2(cos(a), sin(a));
-        p = q / vec2(aspect, 1.0) + 0.5;
-        p = 1.0 - abs(1.0 - mod(p, 2.0));                    // le repli sort du cadre (coins d'un cadre vertical : rayon > demi-largeur) : reflechi en miroir, jamais ecrase sur le bord
+    } else if (sym && u_csym > 3.5 && u_csym < 4.5) {       // kaleidoscope : le plan est replie en u_cseg secteurs
+        vec2 q = fold_rosette((p - 0.5) * asp, u_cseg, u_crot);
+        p = q / asp + 0.5;
+        p = frame_mirror(p);                                 // le repli sort du cadre (coins d'un cadre vertical : rayon > demi-largeur) : reflechi en miroir, jamais ecrase sur le bord
+    } else if (sym && u_csym > 4.5) {                       // symetries ajoutees (#267) : toutes en repli en miroir, sans couture
+        vec2 q = (p - 0.5) * asp;
+        if (u_csym < 5.5) {                                  // papillon : pli sur l'axe vertical, puis l'aile est retournee (180 deg) et tourne doucement
+            q.x = abs(q.x);
+            q.y = -q.y;
+            q = rot2(q, u_crot);
+            p = q / asp + 0.5;
+        } else if (u_csym < 6.5) {                           // rosace : kaleidoscope dont le centre se regle
+            vec2 c = (vec2(u_ccx, u_ccy) - 0.5) * asp;
+            q = fold_rosette(q - c, u_cseg, u_crot) + c;
+            p = q / asp + 0.5;
+        } else if (u_csym < 7.5) {                           // deux centres : deux rosaces qui tournent l'une autour de l'autre, fondues par la distance
+            float ph = u_ctime * 0.35;
+            vec2 o = 0.22 * vec2(cos(ph), sin(ph));
+            vec2 q1 = fold_rosette(q - o, u_cseg, u_crot) + o;
+            vec2 q2 = fold_rosette(q + o, u_cseg, -u_crot) - o;
+            float w = smoothstep(-0.08, 0.08, length(q + o) - length(q - o));
+            p = mix(q2, q1, w) / asp + 0.5;
+        } else if (u_csym < 8.5) {                           // spirale : l'angle de lecture suit le logarithme du rayon (chaque tour decale et agrandi)
+            float r = length(q);
+            float a = atan(q.y, q.x) + u_crot + 0.55 * log(max(r, 0.02));
+            float s = 6.2831853 / max(u_cseg, 2.0);
+            a = abs(mod(a, s) - s * 0.5);
+            q = r * vec2(cos(a), sin(a));
+            p = q / asp + 0.5;
+        } else if (u_csym < 9.5) {                           // nid d'abeille : cellules hexagonales, chacune une rosace a 6 branches (miroir sur chaque bord : continu)
+            float R = mix(0.07, 0.45, u_ctile);
+            vec2 g = q / R;
+            vec2 sz = vec2(1.0, 1.7320508);
+            vec2 ga = mod(g, sz) - sz * 0.5;
+            vec2 gb = mod(g - sz * 0.5, sz) - sz * 0.5;
+            vec2 loc = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+            loc = fold_rosette(loc, 6.0, 0.0);
+            p = loc * R * 1.5 / asp + 0.5;
+        } else {                                             // nuage de clones : le cadre pave en miroir sur un reseau tourne (les copies se touchent sans couture)
+            float n = mix(2.0, 5.0, u_ctile);
+            vec2 u = rot2(q, 0.45 + u_crot) / asp * n + 0.5;
+            p = u;
+        }
+        p = frame_mirror(p);
     }
+    if (sym && u_csym > 0.5 && u_camount < 0.999) p = mix(p0, p, u_camount);
     return clamp(p, 0.0, 1.0);
 }
 
@@ -300,7 +360,8 @@ vec3 hue_rotate(vec3 c, float a) {           // rotation autour de l'axe du gris
 }
 
 void main() {
-    cuv = drop_uv(comp_uv(v_uv));
+    cuv = drop_uv(comp_uv(v_uv, true));
+    vec2 cuv_sym = cuv;
     // Halo holographique: deformation du fond + lumiere (jamais sur le logo: pose dessus, intact).
     vec2 disp = vec2(0.0);
     vec3 light = vec3(0.0);
@@ -310,7 +371,9 @@ void main() {
     // Fond et logo deformes chacun avec leurs reglages, puis logo pose par-dessus (alpha premultiplie).
     vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg).rgb * u_bg_level + light;
     if (u_layer_on > 0.5) {
+        if (u_clogo > 0.5 && u_csym > 0.5) cuv = drop_uv(comp_uv(v_uv, false));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
         vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo);
+        cuv = cuv_sym;
         col = lg.rgb + col * (1.0 - lg.a);
     }
 

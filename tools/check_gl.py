@@ -11664,6 +11664,32 @@ def check_masters() -> None:
     check(not np.array_equal(render(quiet, overlay_master=0.0, comp_warp=1.0), plain), "deformation globale: l'image est deformee")
     check(np.array_equal(render(quiet, overlay_master=0.0, comp_sym=0, comp_pix=0.0, comp_warp=0.0, comp_trail=0.0), plain),
           "composition coupee: image inchangee")
+    # symetries ajoutees (#267) : chacune rend une image repliee, sans couture (aucun saut brusque entre deux pixels voisins d'un degrade)
+    for sym_, name_ in ((5, "papillon"), (6, "rosace"), (7, "deux centres"), (8, "spirale"), (9, "nid d'abeille"), (10, "nuage de clones")):
+        img_ = render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=sym_, comp_seg=6)
+        jump_ = max(int(np.abs(np.diff(img_.astype(int), axis=1)).max()), int(np.abs(np.diff(img_.astype(int), axis=0)).max()))
+        check(not np.array_equal(img_, plain) and 20 < img_.mean() < 235 and jump_ < 30,
+              f"symetrie {name_} (#267): image repliee, ni noire ni saturee, sans couture (saut max entre pixels voisins < 30)", f"moyenne {img_.mean():.0f}, saut {jump_}")
+    check(np.array_equal(render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3, comp_amount=0.0), plain)
+          and not np.array_equal(render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3, comp_amount=0.5), plain)
+          and not np.array_equal(render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3, comp_amount=0.5), render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3)),
+          "symetrie (#267): intensite 0 = image naturelle, 0,5 = entre les deux")
+    c_a = render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=6, comp_cx=0.5, comp_cy=0.5)
+    c_b = render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=6, comp_cx=0.3, comp_cy=0.5)
+    check(not np.array_equal(c_a, c_b), "rosace (#267): le centre se regle")
+    # logo hors symetrie : fond noir, logo asymetrique (moitie gauche opaque) ; les quadrants le replient, la case le laisse intact
+    asym_logo = np.zeros((64, 64, 4), np.uint8)
+    asym_logo[:, :20] = 255
+
+    def logo_shot(**kw):
+        lr_ = gl.Renderer(ctx, size, None)
+        lr_.video_tex.write(grad.tobytes())
+        lr_.set_logo(asym_logo, "x")
+        lr_.draw(fbo, size, quiet, dict(base, holo_on=0.0, bg_master=0.0, logo_pulse=0.0, **kw), 1.0)
+        return read_target(ctx, fbo, size).astype(int)
+    l_plain, l_fold, l_free = logo_shot(comp_sym=0), logo_shot(comp_sym=3), logo_shot(comp_sym=3, comp_logo_free=1.0)
+    check(l_plain.max() > 100 and not np.array_equal(l_plain, l_fold) and np.array_equal(l_plain, l_free),
+          "logo hors symetrie (#267): les quadrants replient le logo, la case le laisse intact (image pour image)", f"{l_plain.max()}")
     white_vid = np.full((size[1], size[0], 3), 255, np.uint8)
     r.video_tex.write(white_vid.tobytes())
     render(quiet, overlay_master=0.0, comp_trail=0.9)                      # image blanche memorisee
