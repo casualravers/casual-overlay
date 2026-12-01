@@ -168,6 +168,7 @@ TEXT_ICONS = {
     # onglets, titres de partie et de section
     "fond": "layers", "effets": "sparkle", "logo": "image", "aura du logo": "sun", "fonte du logo": "drop", "cellules": "grid", "noise": "zigzag",
     "masters": "sliders", "live": "bolt", "audio": "wave", "compo": "cube", "auto": "refresh", "memoires": "bookmark", "historique": "clock",
+    "son": "wave", "look": "eye", "rappel": "bookmark",
     "affichage": "monitor", "rec": "rec", "overlay": "layers", "scenes": "play", "presets live": "star", "presets overlay": "star", "presets fond": "star",
     "source": "mic", "spectre": "wave", "couleurs": "palette", "sortie": "monitor", "effets sur le logo": "image", "motif genere": "palette",
     "image": "image", "texte": "text", "video": "video", "audio2wave": "wave", "fond genere": "palette",
