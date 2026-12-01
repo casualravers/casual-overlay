@@ -6,7 +6,7 @@
 
 L'.exe est LEGER : seuls l'application, audio2wave/, asset/ et start.bat y sont embarques (comme le dossier portable, `build_portable.build_app`).
 Le reste est telecharge a l'installation depuis les depots officiels, versions et empreintes SHA-256 epinglees dans `tools/installeur_sources.json` :
-    Python         installeur officiel python.org, extrait (`/layout` puis `msiexec /a`) : pas de registre, le Python 3.12 de l'utilisateur n'est pas touche
+    Python         installeur officiel python.org, pose dans un dossier temporaire, copie puis desinstalle : pas de trace, le Python 3.12 de l'utilisateur n'est pas touche
     modules        PyPI, `pip install --only-binary :all:` (requirements-installeur.txt, requirements-installeur-dnd.txt)
     ffmpeg         build « full » de gyan.dev (ses publications sur GitHub, GyanD/codexffmpeg)
 Arborescence installee = celle du dossier portable (python\\, ffmpeg\\, audio2wave\\, application, start.bat). Sans droits administrateur.
@@ -279,11 +279,29 @@ begin
   Result := Lance(ExpandConstant('{cmd}'), '/S /C "' + Commande + ' >> "' + JournalTemp + '" 2>&1"', Dossier);
 end;
 
+const
+  TestPython = 'import sys,tkinter,ssl,venv,ctypes,sqlite3; sys.exit(0 if sys.version_info[:2]==(3,12) and sys.maxsize>2**32 else 1)';
+
+{ Dossier d'un Python 3.12 deja installe sur ce PC (registre, utilisateur puis machine) ; chaine vide si aucun }
+function PythonExistant: String;
+var
+  Dir: String;
+begin
+  Result := '';
+  Dir := '';
+  if not RegQueryStringValue(HKCU, 'Software\Python\PythonCore\3.12\InstallPath', '', Dir) then
+    if not RegQueryStringValue(HKLM64, 'Software\Python\PythonCore\3.12\InstallPath', '', Dir) then Dir := '';
+  Dir := RemoveBackslashUnlessRoot(Dir);
+  if (Dir <> '') and FileExists(Dir + '\python.exe') then Result := Dir;
+end;
+
+{ Le Python officiel n'offre pas d'extraction sans installation (les MSI sont dans le conteneur de l'installeur) : on l'installe dans un dossier
+  temporaire (pour l'utilisateur, sans lanceur ni association ni PATH), on COPIE ce dossier (un Python est deplacable), puis on le desinstalle :
+  aucune trace dans le registre. Si un Python 3.12 est deja la, on copie le sien sans rien lancer (jamais modifie ni desinstalle). }
 function EtapePython: Boolean;
 var
-  Dest, Layout, Msi: String;
-  I: Integer;
-  Liste: array of String;
+  Dest, Source, Temp, Exe: String;
+  Installe: Boolean;
 begin
   Result := True;
   if not BesoinPython then
@@ -292,37 +310,44 @@ begin
     Exit;
   end;
   Result := False;
-  Etat('Installation de Python ' + PythonVersion + ' (extraction de l''installeur officiel)...');
+  Installe := False;
   Dest := ExpandConstant('{app}\python');
-  Layout := ExpandConstant('{tmp}\pylayout');
+  Exe := ExpandConstant('{tmp}\python-installeur.exe');
+  Temp := ExpandConstant('{tmp}\pyinst');
+  Source := PythonExistant;
+  if (Source <> '') and not LanceLog('"' + Source + '\python.exe" -c "' + TestPython + '"', ExpandConstant('{tmp}')) then
+  begin
+    Journal('Python 3.12 deja present (' + Source + ') mais inutilisable (tkinter, ssl, 64 bits requis) : ignore.');
+    Source := '';
+  end;
+  if Source <> '' then
+    Journal('Python 3.12 deja present : on copie ' + Source + ' (il reste intact).')
+  else
+  begin
+    Etat('Installation de Python ' + PythonVersion + ' (installeur officiel, dossier temporaire)...');
+    if not Lance(Exe, '/quiet InstallAllUsers=0 TargetDir="' + Temp + '" Include_launcher=0 InstallLauncherAllUsers=0 Include_test=0 Include_doc=0 Include_dev=0 '
+      + 'Include_debug=0 Include_symbols=0 Include_tools=0 Include_pip=1 Include_tcltk=1 Include_lib=1 AssociateFiles=0 Shortcuts=0 PrependPath=0 CompileAll=0',
+      ExpandConstant('{tmp}')) then Exit;
+    Installe := True;
+    Source := Temp;
+  end;
+  Etat('Copie de Python...');
   DelTree(Dest, True, True, True);
-  ForceDirectories(Layout);
-  if not Lance(ExpandConstant('{tmp}\python-installeur.exe'), '/layout "' + Layout + '" /quiet', ExpandConstant('{tmp}')) then Exit;
-  { l'extraction peut se poursuivre apres le retour du programme : on attend core.msi (racine ou amd64), 60 s au plus }
-  for I := 1 to 120 do
+  if FileExists(Source + '\python.exe') then
+    LanceLog('xcopy "' + Source + '" "' + Dest + '" /E /I /Y /Q', ExpandConstant('{tmp}'))
+  else
+    Journal('python.exe introuvable dans ' + Source);
+  if Installe then
   begin
-    if FileExists(Layout + '\core.msi') or FileExists(Layout + '\amd64\core.msi') then Break;
-    Sleep(500);
+    Etat('Nettoyage de l''installation temporaire de Python...');
+    Lance(Exe, '/uninstall /quiet', ExpandConstant('{tmp}'));
   end;
-  if not FileExists(Layout + '\core.msi') then Layout := Layout + '\amd64';
-  if not FileExists(Layout + '\core.msi') then
-    LanceLog('dir /s /b "' + ExpandConstant('{tmp}\pylayout') + '"', ExpandConstant('{tmp}'));
-  SetArrayLength(Liste, 4);
-  Liste[0] := 'core'; Liste[1] := 'exe'; Liste[2] := 'lib'; Liste[3] := 'tcltk';
-  for I := 0 to 3 do
-  begin
-    Msi := Layout + '\' + Liste[I] + '.msi';
-    if not FileExists(Msi) then begin Journal('Fichier manquant : ' + Msi); Exit; end;
-    if not Lance(ExpandConstant('{sys}\msiexec.exe'), '/a "' + Msi + '" /qn TARGETDIR="' + Dest + '"', ExpandConstant('{tmp}')) then Exit;
-  end;
-  if not FileExists(Dest + '\python.exe') then begin Journal('python.exe introuvable apres l''extraction.'); Exit; end;
-  Etat('Installation de pip...');
-  if not LanceLog('"' + Dest + '\python.exe" -m ensurepip --default-pip', Dest) then Exit;
-  if not LanceLog('"' + Dest + '\python.exe" -c "import tkinter, ssl, ctypes, sqlite3, venv"', Dest) then Exit;
+  if not FileExists(Dest + '\python.exe') then begin Journal('python.exe introuvable apres la copie.'); Exit; end;
+  if not LanceLog('"' + Dest + '\python.exe" -m pip --version', Dest) then Exit;
+  if not LanceLog('"' + Dest + '\python.exe" -c "' + TestPython + '"', Dest) then Exit;
   SaveStringToFile(Dest + '\VERSION-installeur', PythonVersion, False);
   Result := True;
 end;
-
 function EtapeModules: Boolean;
 var
   Py, App, Base: String;

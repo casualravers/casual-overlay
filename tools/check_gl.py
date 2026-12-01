@@ -13064,7 +13064,8 @@ def check_installeur_pure() -> None:
           and not re.search(r'Name: "(dnd|ffmpeg)";[^\n]*Types: [^;\n]*\bmin\b', iss), "installeur: type d'installation « Complete » = tout coche ; « Minimale » = obligatoires seulement")
     check(all(src[k]["sha256"] in iss and src[k]["url"] in iss for k in ("python", "ffmpeg")) and "CreateDownloadPage" in iss and ".Add(" in iss,
           "installeur: les telechargements portent l'URL et l'empreinte SHA-256 epinglees")
-    check("/layout" in iss and "msiexec" in iss and "TARGETDIR" in iss and "InstallAllUsers" not in iss, "installeur: Python extrait de l'installeur officiel (/layout puis msiexec /a), sans l'installer ni le declarer dans le registre")
+    check("InstallAllUsers=0" in iss and "/uninstall" in iss and "PythonExistant" in iss and "InstallAllUsers=1" not in iss,
+          "installeur: Python installe pour l'utilisateur dans un dossier temporaire, copie puis desinstalle (ou copie d'un Python 3.12 existant, jamais modifie)")
     check("--only-binary" in iss and "requirements-installeur.txt" in iss and "requirements-installeur-dnd.txt" in iss, "installeur: modules par pip, roues seulement, depuis les deux fichiers epingles")
     check("usPostUninstall" in iss and ".audio2wave" in iss and "installation.log" in iss, "installeur: desinstalleur qui demande pour .audio2wave ; journal d'installation")
     check(bi.render_iss(src, stage_dir=r"C:\stage", version="abc1234", license_file=r"C:\stage\LICENCES.txt", output_dir=r"C:\out") == iss, "installeur: script genere deterministe")
