@@ -400,6 +400,7 @@ class Renderer:
         self._sto_dummy = None                     # texture 1 x 1 liee a l'unite 5 quand le pavage est coupe
         self.rd: ReactionDiffusion | None = None   # palette labyrinthe : simulation creee au premier besoin
         self._rd_acc = 0.0                         # reste de l'accumulateur de pas de simulation
+        self._rd_gap = 0.0                         # ouverture de l'ecart des couches du labyrinthe (core.reaction.gap_open)
         self._rd_zone_t = 0.0                      # temps de derive des zones de formes (integre, tempo compris)
         self._rd_mask_t = 0.0                      # temps de derive du masque d'expansion (#178, integre de la meme facon ; publie dans s.status["rd_mask_t"])
         self._rd_dens_t = 0.0                      # temps de derive de la densite variable (#160, integre de la meme facon)
@@ -1143,7 +1144,8 @@ class Renderer:
                 self.rd.texture.use(6)
             w, h = self.rd.size
             self._set(sp, "u_rd_crop", fit_cover((w, h), size) if self.video_cover and size else (0.0, 0.0, 1.0, 1.0))
-            self._set(sp, "u_rd", (float(p["bg_rd_offset"]) * (1.0 + 1.5 * react * float(bg_au[2])), 0.5 / h,
+            self._rd_gap = reaction.gap_open(self._rd_gap, float(bg_au[2]), dt)       # zone morte + fermeture douce : plus de vibration constante
+            self._set(sp, "u_rd", (float(p["bg_rd_offset"]) * (1.0 + 1.5 * react * self._rd_gap), 0.5 / h,
                                   float(p["bg_rd_layers"]) * reaction.LAYER_SPREAD, 0.0))
             for key, name in (("bg_rd_color1", "u_rd_c1"), ("bg_rd_color2", "u_rd_c2"), ("bg_rd_color3", "u_rd_c3"), ("bg_rd_ground", "u_rd_ground")):
                 self._set(sp, name, hex_to_rgb(p[key], DEFAULT_PARAMS[key]))
