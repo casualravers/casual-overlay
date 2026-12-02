@@ -50,7 +50,10 @@ Prevu a l'origine :
 - `comp_wall` (selecteur) + `comp_tile` (taille). Groupes faits par **pliage dans le domaine fondamental** (sans couture) : pmm, cmm, p4m, p4g, p3m1, p31m, p6m ;
   rotations p2, p3, p4, p6. Les groupes avec glissement (pg, pgg, pmg) viennent ensuite si l'effet est different de ce qui existe.
 
-## Lot 3 : symetries vivantes
+## Lot 3 : symetries vivantes (livre : `core/symetrie.py`, `comp_auto`, `comp_auto_bars`, `comp_fade`, `comp_seg_kick`, `comp_sym` 16 = miroir glitch)
+Ecarts a la spec : la liste de types autorises n'existe pas (les types viennent des reserves par phase, `POOLS`) ; le voyant « type en cours » de l'auto n'est pas dans la GUI.
+
+Prevu a l'origine :
 - Segments sur les kicks : `comp_seg` pilote par l'audio (6 -> 8 -> 12, retour apres), via la source audio existante (kick).
 - Miroir glitch : l'axe saute d'un cote a l'autre sur les frappes (changement net, jamais continu).
 - **Auto** (`comp_auto`, 0/1, un seul interrupteur) : le type change a la mesure (`BarTimer`) ou sur le drop, tire dans une liste de types autorises ; la phase du

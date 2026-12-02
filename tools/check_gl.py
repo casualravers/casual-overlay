@@ -6817,6 +6817,80 @@ def check_schedule() -> None:
           "planning: prochain passage et affichage de l'heure")
 
 
+def check_symetrie_auto() -> None:
+    """Symetries vivantes (#267, lot 3) : choix du type par phase, changement a la mesure ou au drop, fondu, segments sur les kicks, miroir glitch."""
+    print("-- symetries vivantes (core/symetrie.py)")
+    from core import symetrie as sy
+
+    check(set(sy.pool_for("silence")) <= {1, 2, 5} and set(sy.pool_for("ambient")) <= {1, 2, 5} and set(sy.pool_for("break")) <= {1, 2, 5},
+          "symetrie auto: calme (silence, ambiance, cassure) = miroirs simples", str([sy.pool_for(n) for n in ("silence", "ambient", "break")]))
+    check(3 in sy.pool_for("groove") and 6 in sy.pool_for("build") and 4 in sy.pool_for("peak") and sy.pool_for(None) == sy.pool_for("groove")
+          and sy.pool_for("inconnue") == sy.pool_for("groove"),
+          "symetrie auto: groove = quadrants, montee = rosace, pic = kaleidoscope, phase inconnue = groove")
+    # le premier appel garde la symetrie reglee a la main ; a 0, il en tire une dans la phase
+    s0 = sy.SymAuto(seed=1)
+    f = s0.update(0.0, 0, "groove", 0, bars=4, fade=1.5, base_sym=3, base_seg=6)
+    check((f.a, f.b, f.mix) == (3, 3, 0.0), "symetrie auto: demarre sur la symetrie reglee, sans fondu", str(f))
+    f = sy.SymAuto(seed=1).update(0.0, 0, "groove", 0, bars=4, fade=1.5, base_sym=0, base_seg=6)
+    check(f.a in sy.pool_for("groove") and f.mix == 0.0, "symetrie auto: sans symetrie reglee, tire dans la phase", str(f))
+    # a la mesure : le changement n'arrive qu'apres `bars` mesures de 4 temps, puis fondu jusqu'a la nouvelle
+    s1 = sy.SymAuto(seed=2)
+    s1.update(0.0, 0, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    early = s1.update(1.0, 7, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    check(early.mix == 0.0 and early.a == 3, "symetrie auto: pas de changement avant la fin des mesures", str(early))
+    start = s1.update(2.0, 8, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    mid = s1.update(2.5, 8, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    done = s1.update(3.5, 8, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    check(start.b != 3 and start.b in sy.pool_for("groove") and 0.0 <= start.mix < 0.2 and 0.2 < mid.mix < 0.8 and done.mix == 0.0 and done.a == start.b,
+          "symetrie auto: a la mesure, fondu vers un autre type de la phase, puis il devient le type courant", f"{start} {mid} {done}")
+    # au drop : changement tout de suite, meme avant la fin des mesures
+    s2 = sy.SymAuto(seed=3)
+    s2.update(0.0, 0, "peak", 0, bars=8, fade=1.0, base_sym=4, base_seg=6)
+    dropped = s2.update(0.5, 2, "peak", 1, bars=8, fade=1.0, base_sym=4, base_seg=6)
+    check(dropped.b != 4 and dropped.b in sy.pool_for("peak"), "symetrie auto: un drop declenche le changement sans attendre la mesure", str(dropped))
+    # sans kick (le compteur ne bouge pas) : le changement arrive quand meme (garde-fou de BarTimer)
+    s3 = sy.SymAuto(seed=4)
+    s3.update(0.0, 0, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    late = s3.update(30.0, 0, "groove", 0, bars=2, fade=1.0, base_sym=3, base_seg=6)
+    check(late.b != 3, "symetrie auto: sans kick, le changement arrive quand meme apres le delai de garde", str(late))
+    # jamais plus d'un changement par periode de `bars` mesures
+    s4, changes, last_a, t = sy.SymAuto(seed=5), 0, None, 0.0
+    for beat in range(0, 65):
+        fr = s4.update(t, beat, "groove", 0, bars=2, fade=0.4, base_sym=3, base_seg=6)
+        if last_a is not None and fr.a != last_a:
+            changes += 1
+        last_a, t = fr.a, t + 0.5
+    check(3 <= changes <= 8, "symetrie auto: au plus un changement toutes les 2 mesures (8 temps), jamais fige", str(changes))
+    # reproductible avec la meme graine
+    def sequence(seed):
+        sx, out = sy.SymAuto(seed=seed), []
+        for i in range(40):
+            fr = sx.update(i * 0.5, i, "groove", 0, bars=1, fade=0.3, base_sym=3, base_seg=6)
+            out.append((fr.a, fr.b))
+        return out
+    check(sequence(7) == sequence(7) and sequence(7) != sequence(8), "symetrie auto: tirage reproductible (graine), different d'une graine a l'autre")
+    # segments : montee 8, pic 12 pour les kaleidoscopes ; les autres types gardent le reglage
+    kb = sy.SymAuto(seed=6).update(0.0, 0, "build", 0, bars=4, fade=1.0, base_sym=6, base_seg=5)
+    kp = sy.SymAuto(seed=6).update(0.0, 0, "peak", 0, bars=4, fade=1.0, base_sym=4, base_seg=5)
+    kq = sy.SymAuto(seed=6).update(0.0, 0, "peak", 0, bars=4, fade=1.0, base_sym=3, base_seg=5)
+    check((kb.seg_a, kp.seg_a, kq.seg_a) == (8, 12, 5), "symetrie auto: la rosace s'ouvre en montee (8), se resserre au pic (12), les miroirs gardent le reglage", str((kb.seg_a, kp.seg_a, kq.seg_a)))
+    # segments sur les kicks
+    check(sy.kick_segments(6, 0.0) == 6 and sy.kick_segments(6, 1.0) == 12 and 6 < sy.kick_segments(6, 0.5) < 12 and sy.kick_segments(16, 1.0) == 24,
+          "segments sur les kicks: le nombre double sur le kick, revient avec l'enveloppe, plafonne a 24",
+          str([sy.kick_segments(6, p) for p in (0.0, 0.5, 1.0)]))
+    # miroir glitch : l'axe ne bouge que sur une frappe, brusquement, dans la zone centrale ; deterministe
+    g = sy.GlitchAxis(seed=9)
+    a0 = g.update(0)
+    same = g.update(0)
+    hops = [g.update(i) for i in range(1, 25)]
+    check(a0 == same == (0.5, 1.0) and all(0.2 <= ax <= 0.8 and sd in (-1.0, 1.0) for ax, sd in hops) and len(set(ax for ax, _ in hops)) > 12
+          and {sd for _, sd in hops} == {-1.0, 1.0},
+          "miroir glitch: l'axe reste en place sans frappe, saute entre 0,2 et 0,8 a chaque frappe, des deux cotes", str(hops[:4]))
+    g2 = sy.GlitchAxis(seed=9)
+    g2.update(0)
+    check([g2.update(i) for i in range(1, 25)] == hops, "miroir glitch: reproductible (graine)")
+
+
 def check_phase() -> None:
     """Phases du morceau (core/phase.py) : timelines synthetiques, hysteresis, adaptation, application aux reglages."""
     print("-- phases du morceau")
@@ -11691,6 +11765,43 @@ def check_masters() -> None:
         lr_.set_logo(asym_logo, "x")
         lr_.draw(fbo, size, quiet, dict(base, holo_on=0.0, bg_master=0.0, logo_pulse=0.0, **kw), 1.0)
         return read_target(ctx, fbo, size).astype(int)
+    # symetries vivantes (#267, lot 3) : un rendu neuf par essai, horloge pilotee par `t` (secondes), kicks / frappes / phase / drops injectes
+    def live_run(frames, **kw):
+        rr = gl.Renderer(ctx, size, None)
+        rr.video_tex.write(grad.tobytes())
+        out = []
+        for i, (t_, st_) in enumerate(frames):
+            rr.draw(fbo, size, dict(quiet, **st_), dict(base, holo_on=0.0, overlay_master=0.0, **kw), t_)
+            out.append((read_target(ctx, fbo, size).astype(int), rr.sym_now))
+        return out
+
+    def jump_of(img_):
+        return max(int(np.abs(np.diff(img_, axis=1)).max()), int(np.abs(np.diff(img_, axis=0)).max()))
+    gl_img = live_run([(0.0, {"hits": 0}), (0.1, {"hits": 0}), (0.2, {"hits": 1}), (0.3, {"hits": 1})], comp_sym=16)
+    left_only = render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=1)
+    check(np.array_equal(gl_img[0][0], left_only) and np.array_equal(gl_img[1][0], gl_img[0][0]) and not np.array_equal(gl_img[2][0], gl_img[0][0])
+          and np.array_equal(gl_img[3][0], gl_img[2][0]) and jump_of(gl_img[2][0]) < 30,
+          "miroir glitch (#267): au repos = miroir gauche, une frappe deplace l'axe d'un coup (image nette, sans couture), puis il reste en place")
+    # le rendu plafonne le pas de temps a 0,1 s par image : un kick toutes les 5 images (0,5 s), une mesure = 4 kicks = 20 images
+    auto_frames = [(0.1 * i, {"beats": i // 5, "phase": {"name": "groove", "since": 0.0}}) for i in range(0, 46)]
+    au = live_run(auto_frames, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0)
+    types = [f.a for _, f in au]
+    mixes = [f.mix for _, f in au]
+    check(types[0] == 3 and any(t_ != 3 for t_ in types) and any(0.0 < m_ < 1.0 for m_ in mixes) and all(jump_of(img_) < 30 for img_, _ in au),
+          "symetrie auto (#267): part de la symetrie reglee, change a la mesure avec un fondu, l'image reste sans couture a chaque image",
+          f"types {types} fondu {[round(m_, 2) for m_ in mixes]}")
+    off = live_run(auto_frames, comp_sym=3, comp_auto=0.0)
+    check(all(f.a == 3 and f.mix == 0.0 for _, f in off), "symetrie auto (#267): coupee, la symetrie reglee ne bouge jamais")
+    kick_frames = [(0.0, {"beats": 0})] + [(0.1 * i, {"beats": 1}) for i in range(1, 16)]
+    kk = live_run(kick_frames, comp_sym=4, comp_seg=6, comp_seg_kick=1.0)
+    segs = [f.seg_a for _, f in kk]
+    plain_k = live_run(kick_frames, comp_sym=4, comp_seg=6, comp_seg_kick=0.0)
+    check(segs[0] == 6 and segs[1] == 12 and segs[-1] == 6 and 6 < segs[3] < 12 and not np.array_equal(kk[1][0], plain_k[1][0]) and np.array_equal(kk[-1][0], plain_k[-1][0])
+          and all(f.seg_a == 6 for _, f in plain_k),
+          "segments sur les kicks (#267): 6 -> 12 sur le kick, retour a 6 avec l'enveloppe ; case decochee : jamais de changement", str(segs))
+    pan = dict(gl.DEFAULT_PARAMS, comp_auto=1.0, comp_seg_kick=1.0, comp_sym=16.0)
+    gl.panic(pan)
+    check(pan["comp_auto"] == 0.0 and pan["comp_seg_kick"] == 0.0 and pan["comp_sym"] == 0, "panique (#267): coupe la symetrie auto et les segments sur les kicks")
     l_plain, l_fold, l_free = logo_shot(comp_sym=0), logo_shot(comp_sym=3), logo_shot(comp_sym=3, comp_logo_free=1.0)
     check(l_plain.max() > 100 and not np.array_equal(l_plain, l_fold) and np.array_equal(l_plain, l_free),
           "logo hors symetrie (#267): les quadrants replient le logo, la case le laisse intact (image pour image)", f"{l_plain.max()}")
@@ -18668,7 +18779,7 @@ def only_fragile(labels: list[str]) -> bool:
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_core_purity", "check_engine_layer",
-         "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
+         "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes")
 
 
@@ -18683,7 +18794,7 @@ SUITE = (
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
-    "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_schedule", "check_palette", "check_stage_layout",
+    "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).

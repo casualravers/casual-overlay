@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from core import sessionlog
+from core import symetrie
 from core import doodles
 from core import qrcode
 from core.audio_layers import (EFFECTS, DownbeatGate, EffectBank, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, has_kick, layer_levels,
@@ -410,6 +411,11 @@ class Renderer:
         self.auto_builds = 0                                                        # montees automatiques commencees (journal par minute)
         self._minute_t0: float | None = None
         self._breath_t = self._hue_phase = self._comp_t = self._comp_rot = 0.0        # phases integrees (respiration, teinte, composition)
+        self.sym_auto = symetrie.SymAuto()                          # symetrie auto (#267, lot 3) : type choisi par phase, a la mesure ou au drop, avec fondu
+        self.sym_glitch = symetrie.GlitchAxis()                     # axe du miroir glitch : saute a chaque frappe
+        self._sym_beats = None                                      # compteur de kicks deja vu (segments sur les kicks)
+        self._seg_pulse = 0.0                                       # enveloppe du kick pour les segments (1 sur le kick, retombe en ~0,35 s)
+        self.sym_now = symetrie.SymFrame(0, 0, 0.0, 6, 6)           # dernier etat de la symetrie envoye au shader (lu par les tests et l'interface)
         self._bp_swell = 0.5                                                          # respiration sur la pulsation : valeur du dernier rendu (0..1)
         self._src_mix = (SourceMixer(), SourceMixer())                                 # fondu entre sources quand « auto » en change
         self.sources_now = ("tout", "tout", False, False)                              # (fond, logo, fond en auto, logo en auto) : affiche dans l'interface
@@ -750,6 +756,31 @@ class Renderer:
     @staticmethod
     def _drop_audio(vecs, dv) -> list:
         return drop_audio(vecs, dv)
+
+    def _symmetry_frame(self, p: dict, state: dict, raw_dt: float):
+        """Symetrie de la composition pour cette image (#267, lot 3) : type courant / suivant et fondu (symetrie auto), segments (doubles sur le kick),
+        axe du miroir glitch (saute sur les frappes). Sans auto ni kick, c'est exactement le reglage `comp_sym` / `comp_seg`."""
+        beats = int(state.get("beats", 0))
+        if self._sym_beats is None:
+            self._sym_beats = beats
+        new_kicks, self._sym_beats = max(beats - self._sym_beats, 0), beats
+        if new_kicks > 0:
+            self._seg_pulse = 1.0
+        else:
+            self._seg_pulse *= math.exp(-max(float(raw_dt), 0.0) / 0.35)
+        self.sym_glitch.update(int(state.get("hits", 0)))
+        base_sym = int(round(float(p["comp_sym"])))
+        base_seg = max(2, min(24, int(round(float(p["comp_seg"])))))
+        if float(p["comp_auto"]) >= 0.5:
+            phase = (state.get("phase") or {}).get("name")
+            f = self.sym_auto.update(self._comp_t, beats, phase, int(p.get("drop_fx", 0)), bars=int(p["comp_auto_bars"]), fade=float(p["comp_fade"]),
+                                     base_sym=base_sym, base_seg=base_seg)
+        else:
+            self.sym_auto.reset()
+            f = symetrie.SymFrame(base_sym, base_sym, 0.0, base_seg, base_seg)
+        if float(p["comp_seg_kick"]) >= 0.5:
+            f = f._replace(seg_a=symetrie.kick_segments(f.seg_a, self._seg_pulse), seg_b=symetrie.kick_segments(f.seg_b, self._seg_pulse))
+        return f
 
     def _strobe(self, p: dict, state: dict) -> float:
         """Eclair blanc court du strobe : 1 -> 0 en 70 ms. Declenche a chaque appui, puis (arme / maintenu) en cadence fixe ou
@@ -1307,6 +1338,7 @@ class Renderer:
         hue_deg = (float(p["hue_master"]) + self._hue_phase + build * 120.0 + spec * self._hue_spec) % 360.0
         self._comp_t += dt
         self._comp_rot += dt * math.radians(float(p["comp_rot"]))
+        self.sym_now = self._symmetry_frame(p, state, raw_dt)
         # Noise: houle et coups au hasard (x force) qui s'ajoutent a l'audio reel pour les effets coches.
         self.noise.step(dt)
         n_amount = min(max(float(p["noise_amount"]), 0.0), 1.0)
@@ -1604,8 +1636,15 @@ class Renderer:
         self._set(pp, "u_hue", math.radians(hue_deg) + float(dv.hue))
         self._set(pp, "u_bg_level", bg_level)
         # Composition : symetrie / kaleidoscope, pixelisation, deformation globale (UV) et trainee (image precedente)
-        self._set(pp, "u_csym", float(int(round(float(p["comp_sym"])))))
-        self._set(pp, "u_cseg", float(max(2, min(24, int(round(float(p["comp_seg"])))))))
+        sf = self.sym_now                                            # type courant / suivant, fondu et segments (symetrie auto, segments sur les kicks)
+        self._set(pp, "u_csym", float(sf.a))
+        self._set(pp, "u_csym2", float(sf.b))
+        self._set(pp, "u_cmix", float(sf.mix))
+        self._set(pp, "u_cseg", float(max(2, min(24, int(sf.seg_a)))))
+        self._set(pp, "u_cseg2", float(max(2, min(24, int(sf.seg_b)))))
+        gx, gs = self.sym_glitch.axis, self.sym_glitch.side
+        self._set(pp, "u_cgx", float(gx))
+        self._set(pp, "u_cgs", float(gs))
         self._set(pp, "u_camount", _unit(p["comp_amount"]))
         self._set(pp, "u_clogo", 1.0 if float(p["comp_logo_free"]) >= 0.5 else 0.0)
         self._set(pp, "u_ccx", _unit(p["comp_cx"]))

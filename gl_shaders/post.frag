@@ -25,8 +25,13 @@ uniform float u_nz_beat;
 uniform float u_nz_since;
 uniform float u_nz_amount;
 uniform vec4  u_nz_fx;
-uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace, 7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones
+uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace, 7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones, 11-15 papier peint, 16 miroir glitch
 uniform float u_cseg;         // segments du kaleidoscope / de la rosace / des deux centres / de la spirale
+uniform float u_csym2;        // symetrie auto : type vers lequel on fond (u_cmix = avancement du fondu, 0 = aucun), ses segments, axe et cote du miroir glitch
+uniform float u_cseg2;
+uniform float u_cmix;
+uniform float u_cgx;
+uniform float u_cgs;
 uniform float u_camount;      // intensite de la symetrie 0..1 (melange des coordonnees)
 uniform float u_clogo;        // 1 = le logo est dessine hors symetrie
 uniform float u_ccx;          // centre de la rosace (UV)
@@ -297,6 +302,83 @@ vec2 rot2(vec2 q, float a) {
     float c = cos(a), s = sin(a);
     return vec2(c * q.x - s * q.y, s * q.x + c * q.y);
 }
+// Une symetrie (valeur de comp_sym `sym`, `seg` segments) appliquee aux coordonnees ; 0 = rien. Pas de melange d'intensite ici.
+vec2 sym_uv(vec2 p, float sym, float seg) {
+    float aspect = u_res.x / u_res.y;
+    vec2 asp = vec2(aspect, 1.0);
+    if (sym > 0.5 && sym < 3.5) {              // miroirs : on garde la moitie gauche / haute
+        if (sym < 1.5 || sym > 2.5) p.x = 0.5 - abs(p.x - 0.5);
+        if (sym > 1.5) p.y = 0.5 - abs(p.y - 0.5);
+    } else if (sym > 3.5 && sym < 4.5) {       // kaleidoscope : le plan est replie en seg secteurs
+        vec2 q = fold_rosette((p - 0.5) * asp, seg, u_crot);
+        p = q / asp + 0.5;
+        p = frame_mirror(p);                                 // le repli sort du cadre (coins d'un cadre vertical : rayon > demi-largeur) : reflechi en miroir, jamais ecrase sur le bord
+    } else if (sym > 15.5) {                                // miroir glitch (#267, lot 3) : l'axe saute d'une frappe a l'autre (axe u_cgx, cote u_cgs), changement net, jamais continu
+        p.x = u_cgx - u_cgs * abs(p.x - u_cgx);
+    } else if (sym > 4.5) {                       // symetries ajoutees (#267) : toutes en repli en miroir, sans couture
+        vec2 q = (p - 0.5) * asp;
+        if (sym < 5.5) {                                  // papillon : pli sur l'axe vertical, puis l'aile est retournee (180 deg) et tourne doucement
+            q.x = abs(q.x);
+            q.y = -q.y;
+            q = rot2(q, u_crot);
+            p = q / asp + 0.5;
+        } else if (sym < 6.5) {                           // rosace : kaleidoscope dont le centre se regle
+            vec2 c = (vec2(u_ccx, u_ccy) - 0.5) * asp;
+            q = fold_rosette(q - c, seg, u_crot) + c;
+            p = q / asp + 0.5;
+        } else if (sym < 7.5) {                           // deux centres : deux rosaces qui tournent l'une autour de l'autre, fondues par la distance
+            float ph = u_ctime * 0.35;
+            vec2 o = 0.22 * vec2(cos(ph), sin(ph));
+            vec2 q1 = fold_rosette(q - o, seg, u_crot) + o;
+            vec2 q2 = fold_rosette(q + o, seg, -u_crot) - o;
+            float w = smoothstep(-0.08, 0.08, length(q + o) - length(q - o));
+            p = mix(q2, q1, w) / asp + 0.5;
+        } else if (sym < 8.5) {                           // spirale : l'angle de lecture suit le logarithme du rayon (chaque tour decale et agrandi)
+            float r = length(q);
+            float a = atan(q.y, q.x) + u_crot + 0.55 * log(max(r, 0.02));
+            float s = 6.2831853 / max(seg, 2.0);
+            a = abs(mod(a, s) - s * 0.5);
+            q = r * vec2(cos(a), sin(a));
+            p = q / asp + 0.5;
+        } else if (sym < 9.5) {                           // nid d'abeille : cellules hexagonales, chacune une rosace a 6 branches (miroir sur chaque bord : continu)
+            float R = mix(0.07, 0.45, u_ctile);
+            vec2 g = q / R;
+            vec2 sz = vec2(1.0, 1.7320508);
+            vec2 ga = mod(g, sz) - sz * 0.5;
+            vec2 gb = mod(g - sz * 0.5, sz) - sz * 0.5;
+            vec2 loc = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+            loc = fold_rosette(loc, 6.0, 0.0);
+            p = loc * R * 1.5 / asp + 0.5;
+        } else if (sym < 10.5) {                          // nuage de clones : le cadre pave en miroir sur un reseau tourne (les copies se touchent sans couture)
+            float n = mix(2.0, 5.0, u_ctile);
+            vec2 u = rot2(q, 0.45 + u_crot) / asp * n + 0.5;
+            p = u;
+        } else {                                             // papier peint (#267, lot 2) : groupes a miroirs, l'image est lue dans le domaine fondamental (continu, sans couture)
+            float T = mix(0.10, 0.60, u_ctile);              // taille de la maille (hauteur d'ecran = 1)
+            vec2 w = rot2(q, u_crot) / T;                    // en unites de maille
+            vec2 loc;
+            if (sym < 11.5) {                             // pm : miroirs verticaux seulement (bandes)
+                loc = vec2(tri_wave(w.x, 1.0) - 0.5, w.y);
+            } else if (sym < 12.5) {                      // pmm : miroirs horizontaux et verticaux (rectangles)
+                loc = vec2(tri_wave(w.x, 1.0) - 0.5, tri_wave(w.y, 0.7) - 0.35);
+            } else if (sym < 13.5) {                      // p4m : carres, plus les deux diagonales (triangles 45-45-90)
+                vec2 s = vec2(tri_wave(w.x, 1.0), tri_wave(w.y, 1.0));
+                if (s.x > s.y) s = s.yx;
+                loc = s - 0.5;
+            } else if (sym < 14.5) {                      // p3m1 : triangles equilateraux, miroir sur chaque cote
+                loc = fold_tri(w) - vec2(0.5, 0.2886751);
+            } else {                                         // p6m : hexagones, chacun une rosace a 6 branches (comme le nid d'abeille)
+                vec2 sz = vec2(1.0, 1.7320508);
+                vec2 ga = mod(w, sz) - sz * 0.5;
+                vec2 gb = mod(w - sz * 0.5, sz) - sz * 0.5;
+                loc = fold_rosette(dot(ga, ga) < dot(gb, gb) ? ga : gb, 6.0, 0.0);
+            }
+            p = loc * T * 1.5 / asp + 0.5;
+        }
+        p = frame_mirror(p);
+    }
+    return p;
+}
 // `sym` = faux : la composition SANS symetrie (logo hors symetrie : pixelisation et deformation restent).
 vec2 comp_uv(vec2 uv, bool sym) {
     vec2 p = uv;
@@ -310,78 +392,12 @@ vec2 comp_uv(vec2 uv, bool sym) {
         vec2 g = u_res / sz;
         p = (floor(p * g) + 0.5) / g;
     }
-    vec2 asp = vec2(aspect, 1.0);
     vec2 p0 = p;
-    if (sym && u_csym > 0.5 && u_csym < 3.5) {              // miroirs : on garde la moitie gauche / haute
-        if (u_csym < 1.5 || u_csym > 2.5) p.x = 0.5 - abs(p.x - 0.5);
-        if (u_csym > 1.5) p.y = 0.5 - abs(p.y - 0.5);
-    } else if (sym && u_csym > 3.5 && u_csym < 4.5) {       // kaleidoscope : le plan est replie en u_cseg secteurs
-        vec2 q = fold_rosette((p - 0.5) * asp, u_cseg, u_crot);
-        p = q / asp + 0.5;
-        p = frame_mirror(p);                                 // le repli sort du cadre (coins d'un cadre vertical : rayon > demi-largeur) : reflechi en miroir, jamais ecrase sur le bord
-    } else if (sym && u_csym > 4.5) {                       // symetries ajoutees (#267) : toutes en repli en miroir, sans couture
-        vec2 q = (p - 0.5) * asp;
-        if (u_csym < 5.5) {                                  // papillon : pli sur l'axe vertical, puis l'aile est retournee (180 deg) et tourne doucement
-            q.x = abs(q.x);
-            q.y = -q.y;
-            q = rot2(q, u_crot);
-            p = q / asp + 0.5;
-        } else if (u_csym < 6.5) {                           // rosace : kaleidoscope dont le centre se regle
-            vec2 c = (vec2(u_ccx, u_ccy) - 0.5) * asp;
-            q = fold_rosette(q - c, u_cseg, u_crot) + c;
-            p = q / asp + 0.5;
-        } else if (u_csym < 7.5) {                           // deux centres : deux rosaces qui tournent l'une autour de l'autre, fondues par la distance
-            float ph = u_ctime * 0.35;
-            vec2 o = 0.22 * vec2(cos(ph), sin(ph));
-            vec2 q1 = fold_rosette(q - o, u_cseg, u_crot) + o;
-            vec2 q2 = fold_rosette(q + o, u_cseg, -u_crot) - o;
-            float w = smoothstep(-0.08, 0.08, length(q + o) - length(q - o));
-            p = mix(q2, q1, w) / asp + 0.5;
-        } else if (u_csym < 8.5) {                           // spirale : l'angle de lecture suit le logarithme du rayon (chaque tour decale et agrandi)
-            float r = length(q);
-            float a = atan(q.y, q.x) + u_crot + 0.55 * log(max(r, 0.02));
-            float s = 6.2831853 / max(u_cseg, 2.0);
-            a = abs(mod(a, s) - s * 0.5);
-            q = r * vec2(cos(a), sin(a));
-            p = q / asp + 0.5;
-        } else if (u_csym < 9.5) {                           // nid d'abeille : cellules hexagonales, chacune une rosace a 6 branches (miroir sur chaque bord : continu)
-            float R = mix(0.07, 0.45, u_ctile);
-            vec2 g = q / R;
-            vec2 sz = vec2(1.0, 1.7320508);
-            vec2 ga = mod(g, sz) - sz * 0.5;
-            vec2 gb = mod(g - sz * 0.5, sz) - sz * 0.5;
-            vec2 loc = dot(ga, ga) < dot(gb, gb) ? ga : gb;
-            loc = fold_rosette(loc, 6.0, 0.0);
-            p = loc * R * 1.5 / asp + 0.5;
-        } else if (u_csym < 10.5) {                          // nuage de clones : le cadre pave en miroir sur un reseau tourne (les copies se touchent sans couture)
-            float n = mix(2.0, 5.0, u_ctile);
-            vec2 u = rot2(q, 0.45 + u_crot) / asp * n + 0.5;
-            p = u;
-        } else {                                             // papier peint (#267, lot 2) : groupes a miroirs, l'image est lue dans le domaine fondamental (continu, sans couture)
-            float T = mix(0.10, 0.60, u_ctile);              // taille de la maille (hauteur d'ecran = 1)
-            vec2 w = rot2(q, u_crot) / T;                    // en unites de maille
-            vec2 loc;
-            if (u_csym < 11.5) {                             // pm : miroirs verticaux seulement (bandes)
-                loc = vec2(tri_wave(w.x, 1.0) - 0.5, w.y);
-            } else if (u_csym < 12.5) {                      // pmm : miroirs horizontaux et verticaux (rectangles)
-                loc = vec2(tri_wave(w.x, 1.0) - 0.5, tri_wave(w.y, 0.7) - 0.35);
-            } else if (u_csym < 13.5) {                      // p4m : carres, plus les deux diagonales (triangles 45-45-90)
-                vec2 s = vec2(tri_wave(w.x, 1.0), tri_wave(w.y, 1.0));
-                if (s.x > s.y) s = s.yx;
-                loc = s - 0.5;
-            } else if (u_csym < 14.5) {                      // p3m1 : triangles equilateraux, miroir sur chaque cote
-                loc = fold_tri(w) - vec2(0.5, 0.2886751);
-            } else {                                         // p6m : hexagones, chacun une rosace a 6 branches (comme le nid d'abeille)
-                vec2 sz = vec2(1.0, 1.7320508);
-                vec2 ga = mod(w, sz) - sz * 0.5;
-                vec2 gb = mod(w - sz * 0.5, sz) - sz * 0.5;
-                loc = fold_rosette(dot(ga, ga) < dot(gb, gb) ? ga : gb, 6.0, 0.0);
-            }
-            p = loc * T * 1.5 / asp + 0.5;
-        }
-        p = frame_mirror(p);
+    if (sym && (u_csym > 0.5 || u_cmix > 0.001)) {
+        vec2 ps = sym_uv(p0, u_csym, u_cseg);
+        if (u_cmix > 0.001) ps = mix(ps, sym_uv(p0, u_csym2, u_cseg2), u_cmix);      // fondu entre deux types (symetrie auto, #267) : melange des coordonnees
+        p = u_camount < 0.999 ? mix(p0, ps, u_camount) : ps;
     }
-    if (sym && u_csym > 0.5 && u_camount < 0.999) p = mix(p0, p, u_camount);
     return clamp(p, 0.0, 1.0);
 }
 

@@ -90,9 +90,13 @@ TABLE: tuple[Param, ...] = (
     _p("phase_bg", 1.0, 0.0, 1.0, scope="state", doc="Luminosite du fond dans la phase en cours."),
     _p("phase_hue", 0.0, 0.0, 60.0, scope="state", doc="Derive de teinte de la phase en cours (degres par seconde)."),
     _p("phase_breath", 0.0, 0.0, 1.0, scope="state", doc="Respiration de la phase en cours (0..1)."),
-    _p("comp_sym", 0, 0, 15, scope="room", doc="Symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace (centre reglable), "
-                                               "7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones, 11 a 15 papier peint (pm, pmm, p4m, p3m1, p6m) (#267)."),
+    _p("comp_sym", 0, 0, 16, scope="room", doc="Symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace (centre reglable), "
+                                               "7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones, 11 a 15 papier peint (pm, pmm, p4m, p3m1, p6m), 16 miroir glitch (#267)."),
     _p("comp_seg", 6, 2, 24, scope="room", doc="Segments du kaleidoscope, de la rosace, des deux centres et de la spirale."),
+    _p("comp_auto", 0.0, 0.0, 1.0, scope="room", doc="Symetrie auto (#267) : 1 = le type change tout seul (a la mesure ou sur un drop), choisi selon la phase du morceau, avec un fondu ; la symetrie reglee sert de depart."),
+    _p("comp_auto_bars", 4, 1, 16, scope="room", doc="Symetrie auto : nombre de mesures (4 temps) entre deux changements."),
+    _p("comp_fade", 1.5, 0.2, 4.0, scope="room", doc="Symetrie auto : duree du fondu entre deux types, en secondes."),
+    _p("comp_seg_kick", 0.0, 0.0, 1.0, scope="room", doc="1 = le nombre de segments double sur chaque kick et revient avec l'enveloppe (kaleidoscopes)."),
     _p("comp_amount", 1.0, 0.0, 1.0, scope="room", doc="Intensite de la symetrie : 0 = image naturelle, 1 = symetrie pleine (melange des coordonnees, #267)."),
     _p("comp_logo_free", 0.0, 0.0, 1.0, scope="room", doc="1 = le logo reste hors symetrie (le fond se plie, le logo est dessine intact ; pixelisation, deformation et drop le touchent toujours, #267)."),
     _p("comp_cx", 0.5, 0.0, 1.0, scope="room", doc="Centre de la rosace, horizontal (0 = gauche, 1 = droite)."),
