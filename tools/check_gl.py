@@ -1468,6 +1468,8 @@ def check_gui() -> None:
     check(out.get("x_tabs280") == (True,) * 4,
           "reglages VJ (#280): les onglets occupent toute la largeur du carnet, ne bougent pas d'un onglet a l'autre, chacun a son icone",
           f"{out.get('x_tabs280')} {out.get('x_tabs280_dbg')}")
+    check(out.get("x_bpm_fixe") is True, "onglet Masters: le voyant du BPM garde la meme largeur quel que soit son texte (« -- BPM » comme « 120 BPM auto »)",
+          str(out.get("x_bpm_fixe_dbg")))
     check(out.get("x_master_panel") == (True,) * 6,
           "panneau etendu: espace de controle global a droite de la liste (7 onglets, curseurs qui ecrivent les masters, strobe, verrou), plus rien dans la barre",
           str(out.get("x_master_panel")))
@@ -8680,6 +8682,18 @@ def gui_expand_steps(c, s, out) -> None:
     out["x_tabs280_dbg"] = (right_, tabs[0].winfo_width(), geo0[:2] if geo0 else None, [w.cget("bg") for w in labs_])
     tabs[0].select(0)
     root.update()
+    # voyant du BPM (onglet Masters) : sa largeur ne depend pas du texte (« -- BPM », « 120 BPM auto  1 auto (reprise) »), sinon la mise en page bouge
+    bpm_lab = next((w for w in walk_(root) if w.winfo_class() == "Label" and "BPM" in str(w.cget("text")) and str(w.grid_info().get("row")) == "3" and str(w.grid_info().get("column")) == "3"), None)
+    if bpm_lab is not None:
+        widths_ = []
+        for txt in ("— BPM", "120 BPM auto  1 auto (reprise)", "128 BPM (tap)"):
+            bpm_lab.configure(text=txt)
+            root.update()
+            widths_.append((bpm_lab.winfo_reqwidth(), bpm_lab.winfo_width(), tabs[0].winfo_reqwidth()))
+        out["x_bpm_fixe"] = len(set(widths_)) == 1
+        out["x_bpm_fixe_dbg"] = widths_
+    else:
+        out["x_bpm_fixe"], out["x_bpm_fixe_dbg"] = False, "label BPM introuvable"
     # memoires de masters, historique et retour, montee / drop, mode silence (par les vrais boutons)
     vjc, mem = c["vj"], c["vj"]["memories"]
     params["hue_master"], params["comp_sym"] = 200.0, 3.0

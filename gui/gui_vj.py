@@ -5,6 +5,7 @@ arrivent par le contexte `c` (`install(c)`), ceux que le reste de la fenetre uti
 """
 from __future__ import annotations
 
+BPM_LABEL_W = 30                       # « 120 BPM auto  1 auto (reprise) » : le plus long texte du voyant BPM (onglet Masters)
 from core import bestof as core_bo
 from core import explain
 from core import highlights as core_hl
@@ -549,7 +550,7 @@ def install(c):
             Tooltip(one, "Appuie sur le premier temps de la mesure (touche virgule dans la fenetre de rendu) : le strobe auto tombe alors sur les 1 "
                          "et le VJ « en rythme » change de scene exactement sur un 1. La grille se recale seule sur les kicks et s'efface quand ils "
                          "disparaissent. Avec « Temps 1 auto », le 1 se pose aussi tout seul (reprise des kicks, drop) ; ton appui reste prioritaire.")
-            bpm = vj_ui["bpm"] = tk.Label(f, text="\u2014 BPM", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)
+            bpm = vj_ui["bpm"] = tk.Label(f, text="\u2014 BPM", width=BPM_LABEL_W, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)   # largeur fixe : \u00ab -- BPM \u00bb et \u00ab 120 BPM auto  1 auto (reprise) \u00bb ne decalent pas l'onglet
             bpm.grid(row=3, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
             toggle(f, "bpm_auto", "Tempo auto", "Le master du tempo suit le BPM detecte a partir des kicks (120 BPM = 100 %). "
                                                  "Il faut des kicks reguliers : sans BPM fiable, le tempo ne bouge pas.",
