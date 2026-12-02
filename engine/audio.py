@@ -96,6 +96,7 @@ BASELINE_FALL_TAU_S = 0.8    # plus vite qu'elle ne monte donne des faux positif
 DEV_TAU_S = 1.0              # fenetre de l'ecart-type de l'energie basses
 BEAT_DECAY_TAU_S = 0.20      # decroissance de l'enveloppe u_beat
 BEAT_IDLE_S = 10.0           # valeur de since_beat tant qu'aucun kick n'est vu
+GRID_BEAT_EARLY = 0.05       # part de temps dont le numero de temps continu (grid_beat) devance le « 1 » de la grille : pas de scintillement pile sur le temps
 HIT_MIN = 0.0003             # energie minimale de la bande aigue pour declarer une frappe (charleys, claps)
 HIT_REFRACTORY_S = 0.09
 HIT_DECAY_TAU_S = 0.12       # decroissance de l'enveloppe des frappes (plus vive que celle du kick)
@@ -602,6 +603,7 @@ class AudioAnalyzer:
         self._pulse_wall: dict = {}             # nom de grille -> instant (monotonic) du dernier evenement
         self._pulse_usable = False
         self.pulse_events: dict = {}            # nom de grille -> nombre d'evenements emis (tests, diagnostic)
+        self.grid_beat: int | None = None       # numero de temps continu depuis le « 1 » de la grille (None sans grille) : la teinte au rythme (#302)
         self.phrase_pos: int | None = None      # temps de la phrase de 32 (depuis le « 1 » de la grille) du dernier temps de la pulsation, None sans grille
         self._seen_drops = 0                    # drops de PhaseTracker deja transmis au Temps 1 auto
         self.lead_s = 0.0                      # Â« Avance Â» en secondes (reglage sync_lead_ms, ecrit par la boucle de rendu) ; 0 = on reagit a la detection
@@ -665,6 +667,9 @@ class AudioAnalyzer:
         try:
             t_audio = self._audio_time(total, rate, now, dt)         # BPM, grille et phases : kicks dates dans le son, sans la gigue du fil
             self.rhythm.update(t_audio, levels, beat)
+            grid = self.rhythm.grid
+            # numero de temps continu de la grille (teinte au rythme, #302) : change au passage du temps, avec ou sans kick ; l'avance le fait partir en avance
+            self.grid_beat = int(math.floor(grid.pos(t_audio + self.lead_s) + GRID_BEAT_EARLY)) if grid.active else None
             drops0 = self.phase.drops
             self.phase.update(t_audio, levels, beat, self.rhythm.state, self.rhythm.bpm)
             if self.phase.drops != self._seen_drops:          # le kick revient apres un vide : ce kick est le « 1 » d'une phrase (Temps 1 auto)
@@ -782,6 +787,7 @@ class AudioAnalyzer:
             state["hits"] = self.hits
         state["phase"] = self.phase.snapshot()                  # phase du morceau et multiplicateurs lisses (voir core/phase.py)
         state["beat_index"] = self.rhythm.beat_index          # numero de temps depuis le Â« 1 Â» de la grille (None sans grille)
+        state["grid_beat"] = self.grid_beat                   # idem mais continu (sans kick) : la teinte au rythme
         state["audio_age_ms"] = self.audio_age_ms             # retard de capture + attente du fil d'analyse (0 sans horodatage de capture)
         state["audio_age_floor_ms"] = self.audio_age_floor_ms
         pulse = dict(self.pulse_info)                          # pulsation calee / libre / perdue, ecart prediction - detection (voir core/pulse.py)

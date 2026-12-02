@@ -47,8 +47,19 @@ def _fx(fx) -> dict:
     return out
 
 
+def _hue_beat(hb) -> dict:
+    """Choix de la teinte au rythme (#302), nettoyes : seules les valeurs de la table des reglages (sinon le defaut)."""
+    from core import params_schema
+    hb = hb or {}
+    out = {}
+    for name, key in (("every", "hue_beat_every"), ("mode", "hue_beat_mode")):
+        p = params_schema.BY_KEY[key]
+        out[name] = hb.get(name) if hb.get(name) in p.choices else p.default
+    return out
+
+
 def build_state(*, set_name="", scenes=(), active=None, vj_running=False, vj_remaining="", locked=False, randomizer=False, phase=None, bpm=None,
-                voyants=None, masters=None, autos=None, text="", projection_open=False, msg="", build=0.0, memories=(), fx=None, bar=None, armed=()) -> dict:
+                voyants=None, masters=None, autos=None, text="", projection_open=False, msg="", build=0.0, memories=(), fx=None, bar=None, armed=(), hue_beat=None) -> dict:
     """Etat complet. `scenes` : suite de (rang, nom[, jeton de vignette : nom du fichier d'apercu, "" = aucune]) ; `phase` : dict du `PhaseTracker.snapshot()` ou None ; `voyants` : textes deja formes
     (`phase_why`, `strobe`, `sources`) ; `masters` : cle -> valeur ; `autos` : cle -> bool ; `fx` : `core.remote_fx.fx_states` ; `bar` : (mesure 1..8, temps 1..4) ou None sans grille ; `armed` : cles des demandes\n    en attente du prochain 1."""
     rows = [{"i": int(t[0]), "n": clean(t[1], MAX_NAME), "t": clean(t[2], 40) if len(t) > 2 else ""} for t in list(scenes)[:MAX_SCENES]]
@@ -73,6 +84,7 @@ def build_state(*, set_name="", scenes=(), active=None, vj_running=False, vj_rem
         "fx": _fx(fx),
         "bar": None if not bar else {"n": int(bar[0]), "beat": int(bar[1])},
         "armed": sorted(clean(k, 12) for k in list(armed)[:12]),
+        "hue_beat": _hue_beat(hue_beat),
     }
 
 

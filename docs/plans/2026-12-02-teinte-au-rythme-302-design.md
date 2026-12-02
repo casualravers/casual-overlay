@@ -18,14 +18,14 @@ La teinte de TOUTE l'image (fond et logo : c'est le role de `hue_master`, appliq
 
 ## Source du temps
 
-La grille Temps 1 (`Rhythm.grid`, deja publiee dans l'etat par `state["beat_index"]` : numero de temps depuis le « 1 », None sans grille). Le numero de top est `beat_index // hue_beat_every`. Le changement part au moment ou `beat_index` change : meme referentiel que le strobe auto, donc cale sur le « 1 » donne par l'operateur ou par le Temps 1 auto.
+La grille Temps 1 (`Rhythm.grid`). Le numero de temps est `state["grid_beat"]` (`floor(grid.pos(t_audio + avance) + 0,05)`, calcule a chaque pas d'analyse : change au passage du temps, avec ou sans kick ; None sans grille) ; `beat_index` de `Rhythm` ne change qu'aux kicks et ne convient donc pas. Le numero de top est `grid_beat // nombre de temps du rythme`. Le « 1 » est celui donne par l'operateur ou par le Temps 1 auto (meme referentiel que le strobe auto).
 
 ## Structure
 
-- `core/hue_beat.py` (pur, TDD dans `check_gl.py`) : `hue_beat_index(beat_index, every) -> int | None` et `hue_beat_offset(index, mode, step, a, b) -> float` (degres, 0..360). Sans etat : le rendu garde seulement le dernier decalage.
-- `core/params_schema.py` : 6 reglages `room` (`hue_beat_on` 0/1, `hue_beat_every` enum 1/2/4, `hue_beat_mode` enum, `hue_beat_step` 0..360, `hue_beat_a`, `hue_beat_b` 0..360) ; `core/controls.py` : `hue_beat_on` dans la liste de la panique.
+- `core/hue_beat.py` (pur, TDD dans `check_gl.py`) : `beat_index_of(beat, every) -> int | None`, `offset(index, mode, step, a, b) -> float | None` (degres, 0..360) et `HueBeat.update(params, beat) -> float` (garde le dernier decalage ; 0 interrupteur coupe).
+- `core/params_schema.py` : 6 reglages `room` (`hue_beat_on` 0/1, `hue_beat_every` enum `beat` / `half` / `bar`, `hue_beat_mode` enum `step` / `pingpong`, `hue_beat_step` 0..360, `hue_beat_a`, `hue_beat_b` 0..360) ; `core/controls.py` : `hue_beat_on` dans la liste de la panique.
 - `engine/render.py` : au calcul de `hue_deg` (ligne du `hue_master`), ajout du decalage.
-- **Reglages VJ** (`gui/gui_vj.py`, pres du curseur « Teinte ») : case « Teinte au rythme », liste « Rythme » (temps / 1/2 mesure / mesure), liste « Mode » (pas / aller-retour). Le pas et les deux teintes sont dans les reglages complets (onglet effets), grises quand le mode ne les utilise pas.
+- **Reglages VJ** (`gui/gui_vj.py`, onglet Look, a cote du cycle de teinte) : case « Teinte au rythme », boutons radio « Rythme » (temps / 1/2 mesure / mesure) et « Mode » (pas fixe / aller-retour), avec le pas et les teintes A / B, grises selon le mode.
 - **Telecommande telephone** (`core/remote_auth.py`, `engine/remote.py`, page, `gui/gui_remote.py`) : l'interrupteur rejoint `AUTO_KEYS` ; rythme et mode par une petite commande de choix validee contre les enums du schema. L'etat reel est publie au telephone (le voyant suit l'ecran).
 - Documentation : fiche `docs/fonctions/exploitation.md` (telecommande) et `docs/fonctions/logo.md`... a ranger a la mise en oeuvre selon le fichier touche ; ligne d'index inchangee.
 

@@ -7192,7 +7192,7 @@ def check_remote_auth() -> None:
                         text="TEXTE", projection_open=True, msg="ok", build=0.5)
     js = rs.to_json(st)
     check(st["v"] == 2 and st["bpm"] == 128 and len(st["set"]["scenes"][1]["n"]) == rs.MAX_NAME and "\x07" not in js and "gpu_cap" not in js and '"x"' not in js
-          and set(st) == {"v", "set", "vj", "phase", "bpm", "voyants", "masters", "autos", "text", "projection", "msg", "build", "memories", "fx", "bar", "armed"},
+          and set(st) == {"v", "set", "vj", "phase", "bpm", "voyants", "masters", "autos", "text", "projection", "msg", "build", "memories", "fx", "bar", "armed", "hue_beat"},
           "etat telecommande: cles du contrat, nettoyage, aucune cle etrangere", js[:120])
     th3 = rs.build_state(scenes=[(0, "A", "a.jpg"), (1, "B")])["set"]["scenes"]
     check(th3[0]["t"] == "a.jpg" and th3[1]["t"] == "", "etat telecommande: jeton de vignette par scene (vide si pas d'apercu)", str(th3))
@@ -11863,6 +11863,24 @@ def check_masters() -> None:
     check(np.abs(cold_ - warm_).mean() > 3.0 and np.abs(warm_ - off_).mean() < 1.0 and np.abs(cold_ - off_).mean() > 3.0,
           "teinte audio: les aigus tournent les couleurs (froid), les graves non, curseur a 0 = aucun effet",
           f"{np.abs(cold_ - warm_).mean():.1f} / {np.abs(warm_ - off_).mean():.1f} / {np.abs(cold_ - off_).mean():.1f}")
+    # --- teinte au rythme (#302) : saut net a chaque numero de temps de la grille, rien entre deux temps, rien sans grille
+    rb = gl.Renderer(ctx, size, None)
+    red_b = np.zeros((size[1], size[0], 3), np.uint8)
+    red_b[..., 0] = 200
+    rb.video_tex.write(red_b.tobytes())
+    tb = [0.0]
+
+    def beat_image(grid_beat, on=1.0):
+        pp = dict(base, hue_beat_on=on, hue_beat_every="beat", hue_beat_mode="step", hue_beat_step=120.0, hue_master=0.0, hue_cycle=0.0)
+        for _ in range(3):
+            tb[0] += 0.1
+            rb.draw(fbo, size, dict(quiet, grid_beat=grid_beat), pp, tb[0])
+        return read_target(ctx, fbo, size).astype(int)
+    b0, b0_again, b1 = beat_image(0), beat_image(0), beat_image(1)
+    b_lost, b_off = beat_image(None), beat_image(1, on=0.0)
+    check(np.abs(b0 - b0_again).mean() < 1.0 and np.abs(b1 - b0).mean() > 3.0 and np.abs(b_lost - b1).mean() < 1.0 and np.abs(b_off - b0).mean() < 1.0,
+          "teinte au rythme: saute d'un coup au changement de temps, ne bouge pas entre deux temps, reste sans grille, revient net interrupteur coupe",
+          f"{np.abs(b0 - b0_again).mean():.1f} / {np.abs(b1 - b0).mean():.1f} / {np.abs(b_lost - b1).mean():.1f} / {np.abs(b_off - b0).mean():.1f}")
     cr2 = gl.Renderer(ctx, size, None)
     cr2.set_logo(np.full((64, 64, 4), 255, np.uint8), "x")
     bp = dict(base, breath_overlay=1.0, logo_pulse=0.0)
@@ -13350,6 +13368,67 @@ def check_uistats() -> None:
     check(first == ["a", "b", "c"] and second == ["c"] and sorted(third) == ["a", "b", "c"], "uistats: ordonnanceur, chaque tache a sa periode, pas de rattrapage apres un gel", str((first, second, third)))
     check(("err", "b") in ran and ran.count("a") == 2, "uistats: l'erreur d'une tache n'arrete ni les autres ni la boucle")
     check(10.0 <= sch.next_delay_ms(5.0) <= 100.0 and ui.Scheduler().next_delay_ms(0.0) == 100.0, "uistats: delai avant la prochaine echeance borne")
+
+
+def check_hue_beat() -> None:
+    print("Teinte au rythme (core/hue_beat.py, #302)")
+    from core import hue_beat as hb
+    from core import controls
+    from core import params_schema as ps
+    from core.params import DEFAULT_PARAMS, coerce_params
+    # numero de top : chaque temps / 1/2 mesure / mesure, depuis le « 1 » de la grille
+    check([hb.beat_index_of(n, "beat") for n in range(5)] == [0, 1, 2, 3, 4], "teinte au rythme: un top par temps")
+    check([hb.beat_index_of(n, "half") for n in range(6)] == [0, 0, 1, 1, 2, 2], "teinte au rythme: « 1/2 mesure » = un top tous les 2 temps (temps 1 et 3)")
+    check([hb.beat_index_of(n, "bar") for n in range(9)] == [0, 0, 0, 0, 1, 1, 1, 1, 2], "teinte au rythme: « mesure » = un top par mesure (temps 1)")
+    check(hb.beat_index_of(None, "beat") is None and hb.beat_index_of(3, "inconnu") == 3, "teinte au rythme: sans grille aucun top ; un rythme inconnu vaut « temps »")
+    check(hb.beat_index_of(-1, "half") == -1, "teinte au rythme: les temps avant le « 1 » restent coherents (division par le bas)")
+    # decalage : pas fixe (modulo 360) et aller-retour (a aux tops pairs, b aux impairs)
+    check([hb.offset(n, "step", 60.0, 0.0, 180.0) for n in range(7)] == [0.0, 60.0, 120.0, 180.0, 240.0, 300.0, 0.0], "teinte au rythme: pas de 60 deg, un tour complet revient a 0")
+    check(hb.offset(5, "step", 90.0, 0.0, 180.0) == 90.0 and 0.0 <= hb.offset(-3, "step", 60.0, 0.0, 0.0) < 360.0, "teinte au rythme: pas modulo 360, jamais negatif")
+    check([hb.offset(n, "pingpong", 60.0, 30.0, 200.0) for n in range(4)] == [30.0, 200.0, 30.0, 200.0], "teinte au rythme: aller-retour entre deux teintes")
+    check(hb.offset(2, "pingpong", 60.0, 400.0, -20.0) == 40.0 and hb.offset(3, "pingpong", 60.0, 400.0, -20.0) == 340.0, "teinte au rythme: teintes ramenees dans 0..360")
+    check(hb.offset(None, "step", 60.0, 0.0, 180.0) is None, "teinte au rythme: sans numero de top, pas de decalage calcule")
+    # etat : le dernier decalage est garde sans tempo, remis a 0 interrupteur coupe
+    h = hb.HueBeat()
+    p = {"hue_beat_on": 1.0, "hue_beat_every": "beat", "hue_beat_mode": "step", "hue_beat_step": 60.0, "hue_beat_a": 0.0, "hue_beat_b": 180.0}
+    seq = [h.update(p, n) for n in (0, 0, 1, 1, 2)]
+    check(seq == [0.0, 0.0, 60.0, 60.0, 120.0], "teinte au rythme: le decalage ne change qu'au passage d'un temps", str(seq))
+    check(h.update(p, None) == 120.0, "teinte au rythme: grille perdue = le dernier decalage reste (pas de saut)")
+    check(h.update(p, 3) == 180.0, "teinte au rythme: la grille revient, la teinte reprend")
+    p["hue_beat_on"] = 0.0
+    check(h.update(p, 4) == 0.0 and h.update(p, 5) == 0.0, "teinte au rythme: interrupteur coupe = retour net a 0")
+    p["hue_beat_on"] = 1.0
+    p["hue_beat_mode"] = "pingpong"
+    p["hue_beat_every"] = "half"
+    seq = [h.update(p, n) for n in (0, 1, 2, 3, 4)]
+    check(seq == [0.0, 0.0, 180.0, 180.0, 0.0], "teinte au rythme: exemple de la demande (1/2 mesure, aller-retour : 2 teintes qui s'alternent)", str(seq))
+    # telecommande : interrupteur parmi les bascules, deux choix valides contre la table, etat publie nettoye
+    from core import remote_auth as ra
+    from core import remote_state as rst
+    check("hue_beat_on" in ra.AUTO_KEYS and ra.validate_command("auto", {"key": "hue_beat_on", "value": True}) == {"cmd": "auto", "key": "hue_beat_on", "value": True},
+          "teinte au rythme: l'interrupteur est une bascule de la telecommande")
+    check(ra.validate_command("choice", {"key": "hue_beat_every", "value": "half"}) == {"cmd": "choice", "key": "hue_beat_every", "value": "half"}
+          and ra.validate_command("choice", {"key": "hue_beat_mode", "value": "pingpong"})["value"] == "pingpong", "teinte au rythme: la telecommande choisit le rythme et le mode")
+    refused = 0
+    for bad in ({"key": "hue_beat_every", "value": "zzz"}, {"key": "hue_beat_mode", "value": "half"}, {"key": "tempo", "value": "beat"}, {"key": "hue_beat_every"},
+                {"key": "hue_beat_every", "value": 4}, {"key": "hue_beat_every", "value": "beat", "x": 1}):
+        try:
+            ra.validate_command("choice", bad)
+        except ra.CommandError:
+            refused += 1
+    check(refused == 6, "teinte au rythme: valeur hors table, cle etrangere, valeur manquante, nombre ou champ en trop : refuses", str(refused))
+    st = rst.build_state(hue_beat={"every": "bar", "mode": "<script>"})
+    check(st["hue_beat"] == {"every": "bar", "mode": "step"} and rst.build_state()["hue_beat"] == {"every": "beat", "mode": "step"},
+          "teinte au rythme: etat publie au telephone : valeurs connues seulement, defauts sinon")
+    # reglages et panique
+    for k in ("hue_beat_on", "hue_beat_every", "hue_beat_mode", "hue_beat_step", "hue_beat_a", "hue_beat_b"):
+        check(k in ps.BY_KEY and ps.BY_KEY[k].scope == "room" and k in DEFAULT_PARAMS, f"teinte au rythme: reglage {k} dans la table (salle)")
+    check(DEFAULT_PARAMS["hue_beat_on"] == 0.0 and DEFAULT_PARAMS["hue_beat_every"] == "beat" and DEFAULT_PARAMS["hue_beat_mode"] == "step", "teinte au rythme: eteinte par defaut")
+    check(coerce_params({"hue_beat_every": "zzz", "hue_beat_mode": "zzz", "hue_beat_step": 9999})["hue_beat_every"] == "beat", "teinte au rythme: valeur d'enum inconnue refusee par la validation")
+    q = dict(DEFAULT_PARAMS)
+    q["hue_beat_on"] = 1.0
+    changed = controls.panic(q)
+    check(q["hue_beat_on"] == 0.0 and "hue_beat_on" in changed, "teinte au rythme: la panique la coupe")
 
 
 def check_core_purity() -> None:
@@ -18802,7 +18881,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes")
 
@@ -18811,7 +18890,7 @@ SUITE = (
     "check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
-    "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_core_purity", "check_engine_layer",
+    "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
