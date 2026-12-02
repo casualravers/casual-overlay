@@ -60,7 +60,7 @@ def install(c):
     build_ui: dict = {"t0": None}
     # Symetries de la composition (#267), groupees pour la liste deroulante : (titre du groupe, ((libelle, valeur de comp_sym), ...)).
     SYM_GROUPS = (("", (("Aucune", 0),)),
-                  ("Miroirs", (("Miroir gauche", 1), ("Miroir haut", 2), ("Quadrants", 3), ("Papillon", 5))),
+                  ("Miroirs", (("Miroir gauche", 1), ("Miroir haut", 2), ("Quadrants", 3), ("Papillon", 5), ("Miroir glitch (frappes)", 16))),
                   ("Kaleidoscopes", (("Kaleidoscope", 4), ("Rosace (centre reglable)", 6), ("Deux centres", 7), ("Spirale", 8))),
                   ("Pavages", (("Nid d'abeille", 9), ("Nuage de clones", 10))),
                   ("Papier peint", (("pm (bandes)", 11), ("pmm (rectangles)", 12), ("p4m (carres)", 13), ("p3m1 (triangles)", 14), ("p6m (hexagones)", 15))))
@@ -725,6 +725,15 @@ def install(c):
                    "Nid d'abeille : taille des cellules. Nuage de clones : nombre de copies (petit = beaucoup, grand = peu).")
             toggle(f, "comp_logo_free", "Logo hors symetrie", "Le fond se plie, le logo reste intact (la pixelisation, la deformation et le drop le touchent toujours). "
                                                               "La panique (X) la decoche.", row=5, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
+            toggle(f, "comp_auto", "Symetrie auto", "Le type de symetrie change tout seul, a la mesure ou sur un drop, choisi selon la phase du morceau "
+                                                    "(calme = miroirs, groove = quadrants et pavages, montee = rosace qui s'ouvre, pic = kaleidoscope serre), "
+                                                    "avec un fondu. La symetrie choisie plus haut sert de depart. La panique (X) la coupe.",
+                   row=6, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
+            toggle(f, "comp_seg_kick", "Segments sur les kicks", "Le nombre de segments des kaleidoscopes double sur chaque kick et revient avec l'enveloppe "
+                                                                 "(6 -> 12 -> 6). La panique (X) la decoche.",
+                   row=6, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
+            slider(f, (7, 0), "comp_auto_bars", "Mesures", 1, 16, 1, 1.0, "", 4, "Symetrie auto : nombre de mesures (4 temps) entre deux changements. Un drop change tout de suite.")
+            slider(f, (7, 3), "comp_fade", "Fondu", 0.2, 4.0, 0.1, 1.0, " s", 1.5, "Symetrie auto : duree du fondu entre deux types, en secondes.", dec=1)
             slider(f, (1, 3), "comp_pix", "Pixel", 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
             slider(f, (2, 3), "comp_trail", "Trainee", 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
             slider(f, (3, 0), "comp_warp", "Deform", 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
