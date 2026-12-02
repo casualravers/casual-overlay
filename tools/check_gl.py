@@ -18892,11 +18892,11 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes")
+         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret")
 
 
 SUITE = (
-    "check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
+    "check_reader", "check_programmes_partages", "check_discret", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
@@ -18944,12 +18944,12 @@ def group_of(name: str) -> str:
 
 
 def parse_options(argv: list[str]) -> dict:
-    """Options de la ligne de commande : --pur, --duree, --sans-pur, --groupe NOM, --seulement MOTIF (repetable). ValueError si invalide."""
-    opts = {"pur": False, "duree": False, "sans_pur": False, "groupe": None, "seulement": []}
+    """Options de la ligne de commande : --pur, --duree, --sans-pur, --visible, --groupe NOM, --seulement MOTIF (repetable). ValueError si invalide."""
+    opts = {"pur": False, "duree": False, "sans_pur": False, "visible": False, "groupe": None, "seulement": []}
     i = 0
     while i < len(argv):
         arg = argv[i]
-        if arg in ("--pur", "--duree", "--sans-pur"):
+        if arg in ("--pur", "--duree", "--sans-pur", "--visible"):
             opts[arg[2:].replace("-", "_")] = True
         elif arg in ("--groupe", "--seulement"):
             if i + 1 >= len(argv):
@@ -19086,7 +19086,85 @@ def check_groupes() -> None:
           and refused(selected_checks, dict(opts0, groupe="moteur", seulement=["check_gui"])),
           "options : motif sans correspondance, groupe inconnu, valeur manquante, option inconnue, selection vide = erreur (jamais « 0 verification, succes »)")
     parsed = parse_options(["--sans-pur", "--groupe", "gui", "--seulement", "a", "--seulement", "b", "--duree"])
-    check(parsed == {"pur": False, "duree": True, "sans_pur": True, "groupe": "gui", "seulement": ["a", "b"]}, "options : lecture de la ligne de commande", str(parsed))
+    check(parsed == {"pur": False, "duree": True, "sans_pur": True, "visible": False, "groupe": "gui", "seulement": ["a", "b"]},
+          "options : lecture de la ligne de commande", str(parsed))
+    check(parse_options(["--visible"])["visible"] is True and parse_options([])["visible"] is False,
+          "options : --visible garde les fenetres de test visibles (sans lui, mode discret : #304)")
+
+
+def check_discret() -> None:
+    print("Mode discret des verifications (#304) : engine/discret.py")
+    from engine import discret
+    base = 0x00000100
+    quiet = discret.quiet_styles(base)
+    check(quiet & base == base and all(quiet & bit for bit in (0x00000020, 0x00000080, 0x08000000)) and not quiet & 0x00080000
+          and discret.quiet_styles(quiet) == quiet,
+          "style discret : traversee par la souris, hors barre des taches, jamais activee ; jamais « en couches » a la main (la fenetre ne se dessinerait plus) ; "
+          "le reste du style est intact ; idempotent", hex(quiet))
+    g = discret.guard_action
+    check(g(False, 11, 0, False) == ("noter", 11) and g(False, 0, 7, True) == ("rien", 7) and g(True, 22, 11, True) == ("rendre", 11)
+          and g(True, 22, 0, False) == ("rien", 0) and g(True, 22, 11, False) == ("rien", 11),
+          "garde du premier plan : note la fenetre de l'utilisateur, la lui rend si une fenetre de test la prend, ne fait rien si elle n'existe plus")
+    saved = os.environ.pop(discret.ENV, None)
+    try:
+        off = not discret.enabled()
+        os.environ[discret.ENV] = "1"
+        on = discret.enabled() == (sys.platform == "win32")
+    finally:
+        os.environ.pop(discret.ENV, None)
+        if saved is not None:
+            os.environ[discret.ENV] = saved
+    check(off and on, "mode discret : actif seulement avec CASUAL_DISCRET=1 (et sous Windows) : le vrai programme ne le pose jamais")
+
+
+def install_discret() -> None:
+    """Mode discret (#304) : priorite faible, et les fenetres Tk / glfw des tests restent transparentes, sans focus ni bouton dans la barre des
+    taches (`engine/discret.py`). Windows seulement. `--visible` le saute (pour regarder un test). Les processus lances par les tests en heritent."""
+    from engine import discret
+    if sys.platform != "win32":
+        return
+    discret.low_priority()
+    discret.start_focus_guard()
+    os.environ[discret.ENV] = "1"
+    import ctypes
+    import tkinter as tk
+    original = tk.Wm.wm_attributes
+    asked: dict = {}                                  # opacite demandee par le programme, par fenetre (les tests la relisent) ; l'ecran, lui, reste a 0
+
+    def quiet_attributes(self, *args, **kw):          # le programme remet `-alpha 1.0` quand il montre sa fenetre : en test, elle reste transparente
+        if args and args[0] in ("-alpha", "alpha"):
+            if len(args) > 1:
+                asked[str(self)] = args[1]
+                args = (args[0], 0.0, *args[2:])
+            elif str(self) in asked:
+                return asked[str(self)]
+        return original(self, *args, **kw)
+
+    def apply(widget) -> None:
+        try:
+            wid = widget.winfo_id()                   # cree la fenetre sans l'afficher ; seul le cadre de niveau superieur (GA_ROOT) devient discret :
+            discret.quiet_hwnd(ctypes.windll.user32.GetAncestor(wid, 2))    # un style pose sur la fenetre interne l'empecherait de se dessiner
+        except (tk.TclError, ValueError):
+            pass
+
+    def make_quiet(cls):
+        init = cls.__init__
+
+        def patched(self, *a, **k):
+            init(self, *a, **k)
+            try:
+                asked.setdefault(str(self), original(self, "-alpha"))
+                original(self, "-alpha", 0.0)
+            except tk.TclError:
+                pass
+            apply(self)
+        cls.__init__ = patched
+
+    tk.Wm.wm_attributes = quiet_attributes
+    tk.Wm.attributes = quiet_attributes
+    tk.Misc.focus_force = tk.Misc.focus_set               # focus_force reprend le premier plan a l'utilisateur
+    make_quiet(tk.Tk)
+    make_quiet(tk.Toplevel)
 
 
 def main() -> None:
@@ -19095,6 +19173,8 @@ def main() -> None:
     except ValueError as exc:
         print(f"Options : {exc}")
         sys.exit(2)
+    if not opts["visible"]:
+        install_discret()
     from engine import programs as gl_programs
     gl_programs.SHARE = True                  # #272 : les programmes GLSL sont compiles une fois par contexte (llvmpipe : ~7 s chacun), pas a chaque Renderer
     if SANS_GPU:

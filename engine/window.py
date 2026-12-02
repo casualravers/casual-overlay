@@ -7,6 +7,7 @@ from __future__ import annotations
 import ctypes
 import sys
 
+from engine import discret
 from engine.deps import glfw
 
 
@@ -169,6 +170,10 @@ class Window:
         glfw.window_hint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
         glfw.window_hint(glfw.AUTO_ICONIFY, False)
         glfw.window_hint(glfw.VISIBLE, False)
+        quiet = discret.enabled()                 # verifications (#304) : fenetre transparente, sans focus
+        if quiet:
+            glfw.window_hint(glfw.FOCUSED, False)
+            glfw.window_hint(glfw.FOCUS_ON_SHOW, False)
         glfw.window_hint(glfw.DECORATED, not fullscreen)
         w, h = (self.mw, self.mh) if fullscreen else windowed_size
         self.handle = glfw.create_window(w, h, "casual-overlay GL", None, None)
@@ -178,6 +183,9 @@ class Window:
         self._place()
         glfw.make_context_current(self.handle)
         glfw.swap_interval(1)
+        if quiet:
+            discret.quiet_hwnd(self.hwnd())
+            glfw.set_window_opacity(self.handle, 0.0)
         glfw.show_window(self.handle)
 
     def hwnd(self) -> int | None:

@@ -38,6 +38,8 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
 
 ## Verifications
 
+**Mode discret (#304, Windows)** : `check_gl.py` ne montre plus ses fenetres. Sans `--visible`, `install_discret()` passe le processus en priorite faible (`IDLE_PRIORITY_CLASS`, heritee par les sous-processus), met toute fenetre Tk / glfw a l'opacite 0, jamais activee, sans bouton de barre des taches et traversee par la souris, remplace `focus_force` par `focus_set` et lance une garde qui rend le premier plan a l'utilisateur si une fenetre du test le prend (`engine/discret.py`, variable `CASUAL_DISCRET=1`, jamais posee par le vrai programme). **Piege** : ne pas poser `WS_EX_LAYERED` a la main (la fenetre ne se dessine plus, les curseurs Tk n'appellent plus leur commande) ; l'opacite 0 suffit. `--visible` redonne l'ancien comportement. Spec : [docs/plans/2026-12-03-tests-discrets-304-design.md](../plans/2026-12-03-tests-discrets-304-design.md). Verification : `check_discret` (pur).
+
 `python tools/check_gl.py` (aucun peripherique requis) : lecteur de frames avec faux producteur
 par blocs de 4 Ko (aucune frame melangee, ordre conserve, partielle jetee, latest-wins) ;
 features sur signaux synthetiques (un beat par salve a 48 et 44,1 kHz, periode 500 ms,
