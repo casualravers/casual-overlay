@@ -2784,6 +2784,16 @@ def check_text_ola() -> None:
     img_a = render(t0 + 1.5, rr=ri, text_ola_on=0.0, logo_scale=0.4)
     img_b = render(t0 + 1.5, rr=ri, text_ola_on=1.0, logo_scale=0.4)
     check(np.array_equal(img_a, img_b) and img_a.sum() > 0, "vague: un logo image n'est jamais touche (source Texte seulement)")
+    # halo + vague : le halo suit le fondu des lettres (il apparaissait et disparaissait d'un coup, lettre par lettre : ca clignotait et cachait la vague)
+    r.set_logo(render_text("HELLO WORLD", "auto", "#ffffff", "center", 128), "", "text")
+    t1 = 300.0
+    render(t1, text_ola_on=0.0, holo_on=1.0)                                         # case decochee : l'horloge repart de zero
+    halo = [render(t1 + 0.001 + k / 30.0, holo_on=1.0).sum() for k in range(0, 100)]       # un balayage entier (3 s) a 30 images / s
+    steps = np.abs(np.diff(halo))
+    check(max(steps) < 0.12 * max(halo), "vague + halo: le halo suit le fondu des lettres (aucun saut brusque d'une image a l'autre)",
+          f"plus gros saut {max(steps) / max(halo):.3f} du maximum")
+    check(halo[45] < 0.1 * halo[0] and halo[-1] > 0.9 * halo[0], "vague + halo: tout s'eteint a la mi-balayage (halo compris), puis tout revient",
+          f"debut {halo[0]:.0f} milieu {halo[45]:.0f} fin {halo[-1]:.0f}")
     # tau suit le `t` de l'image : un nouveau texte ne redemarre pas la vague, mais en change la carte
     r.set_logo(render_text("AB", "auto", "#ffffff", "center", 128), "", "text")
     two = render(t0 + 22.0, text_scale=0.5)

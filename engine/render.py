@@ -284,6 +284,18 @@ def text_rank_map(rgba):
     return out
 
 
+def text_rank_span(rgba) -> tuple:
+    """Positions horizontales (0 a 1 dans la texture du texte) des centres de la premiere et de la derniere lettre : le rang 0 et le rang 1 de la
+    vague. Le halo (holo.frag) en tire le rang de la lettre la plus proche d'une graine a partir de sa position a l'ecran."""
+    a = np.asarray(rgba)
+    letters = _letters(a[:, :, 3] > 8)
+    if not letters:
+        return 0.0, 1.0
+    w = float(a.shape[1])
+    centers = [L["cx"] for L in letters]
+    return min(centers) / w, max(centers) / w
+
+
 def text_reach_px(rgba) -> float:
     """Portee typique du front (pixels de la texture du texte) : la plus grande distance d'une lettre a son point de depart, mediane sur les
     lettres (la vitesse du front en pixels par seconde = cette portee / duree du front : le bord du front a une epaisseur en pixels). 1 sans lettre."""
@@ -469,6 +481,8 @@ class Renderer:
         self.logo_video: LogoVideo | None = None
         self.text_rank_tex = None          # carte du rang des lettres du texte (vague de lettres, #199) ; 1 x 1 vide hors source Texte
         self._ola = OlaClock()             # horloge de la vague de lettres (temps = le `t` de draw)
+        self._ola_vec = (0.0, 0.0, 1.0, 0.1)    # uniform u_ola de l'image (le halo le relit)
+        self._text_span = (0.0, 1.0)       # positions du rang 0 et du rang 1 dans la texture du texte (le halo estime le rang d'une graine)
         self.ola_relight = False           # vrai a l'image ou les lettres commencent a se rallumer (remet le remplissage a zero)
         self.text_tile: TextPattern | None = None   # tuile de motif du remplissage des lettres (#199) : creee a la demande (cache disque), gardee ensuite
         self._fill_clock = FillClock()
@@ -529,6 +543,7 @@ class Renderer:
         is_text = logo_rgba is not None and kind == "text"
         self._set_text_rank(text_rank_map(logo_rgba) if is_text else None, text_reach_map(logo_rgba) if is_text else None)
         self._text_reach_px = text_reach_px(logo_rgba) if is_text else 1.0
+        self._text_span = text_rank_span(logo_rgba) if is_text else (0.0, 1.0)
         if is_text:
             self.text_epoch += 1
 
@@ -1387,7 +1402,8 @@ class Renderer:
         text_src = self.logo_kind == "text" and self.has_logo
         ola_dur, ola_every, ola_fade = clean_ola(p["text_ola_dur"], p["text_ola_every"], p["text_ola_fade"])
         tau, self.ola_relight = self._ola.update(t, text_src and float(p["text_ola_on"]) >= 0.5, ola_dur, ola_every)
-        self._set(sp, "u_ola", (0.0, 0.0, ola_dur, ola_fade) if tau is None else (1.0, float(tau), ola_dur, ola_fade))
+        self._ola_vec = (0.0, 0.0, ola_dur, ola_fade) if tau is None else (1.0, float(tau), ola_dur, ola_fade)
+        self._set(sp, "u_ola", self._ola_vec)
         self._set(sp, "u_text_rank", 2)
         self.text_rank_tex.use(2)
         self._update_text_fill(sp, t, p, text_src)
@@ -1558,6 +1574,8 @@ class Renderer:
                 self._set(hp, "u_res", (float(width), float(height)))
                 self._set(hp, "u_holo_shape", (dmax, core_holo.CIRC_K * min(2.0 * float(rect[2]) * aspect, 2.0 * float(rect[3])) / 2.0, 1.0 if self.has_logo else 0.0, 0.0))
                 self._set(hp, "u_holo_lod0", math.log2(max(height, 1) / 720.0))
+                self._set(hp, "u_ola", self._ola_vec)                       # le halo suit le fondu des lettres de la vague (holo.frag)
+                self._set(hp, "u_ola_x", (float(rect[0]), 2.0 * float(rect[2]), self._text_span[0], self._text_span[1]))
                 wobble = float(p["holo_wobble"])
                 self._set(hp, "u_holo_wobble", (min(wobble, core_holo.WOBBLE_MAX) if math.isfinite(wobble) and wobble > 0.0 else 0.0, self._holo_wt))      # irregularites (#256) ; pas de modulo : un saut serait visible, et float32 tient des heures (2500 apres 1 h a la vitesse 2)
                 self._set(hp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))
