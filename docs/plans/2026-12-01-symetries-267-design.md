@@ -42,7 +42,11 @@ et qui, en soiree, **bougent toutes seules** avec la musique.
 - Choix de construction (livre) : papillon = pli sur l'axe vertical puis aile retournee ; nuage de clones = pavage en miroir sur un reseau tourne (sans couture) ;
   nid d'abeille = rosace a 6 branches par cellule.
 
-## Lot 2 : papier peint
+## Lot 2 : papier peint (livre : 5 groupes a miroirs, valeurs `comp_sym` 11 a 15 dans la meme liste, sans selecteur separe)
+Constat a la construction : les groupes a rotations ou a glissements ne peuvent pas etre continus avec une image quelconque (couture inevitable) ; seuls pm, pmm,
+p4m, p3m1 et p6m sont livres. Le reste est ecarte (a rediscuter si David veut des coutures assumees).
+
+Prevu a l'origine :
 - `comp_wall` (selecteur) + `comp_tile` (taille). Groupes faits par **pliage dans le domaine fondamental** (sans couture) : pmm, cmm, p4m, p4g, p3m1, p31m, p6m ;
   rotations p2, p3, p4, p6. Les groupes avec glissement (pg, pgg, pmg) viennent ensuite si l'effet est different de ce qui existe.
 
