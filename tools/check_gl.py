@@ -11665,11 +11665,15 @@ def check_masters() -> None:
     check(np.array_equal(render(quiet, overlay_master=0.0, comp_sym=0, comp_pix=0.0, comp_warp=0.0, comp_trail=0.0), plain),
           "composition coupee: image inchangee")
     # symetries ajoutees (#267) : chacune rend une image repliee, sans couture (aucun saut brusque entre deux pixels voisins d'un degrade)
-    for sym_, name_ in ((5, "papillon"), (6, "rosace"), (7, "deux centres"), (8, "spirale"), (9, "nid d'abeille"), (10, "nuage de clones")):
+    for sym_, name_ in ((5, "papillon"), (6, "rosace"), (7, "deux centres"), (8, "spirale"), (9, "nid d'abeille"), (10, "nuage de clones"),
+                        (11, "papier peint pm"), (12, "papier peint pmm"), (13, "papier peint p4m"), (14, "papier peint p3m1"), (15, "papier peint p6m")):
         img_ = render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=sym_, comp_seg=6)
         jump_ = max(int(np.abs(np.diff(img_.astype(int), axis=1)).max()), int(np.abs(np.diff(img_.astype(int), axis=0)).max()))
         check(not np.array_equal(img_, plain) and 20 < img_.mean() < 235 and jump_ < 30,
               f"symetrie {name_} (#267): image repliee, ni noire ni saturee, sans couture (saut max entre pixels voisins < 30)", f"moyenne {img_.mean():.0f}, saut {jump_}")
+    walls_ = [render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=s_) for s_ in range(11, 16)]
+    check(all(not np.array_equal(walls_[i], walls_[j]) for i in range(5) for j in range(i + 1, 5)),
+          "papier peint (#267): les cinq groupes (pm, pmm, p4m, p3m1, p6m) donnent cinq images differentes")
     check(np.array_equal(render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3, comp_amount=0.0), plain)
           and not np.array_equal(render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3, comp_amount=0.5), plain)
           and not np.array_equal(render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3, comp_amount=0.5), render(quiet, overlay_master=0.0, holo_on=0.0, comp_sym=3)),

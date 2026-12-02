@@ -267,6 +267,32 @@ vec2 fold_rosette(vec2 q, float seg, float rot) {
     a = abs(mod(a, s) - s * 0.5);
     return r * vec2(cos(a), sin(a));
 }
+// Onde triangulaire de periode 2a, a valeurs dans [0, a] : continue (repli en miroir d'une coordonnee).
+float tri_wave(float x, float a) {
+    return a - abs(a - mod(x, 2.0 * a));
+}
+// Repli dans le triangle equilateral de cote 1 (sommets (0,0), (1,0), (0.5,0.866)) du reseau triangulaire : les trois familles de droites sont d'abord
+// ramenees par ondes triangulaires (pour les points loin du triangle), puis des reflexions sur les cotes finissent le travail.
+vec2 fold_tri(vec2 p) {
+    const float H = 0.8660254;
+    const vec2 n1 = vec2(0.0, 1.0);
+    const vec2 n2 = vec2(0.8660254, -0.5);
+    const vec2 n3 = vec2(-0.8660254, -0.5);
+    for (int i = 0; i < 2; i++) {
+        float s = dot(p, n1) / H; p += n1 * H * (tri_wave(s, 1.0) - s);
+        s = dot(p, n2) / H;       p += n2 * H * (tri_wave(s, 1.0) - s);
+        s = dot(p, n3) / H;       p += n3 * H * (tri_wave(s, 1.0) - s);
+    }
+    for (int i = 0; i < 12; i++) {
+        float d1 = dot(p, n1);
+        if (d1 < 0.0) p -= 2.0 * d1 * n1;
+        float d2 = dot(p, n2);
+        if (d2 < 0.0) p -= 2.0 * d2 * n2;
+        float d3 = dot(p - vec2(1.0, 0.0), n3);
+        if (d3 < 0.0) p -= 2.0 * d3 * n3;
+    }
+    return p;
+}
 vec2 rot2(vec2 q, float a) {
     float c = cos(a), s = sin(a);
     return vec2(c * q.x - s * q.y, s * q.x + c * q.y);
@@ -327,10 +353,31 @@ vec2 comp_uv(vec2 uv, bool sym) {
             vec2 loc = dot(ga, ga) < dot(gb, gb) ? ga : gb;
             loc = fold_rosette(loc, 6.0, 0.0);
             p = loc * R * 1.5 / asp + 0.5;
-        } else {                                             // nuage de clones : le cadre pave en miroir sur un reseau tourne (les copies se touchent sans couture)
+        } else if (u_csym < 10.5) {                          // nuage de clones : le cadre pave en miroir sur un reseau tourne (les copies se touchent sans couture)
             float n = mix(2.0, 5.0, u_ctile);
             vec2 u = rot2(q, 0.45 + u_crot) / asp * n + 0.5;
             p = u;
+        } else {                                             // papier peint (#267, lot 2) : groupes a miroirs, l'image est lue dans le domaine fondamental (continu, sans couture)
+            float T = mix(0.10, 0.60, u_ctile);              // taille de la maille (hauteur d'ecran = 1)
+            vec2 w = rot2(q, u_crot) / T;                    // en unites de maille
+            vec2 loc;
+            if (u_csym < 11.5) {                             // pm : miroirs verticaux seulement (bandes)
+                loc = vec2(tri_wave(w.x, 1.0) - 0.5, w.y);
+            } else if (u_csym < 12.5) {                      // pmm : miroirs horizontaux et verticaux (rectangles)
+                loc = vec2(tri_wave(w.x, 1.0) - 0.5, tri_wave(w.y, 0.7) - 0.35);
+            } else if (u_csym < 13.5) {                      // p4m : carres, plus les deux diagonales (triangles 45-45-90)
+                vec2 s = vec2(tri_wave(w.x, 1.0), tri_wave(w.y, 1.0));
+                if (s.x > s.y) s = s.yx;
+                loc = s - 0.5;
+            } else if (u_csym < 14.5) {                      // p3m1 : triangles equilateraux, miroir sur chaque cote
+                loc = fold_tri(w) - vec2(0.5, 0.2886751);
+            } else {                                         // p6m : hexagones, chacun une rosace a 6 branches (comme le nid d'abeille)
+                vec2 sz = vec2(1.0, 1.7320508);
+                vec2 ga = mod(w, sz) - sz * 0.5;
+                vec2 gb = mod(w - sz * 0.5, sz) - sz * 0.5;
+                loc = fold_rosette(dot(ga, ga) < dot(gb, gb) ? ga : gb, 6.0, 0.0);
+            }
+            p = loc * T * 1.5 / asp + 0.5;
         }
         p = frame_mirror(p);
     }

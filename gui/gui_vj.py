@@ -62,7 +62,8 @@ def install(c):
     SYM_GROUPS = (("", (("Aucune", 0),)),
                   ("Miroirs", (("Miroir gauche", 1), ("Miroir haut", 2), ("Quadrants", 3), ("Papillon", 5))),
                   ("Kaleidoscopes", (("Kaleidoscope", 4), ("Rosace (centre reglable)", 6), ("Deux centres", 7), ("Spirale", 8))),
-                  ("Pavages", (("Nid d'abeille", 9), ("Nuage de clones", 10))))
+                  ("Pavages", (("Nid d'abeille", 9), ("Nuage de clones", 10))),
+                  ("Papier peint", (("pm (bandes)", 11), ("pmm (rectangles)", 12), ("p4m (carres)", 13), ("p3m1 (triangles)", 14), ("p6m (hexagones)", 15))))
     SYM_MODES = tuple(item for _title, items in SYM_GROUPS for item in items)
 
     def strobe_text() -> str:

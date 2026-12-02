@@ -90,8 +90,8 @@ TABLE: tuple[Param, ...] = (
     _p("phase_bg", 1.0, 0.0, 1.0, scope="state", doc="Luminosite du fond dans la phase en cours."),
     _p("phase_hue", 0.0, 0.0, 60.0, scope="state", doc="Derive de teinte de la phase en cours (degres par seconde)."),
     _p("phase_breath", 0.0, 0.0, 1.0, scope="state", doc="Respiration de la phase en cours (0..1)."),
-    _p("comp_sym", 0, 0, 10, scope="room", doc="Symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace (centre reglable), "
-                                               "7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones (#267)."),
+    _p("comp_sym", 0, 0, 15, scope="room", doc="Symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace (centre reglable), "
+                                               "7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones, 11 a 15 papier peint (pm, pmm, p4m, p3m1, p6m) (#267)."),
     _p("comp_seg", 6, 2, 24, scope="room", doc="Segments du kaleidoscope, de la rosace, des deux centres et de la spirale."),
     _p("comp_amount", 1.0, 0.0, 1.0, scope="room", doc="Intensite de la symetrie : 0 = image naturelle, 1 = symetrie pleine (melange des coordonnees, #267)."),
     _p("comp_logo_free", 0.0, 0.0, 1.0, scope="room", doc="1 = le logo reste hors symetrie (le fond se plie, le logo est dessine intact ; pixelisation, deformation et drop le touchent toujours, #267)."),
