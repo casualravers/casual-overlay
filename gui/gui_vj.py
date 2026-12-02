@@ -676,6 +676,11 @@ def install(c):
             phase = tk.Label(top, text="phase : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, anchor="w", font=("Segoe UI", 13, "bold"))
             phase.grid(row=1, column=3, columnspan=2, sticky="w", padx=6)
             vj_ui["phase"] = phase
+            calm_name, _calm_scale = slider(top, (2, 0), "calm_react", "Reactivite IDLE", 0.25, 4.0, 0.05, 1.0, "", 1.0,
+                                            "Reactivite du mode IDLE (le calme) : vitesse a laquelle le visuel passe en ambiance ou en silence quand la musique baisse ou "
+                                            "s'arrete. Plus haut = plus vite, avec des seuils plus hauts : a monter avec un micro (bruit de salle), a laisser a 1 ou "
+                                            "baisser avec une carte son. Sans rapport avec la sensibilite du kick.", dec=2)
+            calm_name.configure(width=15)                       # le libelle est plus long que les 9 colonnes des autres curseurs
 
             def block(row: int, key: str, title: str, tip: str) -> None:
                 """Un bloc d'information : titre en gras, puis un element par ligne, couleur et taille normales (pas le gris attenue)."""
@@ -691,12 +696,12 @@ def install(c):
                 Tooltip(head, tip)
                 Tooltip(body, tip)
 
-            block(2, "sources", "Sources", "Partie du son qui pilote le fond et le logo (menus « reagit a » de l'onglet Effets). Sur Auto, elle change avec la phase : "
+            block(3, "sources", "Sources", "Partie du son qui pilote le fond et le logo (menus « reagit a » de l'onglet Effets). Sur Auto, elle change avec la phase : "
                                            "groove = fond sur les basses et logo sur les aigus, montee = mediums et frappes, cassure = seul le logo reagit, pic = tout sur le kick. "
                                            "Les dernieres lignes disent ce qui fait bouger chaque effet (ondulation, choc, glitch, aberration) : en auto chaque effet a sa propre source, et ceux qui n'ont rien a dire restent au repos.")
-            block(3, "phase_fx", "Effets des phases", "Ce que la phase du morceau change a tes reglages en ce moment (multiplicateurs lisses) : vitesse des animations, reactivite au son, "
+            block(4, "phase_fx", "Effets des phases", "Ce que la phase du morceau change a tes reglages en ce moment (multiplicateurs lisses) : vitesse des animations, reactivite au son, "
                                                        "intensite des effets, luminosite du fond et derive de teinte. x1,00 = rien ne change.")
-            block(4, "phase_why", "Mesures", "Ce que le detecteur de phases mesure, pour comprendre (ou regler) sa decision : kicks par seconde (>= 1,2 = groove), "
+            block(5, "phase_why", "Mesures", "Ce que le detecteur de phases mesure, pour comprendre (ou regler) sa decision : kicks par seconde (>= 1,2 = groove), "
                                              "energie par rapport a la moyenne des passages a kicks (x1,2 ou plus = pic), et gain des mediums + aigus sur 8 s et 20 s "
                                              "(montee quand ca grimpe vite, x1,5 en 8 s ou x1,8 en 20 s).")
             outer = getattr(tab_sync, "_scroll_outer", tab_sync)           # entree audio + synchro : construits avec la fenetre, poses ici
