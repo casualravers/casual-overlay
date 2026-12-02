@@ -224,6 +224,10 @@
     (st.memories || []).forEach(function (name, i) { if (memBtns[i]) memBtns[i].textContent = name || "empty"; });
     // setup
     Object.keys(st.autos).forEach(function (k) { var el = $("a-" + k); if (el) el.checked = !!st.autos[k]; });
+    if (st.hue_beat) {
+      if (document.activeElement !== $("hb-every")) $("hb-every").value = st.hue_beat.every;
+      if (document.activeElement !== $("hb-mode")) $("hb-mode").value = st.hue_beat.mode;
+    }
     lines($("v-phase"), st.voyants.phase); lines($("v-strobe"), st.voyants.strobe); lines($("v-sources"), st.voyants.sources);
     if (document.activeElement !== $("text")) $("text").value = st.text;
   }
@@ -263,7 +267,10 @@
   tap("rnd-draw", function () { api("/api/random", { action: "draw" }); });
   tap("one", function () { api("/api/one"); });
   tap("send-text", function () { api("/api/text", { text: $("text").value }); });
-  ["auto_phase", "strobe_auto", "bpm_auto"].forEach(function (k) {
+  [["hb-every", "hue_beat_every"], ["hb-mode", "hue_beat_mode"]].forEach(function (p) {
+    $(p[0]).addEventListener("change", function (e) { buzz(10); api("/api/choice", { key: p[1], value: e.target.value }); });
+  });
+  ["auto_phase", "strobe_auto", "bpm_auto", "hue_beat_on"].forEach(function (k) {
     $("a-" + k).addEventListener("change", function (e) { api("/api/auto", { key: k, value: e.target.checked }); });
   });
 

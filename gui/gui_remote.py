@@ -95,7 +95,8 @@ def install(c):
             phase=s.status.get("phase_info"), bpm=c.detected_bpm(), voyants=voyants, masters=masters, autos=autos,
             text=params.get("text_content", ""), projection_open=bool(proj is not None and proj.running()), msg=scene_msg.get(),
             build=params.get("build", 0.0), memories=memory_names(), fx=remote_fx.fx_states(params),
-            bar=remote_fx.bar_position(grid(), time.monotonic()), armed=st["pending"].keys())
+            bar=remote_fx.bar_position(grid(), time.monotonic()), armed=st["pending"].keys(),
+            hue_beat={"every": params.get("hue_beat_every"), "mode": params.get("hue_beat_mode")})
 
     # ---- commandes (fil HTTP -> file) puis execution (fil Tk)
     def command_in(cmd: dict):
@@ -192,6 +193,9 @@ def install(c):
             scene_msg.set("Texte du logo change (telecommande)")
         elif name == "auto":
             params[cmd["key"]] = 1.0 if cmd["value"] else 0.0
+            c.sync_master_panel()
+        elif name == "choice":
+            params[cmd["key"]] = cmd["value"]
             c.sync_master_panel()
 
     # ---- pads d'effets et « sur le 1 » (#180)

@@ -32,6 +32,7 @@ from core import stotex
 from core import holo as core_holo
 from core import routing
 from core import sto_fields
+from core.hue_beat import HueBeat
 from core.textfx import FillClock, OlaClock, clean_fill, clean_ola, fill_times, tile_batch
 from engine.textfill import TextPattern
 from core import explain as core_explain
@@ -424,6 +425,7 @@ class Renderer:
         self.auto_builds = 0                                                        # montees automatiques commencees (journal par minute)
         self._minute_t0: float | None = None
         self._breath_t = self._hue_phase = self._comp_t = self._comp_rot = 0.0        # phases integrees (respiration, teinte, composition)
+        self._hue_beat = HueBeat()                                      # teinte au rythme (#302) : saut de teinte a chaque top de la grille
         self.sym_auto = symetrie.SymAuto()                          # symetrie auto (#267, lot 3) : type choisi par phase, a la mesure ou au drop, avec fondu
         self.sym_glitch = symetrie.GlitchAxis()                     # axe du miroir glitch : saute a chaque frappe
         self._sym_beats = None                                      # compteur de kicks deja vu (segments sur les kicks)
@@ -1352,7 +1354,8 @@ class Renderer:
             hv = line("hue", base_all)                                  # routage (#198) : par defaut le son entier
             # la teinte vient du RAPPORT aigus / graves (insensible a un facteur commun) : le dosage de la ligne agit donc sur son amplitude
             self._hue_spec += (spectral_hue(hv[0], hv[1]) * routing.route_of(p, "hue")[1] - self._hue_spec) * (1.0 - math.exp(-raw_dt / 0.5))
-        hue_deg = (float(p["hue_master"]) + self._hue_phase + build * 120.0 + spec * self._hue_spec) % 360.0
+        hue_beat = self._hue_beat.update(p, state.get("grid_beat"))    # saut net sur la grille du temps ; sans grille il reste ou il est
+        hue_deg = (float(p["hue_master"]) + self._hue_phase + build * 120.0 + spec * self._hue_spec + hue_beat) % 360.0
         self._comp_t += dt
         self._comp_rot += dt * math.radians(float(p["comp_rot"]))
         self.sym_now = self._symmetry_frame(p, state, raw_dt)

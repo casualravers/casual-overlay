@@ -758,6 +758,23 @@ def install(c):
                                                                           "0 = pas de transition (flash blanc quand c'est le VJ, rien a la main).", dec=1)
             radios(f, "trans_kind", (("Fondu enchaine", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
                    tip="Style de la transition : fondu enchaine, ou zoom (l'ancienne image fonce vers l'ecran en separant ses couleurs).")
+            # Teinte au rythme (#302) : la teinte de toute l'image saute d'un coup sur la grille du temps
+            toggle(f, "hue_beat_on", "Teinte au rythme", "La teinte de toute l'image (fond et logo) change d'un coup a chaque top de la grille du temps (« Temps 1 » : "
+                                                         "pose a la main ou automatique). Sans grille, la teinte reste ou elle est. La panique (X) la coupe.",
+                   row=5, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 0))
+            radios(f, "hue_beat_every", (("Temps", "beat"), ("1/2 mesure", "half"), ("Mesure", "bar")), row=5, col=2, span=4,
+                   tip="Rythme du changement : a chaque temps, tous les 2 temps (1/2 mesure : temps 1 et 3) ou tous les 4 temps (mesure : temps 1).")
+            step_w = slider(f, (7, 0), "hue_beat_step", "Pas", 0, 360, 5, 1.0, "°", 60, "Mode pas fixe : degres de teinte ajoutes a chaque top.")
+            a_w = slider(f, (7, 3), "hue_beat_a", "Teinte A", 0, 360, 5, 1.0, "°", 0, "Mode aller-retour : premiere teinte (degres).")
+            b_w = slider(f, (8, 3), "hue_beat_b", "Teinte B", 0, 360, 5, 1.0, "°", 180, "Mode aller-retour : seconde teinte (degres).")
+
+            def grey_beat_sliders() -> None:
+                pingpong = str(params.get("hue_beat_mode", "step")) == "pingpong"
+                for widgets, used in ((step_w, not pingpong), (a_w, pingpong), (b_w, pingpong)):
+                    widgets[1].configure(state="normal" if used else "disabled")
+            radios(f, "hue_beat_mode", (("Pas fixe", "step"), ("Aller-retour", "pingpong")), row=6, col=0, span=6, on_change=grey_beat_sliders,
+                   tip="Mode du changement : un pas fixe de plus a chaque top, ou deux teintes (A et B) qui s'alternent.")
+            grey_beat_sliders()
 
         new_tab("Look", lambda f: (fill_3(f), fill_4(f)))
 

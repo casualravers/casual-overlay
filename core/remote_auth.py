@@ -31,7 +31,8 @@ MAX_TEXT = 200                 # longueur du texte du logo
 MAX_BODY = 4096                # taille maximale d'un corps de requete
 MASTER_KEYS = ("react_master", "fx_master", "overlay_master", "bg_master", "tempo", "hue_master",
                "sensitivity", "strobe_dark", "build_time", "drop_amount")      # les 4 derniers : Kick (ecran Live) et reglages du strobe / montee / drop (Setup, #180)
-AUTO_KEYS = ("auto_phase", "strobe_auto", "bpm_auto")
+AUTO_KEYS = ("auto_phase", "strobe_auto", "bpm_auto", "hue_beat_on")        # le dernier : la teinte au rythme (#302)
+HUE_CHOICES = ("hue_beat_every", "hue_beat_mode")                           # ses deux choix (enums de la table des reglages)
 VJ_ACTIONS = ("toggle", "next", "back")
 BUILD_ACTIONS = ("start", "drop")
 RANDOM_ACTIONS = ("toggle", "draw")           # Full Randomizer : l'activer / le quitter, ou tirer une scene tout de suite
@@ -205,6 +206,12 @@ def _auto(body):
     return {"key": _choice(body, "key", AUTO_KEYS), "value": _flag(body, "value")}
 
 
+def _choice_cmd(body):
+    """Choix d'un enum de la teinte au rythme (#302) : la valeur doit etre l'une de celles de la table des reglages."""
+    key = _choice(body, "key", HUE_CHOICES)
+    return {"key": key, "value": _choice(body, "value", params_schema.BY_KEY[key].choices)}
+
+
 def _none(body):
     return {}
 
@@ -212,7 +219,7 @@ def _none(body):
 # nom -> validateur. C'est LA liste blanche : le serveur refuse tout autre nom (404) et le pont n'execute que ces commandes.
 COMMANDS = {
     "scene": _scene, "vj": _vj, "lock": _none, "save": _none, "strobe": _strobe, "build": _build, "random": _random, "master": _master, "memory": _memory,
-    "one": _none, "text": _text, "auto": _auto, "fx": _fx, "cancel": _cancel,
+    "one": _none, "text": _text, "auto": _auto, "fx": _fx, "cancel": _cancel, "choice": _choice_cmd,
 }
 
 
