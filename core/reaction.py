@@ -405,6 +405,18 @@ def steps_for(acc: float, dt: float, speed: float, energy: float, cells: int | N
 # exponentiel, une passe a la taille de la grille). Une soudure ou une rupture, qui fait franchir le seuil a un pont en une image, devient un
 # gonflement / amincissement continu. La simulation elle-meme n'est pas touchee (formes, vitesse, couches identiques).
 SMOOTH_TAU_MAX = 0.25           # constante de temps de l'affichage a bg_rd_smooth = 1, en secondes
+GAP_FLOOR = 0.3                 # l'enveloppe du kick sous ce seuil n'ouvre pas l'ecart des couches (son de fond : plus de vibration constante)
+GAP_RELEASE = 0.12              # l'ecart se referme avec cette constante de temps (s) ; il s'ouvre net sur un kick
+
+
+def gap_open(prev: float, env: float, dt: float) -> float:
+    """Ouverture (0..1) de l'ecart des couches a partir de l'enveloppe du kick `env` : zone morte sous `GAP_FLOOR`, attaque immediate,
+    fermeture douce (`prev` = valeur de l'image d'avant). Sans cela l'ecart suivait le moindre fremissement de l'enveloppe."""
+    x = min(max((float(env) - GAP_FLOOR) / (1.0 - GAP_FLOOR), 0.0), 1.0)
+    target = x * x * (3.0 - 2.0 * x)
+    if target >= prev or dt <= 0.0:
+        return max(target, prev) if dt > 0.0 else prev
+    return max(target, prev * math.exp(-float(dt) / GAP_RELEASE))
 SEED_REACH = 2.0                # germe doux : profil gaussien coupe a deux rayons
 # Hauteur du germe doux : la simulation fait grandir la tache elle-meme (naissance continue) au lieu d'un disque plein pose d'un coup.
 # Mesure (check_rd_fluide, kicks toutes les 20 images) : plus gros saut local 80 cellules avec l'ancien disque de V = 1, 52 a 0,4 sans

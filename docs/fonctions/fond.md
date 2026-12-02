@@ -125,7 +125,7 @@ les basses).
   600 / s x `bg_speed` x (1 + basses), plafond 24 (exces jete), `dt` deja multiplie par le tempo (tempo 0 = fige). Rendu (`scene.frag`,
   `labyrinth_pattern`, palette 4, texture unite 6) : V lu trois fois a 120 degres d'ecart (`bg_rd_offset`), seuil 0,25 anti-crenele, couches
   `bg_rd_color1/2/3` sur `bg_rd_ground`, puis `bg_hue`. **Son** (x `bg_react`) : basses = forme + 0,4 (vers les lignes) et vitesse, chaque kick seme
-  3 germes (`kick_seeds`), l'enveloppe du kick ouvre l'ecart (x 2,5). Un kick tombe pendant une division : deux blobs colles un instant (normal).
+  3 germes (`kick_seeds`), l'enveloppe du kick ouvre l'ecart (x 2,5) via `core.reaction.gap_open` : zone morte sous 0,3 et fermeture en ~0,12 s (sans elle, l'ecart suivait chaque fremissement de l'enveloppe : vibration constante des liseres quand `bg_rd_offset` > 0). Un kick tombe pendant une division : deux blobs colles un instant (normal).
   **Cout** : +0,6 ms a 1280 x 720 ; `core.safety.BG_RD_COST_MS` = 1,0. Bloc `rd_box` dans « Fond genere ». Le Full Randomizer la tire une fois sur
   cinq. `check_gl.py` : `check_reaction_pure` (pur), `check_reaction_sim` (vivant a trois formes, taches separees et regulieres, lignes, germes,
   echelle, garde-fou), `check_bg_labyrinthe` (pixels : couches, teinte, taille de fenetre, tempo, son, reaction 0, changement de palette).

@@ -15947,6 +15947,15 @@ def check_rd_fluide() -> None:
 def check_reaction_pure() -> None:
     print("Reaction-diffusion : logique pure (core/reaction.py)")
     from core import reaction as rc
+    # Ecart des couches (bug : vibration constante) : seul un vrai kick l'ouvre, et il se referme doucement
+    noise = [rc.gap_open(0.0, 0.05 + 0.2 * ((i * 7) % 5) / 4.0, 1 / 60) for i in range(60)]
+    kick = rc.gap_open(0.0, 1.0, 1 / 60)
+    held = 1.0
+    for _ in range(6):
+        held = rc.gap_open(held, 0.0, 1 / 60)
+    check(max(noise) == 0.0 and kick == 1.0 and 0.2 < held < 0.9 and rc.gap_open(0.5, 0.5, 0.0) == 0.5,
+          "ecart des couches: le bruit de l'enveloppe (< 0,3) ne l'ouvre pas, un kick l'ouvre net, il se referme en ~0,1 s",
+          str((max(noise), kick, held)))
     check(rc.feed_kill(0) == rc.SPOTS and rc.feed_kill(1) == rc.MAZE and rc.feed_kill(-3) == rc.SPOTS
           and all(abs(a - (b + c) / 2) < 1e-12 for a, b, c in zip(rc.feed_kill(0.5), rc.SPOTS, rc.MAZE)),
           "forme: taches a 0, labyrinthe a 1, bornee, interpolee")
