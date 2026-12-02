@@ -15,7 +15,23 @@ uniform vec2  u_res;            // taille de l'ecran en pixels (pas celle de cet
 uniform vec4  u_holo_shape;     // x = portee (hauteurs d'ecran), y = rayon du cercle de l'arrondi, z = 1 si l'arrondi est actif
 uniform vec2  u_holo_center;    // centre du logo (uv, origine bas gauche) : centre du cercle de l'arrondi
 uniform float u_holo_lod0;      // log2(hauteur de l'ecran / 720)
-uniform vec2  u_holo_wobble;    // x = irregularite des anneaux (0..3 ; 0 = anneaux parfaits, comme avant), y = temps du bruit (integre cote CPU)
+uniform vec4  u_ola;            // vague de lettres (comme scene.frag) : x = 1 si active, y = tau, z = duree, w = fondu ; le halo suit le fondu des lettres
+uniform vec4  u_ola_x;          // x, largeur (uv) du texte a l'ecran ; z, w = rang 0 et rang 1 dans la texture du texte (position horizontale, 0..1)
+float ola_alpha(float rank, float tau, float dur, float fade) {   // meme formule que scene.frag / core.textfx.ola_alpha
+    float half_ = 0.5 * dur;
+    float fd = min(max(fade, 0.02), half_);
+    if (tau < 0.0 || tau >= dur) {
+        return 1.0;
+    }
+    float span = half_ - fd;
+    if (tau < half_) {
+        float s0 = rank * span;
+        return 1.0 - smoothstep(s0, s0 + fd, tau);
+    }
+    float s1 = half_ + rank * span;
+    return smoothstep(s1, s1 + fd, tau);
+}
+uniform vec2  u_holo_wobble;   // x = irregularite des anneaux (0..3 ; 0 = anneaux parfaits, comme avant), y = temps du bruit (integre cote CPU)
 
 in vec2 v_uv;
 out vec4 f_color;
@@ -86,6 +102,13 @@ void main() {
         }
         float m = smoothstep(0.0, WOBBLE_FAR, v) * (1.0 - smoothstep(WOBBLE_NEAR.x, WOBBLE_NEAR.y, v));
         v = clamp(v + WOBBLE_AMP * (min(amount, 1.0) + WOBBLE_EXTRA * e) * m * n, 0.0, 1.0);
+    }
+    // Vague de lettres (#199) : le halo d'une lettre suit son fondu. Sans cela il apparaissait d'un coup des que l'alpha de la lettre passait le seuil
+    // des graines (holo_jfa.frag) et disparaissait de meme : il clignotait lettre par lettre et cachait la vague. Le rang de la lettre la plus proche
+    // est estime par la position de la graine dans le texte (rang = position gauche -> droite entre la premiere et la derniere lettre).
+    if (u_ola.x > 0.5) {
+        float rank = clamp(((s.x - u_ola_x.x) / max(u_ola_x.y, 0.0001) + 0.5 - u_ola_x.z) / max(u_ola_x.w - u_ola_x.z, 0.0001), 0.0, 1.0);
+        v *= ola_alpha(rank, u_ola.y, u_ola.z, u_ola.w);
     }
     vec2 g = d > 0.0001 ? vec2(dv.x * aspect, dv.y) / d : vec2(0.0);   // direction du gradient de v dans l'espace uv (v croit vers le sujet)
     f_color = vec4(v, g, own);

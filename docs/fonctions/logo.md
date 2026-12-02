@@ -301,3 +301,6 @@ case `~`, bouton de courbe, presets sinus/triangle/carre/dents de scie/aleatoire
 - Interpolation "boucle" : le dernier point rejoint le premier. Une courbe en dents de scie
   fait donc un retour en arriere rapide sur sa derniere portion ; pour une grandeur cyclique
   comme la teinte, les valeurs par defaut utilisent un sinus (aller-retour) plutot qu'un tour complet.
+
+
+- **Halo et vague de lettres** : les graines du halo (jump flooding) existent des que l'alpha d'une lettre depasse SEED_ALPHA, donc le halo apparaissait et disparaissait d'un coup, lettre par lettre : ca clignotait au rallumage et cachait la vague. holo.frag multiplie maintenant  par ola_alpha du rang de la graine la plus proche, estime par sa position a l'ecran entre la premiere et la derniere lettre (	ext_rank_span, u_ola, u_ola_x) : le halo suit le fondu des lettres. Piege essaye puis abandonne : porter l'alpha de la graine dans le canal Z du jump flooding (l'alpha de traits fins est trop bas pour servir de reference, le halo restait faible). Test : « vague + halo ».
