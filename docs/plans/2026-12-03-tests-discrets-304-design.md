@@ -29,7 +29,9 @@ Hors sujet : le vrai programme (jamais de mode discret), la vitesse de la suite,
 - **`engine/window.py`** : sous `discret.enabled()`, la fenetre glfw est creee sans focus (`FOCUSED`, `FOCUS_ON_SHOW` a faux), opacite 0, styles discrets.
 - **`tools/check_gl.py`** : `install_discret()` (sauf `--visible`) : priorite faible, garde du premier plan, variable d'environnement, et sur Tk :
   `Tk` / `Toplevel` passent a l'opacite 0 avec les styles discrets des leur creation ; `-alpha` redemande par le programme est memorise (les tests le
-  relisent) mais l'ecran reste a 0 ; `focus_force` devient `focus_set`.
+  relisent) mais l'ecran reste a 0. `focus_force` reste le vrai : les tests qui simulent le clavier (Entree sur un champ de couleur, Echap sur la
+  fenetre de courbe) en ont besoin, et c'est la garde du premier plan qui rend le focus a l'utilisateur (le remplacer par `focus_set` faisait
+  echouer 3 verifications en CI, qui tourne sous Windows).
 - **Piege mesure** : ne JAMAIS poser `WS_EX_LAYERED` a la main. Sans les attributs que pose `-alpha`, la fenetre ne se dessine plus et un curseur Tk
   n'appelle plus sa commande (3 verifications de `check_gui` echouaient). L'opacite 0 suffit a la rendre « en couches ».
 - Le style discret n'est pose que sur le cadre de niveau superieur (`GetAncestor(GA_ROOT)`), pas sur la fenetre interne de Tk.

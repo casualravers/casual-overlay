@@ -19162,7 +19162,6 @@ def install_discret() -> None:
 
     tk.Wm.wm_attributes = quiet_attributes
     tk.Wm.attributes = quiet_attributes
-    tk.Misc.focus_force = tk.Misc.focus_set               # focus_force reprend le premier plan a l'utilisateur
     make_quiet(tk.Tk)
     make_quiet(tk.Toplevel)
 
