@@ -185,7 +185,7 @@ Le moteur est dans [audio2wave_gl.py](audio2wave_gl.py) (le Python pur est dans 
 
 ## Verifications (resume ; detail dans [docs/fonctions/outillage.md](docs/fonctions/outillage.md))
 
-- `python tools/check_gl.py` (aucun peripherique requis) : `--pur` d'abord, `--seulement MOTIF` pour la zone touchee, `--groupe NOM`, `--sans-pur`, `--duree`.
+- `python tools/check_gl.py` (aucun peripherique requis) : `--pur` d'abord, `--seulement MOTIF` pour la zone touchee, `--groupe NOM`, `--sans-pur`, `--duree`. Sous Windows les fenetres de test sont **discretes** (transparentes, sans focus, priorite faible : #304) ; `--visible` les montre.
   Une nouvelle verification : son nom dans `SUITE` (sinon `check_groupes` echoue), et dans `PURES` si elle ne demande rien de materiel.
 - CI (`.github/workflows/check.yml`, `main` protegee) : jobs `pur` et `complet` (7 groupes en parallele, ~10 min, Mesa llvmpipe) ; la version portable et l'installeur .exe (#294) se fabriquent a la demande (`.github/workflows/portable.yml`). Code de sortie 3 = seuls
   des tests de mise en page instables (`FRAGILES`) ont echoue, ils sont relances seuls ; `SCREEN_DEPENDENT` sont ecartes sur un petit ecran.
