@@ -2793,6 +2793,17 @@ def check_text_ola() -> None:
           f"plus gros saut {max(steps) / max(halo):.3f} du maximum")
     check(halo[45] < 0.1 * halo[0] and halo[-1] > 0.9 * halo[0], "vague + halo: tout s'eteint a la mi-balayage (halo compris), puis tout revient",
           f"debut {halo[0]:.0f} milieu {halo[45]:.0f} fin {halo[-1]:.0f}")
+    # halo + vague, lettres rapprochees et fondu court (#311, preset « big ola wave 2 ») : une lettre encore pale qui passe le seuil des graines du halo
+    # lui prenait d'un coup les pixels de sa voisine deja allumee (attenuee selon le rang de la graine, donc a presque zero) : le halo clignotait
+    r.set_logo(render_text("ENTROPIE", "auto", "#ffffff", "center", 128), "", "text")
+    t2 = 500.0
+    kw311 = dict(holo_on=1.0, holo_dust=0.25, holo_intensity=0.15, holo_reach=0.6, holo_react=1.25, holo_speed=0.03, holo_warp=0.3,
+                 text_scale=0.32, text_ola_dur=6.0, text_ola_fade=0.3)
+    render(t2, text_ola_on=0.0, **kw311)                                              # case decochee : l'horloge repart de zero
+    lum311 = np.array([render(t2 + 0.001 + k / 30.0, **kw311).sum() for k in range(0, 200)], float)     # un balayage entier (6 s) a 30 images / s
+    step311 = np.abs(np.diff(lum311)).max() / lum311.max()
+    check(step311 < 0.06, "vague + halo, lettres rapprochees et fondu court : le halo ne saute pas d'une image a l'autre (#311)",
+          f"plus gros saut {step311:.3f} du maximum")
     # tau suit le `t` de l'image : un nouveau texte ne redemarre pas la vague, mais en change la carte
     r.set_logo(render_text("AB", "auto", "#ffffff", "center", 128), "", "text")
     two = render(t0 + 22.0, text_scale=0.5)
