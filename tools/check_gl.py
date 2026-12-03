@@ -19097,9 +19097,10 @@ def check_discret() -> None:
     from engine import discret
     base = 0x00000100
     quiet = discret.quiet_styles(base)
-    check(quiet & base == base and all(quiet & bit for bit in (0x00000020, 0x00000080, 0x08000000)) and not quiet & 0x00080000
+    check(quiet & base == base and all(quiet & bit for bit in (0x00000020, 0x00000080)) and not quiet & 0x00080000 and not quiet & 0x08000000
           and discret.quiet_styles(quiet) == quiet,
-          "style discret : traversee par la souris, hors barre des taches, jamais activee ; jamais « en couches » a la main (la fenetre ne se dessinerait plus) ; "
+          "style discret : traversee par la souris, hors barre des taches ; jamais « en couches » a la main (la fenetre ne se dessinerait plus) ni « sans activation » "
+          "(elle n'aurait plus le vrai focus clavier des tests de touches) ; "
           "le reste du style est intact ; idempotent", hex(quiet))
     g = discret.guard_action
     check(g(False, 11, 0, False) == ("noter", 11) and g(False, 0, 7, True) == ("rien", 7) and g(True, 22, 11, True) == ("rendre", 11)

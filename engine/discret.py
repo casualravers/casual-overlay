@@ -1,7 +1,7 @@
 """Mode discret des verifications (#304) : les fenetres de test ne passent pas devant ce que fait l'utilisateur et ne lui prennent pas le focus.
 
 Actif seulement quand `CASUAL_DISCRET=1` (pose par `tools/check_gl.py`, jamais par le vrai programme). Une fenetre discrete garde sa taille, sa
-position et son contenu (les tests de mise en page la mesurent) mais elle est transparente (opacite 0), ne s'active pas, n'apparait pas dans la
+position et son contenu (les tests de mise en page la mesurent) mais elle est transparente (opacite 0), rend aussitot le premier plan si elle le prend, n'apparait pas dans la
 barre des taches et laisse passer la souris. Windows seulement : ailleurs rien ne change."""
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ GWL_EXSTYLE = -20
 # le style a la main, sans attributs, empeche la fenetre de se dessiner (un curseur Tk n'appelle plus sa commande : mesure, #304).
 WS_EX_TRANSPARENT = 0x00000020       # la souris traverse la fenetre
 WS_EX_TOOLWINDOW = 0x00000080        # pas de bouton dans la barre des taches
-WS_EX_NOACTIVATE = 0x08000000        # ne prend jamais le focus clavier
-QUIET_STYLES = WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+# Pas de WS_EX_NOACTIVATE non plus : la fenetre n'obtiendrait plus le vrai focus clavier, dont les tests qui simulent une touche (Echap sur la fenetre de
+# courbe) ont besoin ; c'est la garde du premier plan qui rend le focus a l'utilisateur.
+QUIET_STYLES = WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW
 
 IDLE_PRIORITY_CLASS = 0x00000040     # « Faible » du gestionnaire des taches
 

@@ -17,14 +17,15 @@ Hors sujet : le vrai programme (jamais de mode discret), la vitesse de la suite,
 
 ## Approches
 
-1. **Fenetres invisibles mais bien presentes** (choisie). Opacite 0, jamais activee, sans bouton dans la barre des taches, traversee par la souris :
+1. **Fenetres invisibles mais bien presentes** (choisie). Opacite 0, premier plan rendu aussitot, sans bouton dans la barre des taches, traversee par la souris :
    la fenetre garde sa taille, sa position et son contenu, donc les tests de mise en page mesurent la meme chose. Correction centralisee, pas test par test.
 2. **Bureau Windows cache** (`CreateDesktop`). Plus propre en theorie, mais un contexte OpenGL glfw n'est pas garanti sur un autre bureau : ecartee.
 
 ## Conception
 
 - **`engine/discret.py`** : `enabled()` (variable `CASUAL_DISCRET=1`, Windows seulement), `quiet_styles` / `quiet_hwnd` (styles etendus
-  `WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`), `guard_action` + `start_focus_guard` (fil qui rend le premier plan a la fenetre de
+  `WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW` ; pas `WS_EX_NOACTIVATE` : la fenetre n'aurait plus le vrai focus que les tests de touches simulees exigent,
+  comme l'Echap de la fenetre de courbe en CI), `guard_action` + `start_focus_guard` (fil qui rend le premier plan a la fenetre de
   l'utilisateur si une fenetre du processus le prend), `low_priority` (`IDLE_PRIORITY_CLASS`, heritee par les sous-processus).
 - **`engine/window.py`** : sous `discret.enabled()`, la fenetre glfw est creee sans focus (`FOCUSED`, `FOCUS_ON_SHOW` a faux), opacite 0, styles discrets.
 - **`tools/check_gl.py`** : `install_discret()` (sauf `--visible`) : priorite faible, garde du premier plan, variable d'environnement, et sur Tk :
