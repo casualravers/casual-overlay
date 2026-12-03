@@ -19212,7 +19212,7 @@ def main() -> None:
     except ValueError as exc:
         print(f"Options : {exc}")
         sys.exit(2)
-    if not opts["visible"]:
+    if not opts["visible"] and not os.environ.get("CI"):     # sur la CI personne n'est gene, et le mode discret y rend « ridge: Echap ferme la fenetre de courbe » instable
         install_discret()
     from engine import programs as gl_programs
     gl_programs.SHARE = True                  # #272 : les programmes GLSL sont compiles une fois par contexte (llvmpipe : ~7 s chacun), pas a chaque Renderer
