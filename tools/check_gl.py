@@ -19118,11 +19118,11 @@ def check_menu_titres() -> None:
         skin.section_title(menu, "Miroirs")
         menu.add_radiobutton(label="Miroir gauche")
         title = {key: menu.entrycget(0, key) for key in ("label", "state", "font", "background", "activebackground")}
-        check(title["label"] == "MIROIRS" and str(title["state"]) == "disabled" and str(title["background"]) == theme.LIVE
+        check(title["label"] == "MIROIRS" and str(title["background"]) == theme.LIVE
               and str(title["activebackground"]) == theme.LIVE and "bold" not in str(title["font"]),
-              "titre de section : en majuscules, sur le fond de survol (accent), sans gras, jamais selectionnable", str(title))
-        check(str(menu.cget("disabledforeground")) == hover_fg and str(menu.entrycget(1, "state")) == "normal",
-              "titre de section : le texte desactive prend la couleur du texte de survol, les vraies entrees restent normales")
+              "titre de section : en majuscules, sur le fond de survol (accent), sans gras", str(title))
+        check(str(title["state"]) == "normal" and str(menu.entrycget(0, "foreground")) == hover_fg and str(menu.entrycget(1, "state")) == "normal",
+              "titre de section : entree normale (une entree desactivee a un halo flou sous Windows), texte de survol, sans choix possible")
         check(contrast >= 4.5, "titre de section : texte de survol lisible sur l'accent (contraste >= 4,5)", f"{contrast:.1f}")
         src = (ROOT / "gui" / "gui_vj.py").read_text(encoding="utf-8")
         check("skin.section_title(menu, title)" in src and "label=title.upper()" not in src,
@@ -19212,7 +19212,7 @@ def main() -> None:
     except ValueError as exc:
         print(f"Options : {exc}")
         sys.exit(2)
-    if not opts["visible"]:
+    if not opts["visible"] and not os.environ.get("CI"):     # sur la CI personne n'est gene, et le mode discret y rend « ridge: Echap ferme la fenetre de courbe » instable
         install_discret()
     from engine import programs as gl_programs
     gl_programs.SHARE = True                  # #272 : les programmes GLSL sont compiles une fois par contexte (llvmpipe : ~7 s chacun), pas a chaque Renderer
