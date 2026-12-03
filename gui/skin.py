@@ -173,8 +173,10 @@ def section_title(menu: tk.Menu, text: str) -> None:
     l'accent de la palette), sans gras, et reste non selectionnable. L'entree est `disabled` (un clic ne choisit rien) ; sa couleur de texte est
     celle du survol (`disabledforeground` est une option du menu, pas de l'entree : un menu groupe n'a pas d'autre entree desactivee)."""
     hover_bg, hover_fg = str(menu.cget("activebackground")), str(menu.cget("activeforeground"))
-    menu.configure(disabledforeground=hover_fg)
-    menu.add_command(label=text.upper(), state="disabled", background=hover_bg, activebackground=hover_bg, activeforeground=hover_fg)
+    # Entree NORMALE (pas `disabled`) : Windows dessine le texte desactive avec un halo blanc qui le rend flou. Un clic dessus ne
+    # choisit rien (commande vide) et ferme simplement la liste.
+    menu.add_command(label=text.upper(), background=hover_bg, foreground=hover_fg, activebackground=hover_bg,
+                     activeforeground=hover_fg, command=lambda: None)
 
 
 def photo(w: tk.Misc, img: Image.Image) -> ImageTk.PhotoImage:

@@ -39,7 +39,7 @@ Le menu des symetries est le seul a titres grises. Presets : sous-menus par doss
 `check_menu_titres` (Tk) : etat, absence de gras, fond de survol, couleur et contraste (4,9) ; la liste des symetries passe par `section_title`. Rendu reel
 capture d'un menu Tk natif avec la palette de l'appli : bandeaux bleus de survol, texte non gras.
 
-Limite connue : sous Windows, Tk dessine le texte desactive avec un leger halo blanc (relief), visible au zoom. L'eviter demanderait une entree
-« normale » (un clic fermerait alors le menu sans rien choisir) : non retenu.
+Suite : sous Windows, Tk dessine le texte desactive avec un halo blanc qui le rend flou (l'utilisateur n'en veut pas). Le titre est donc une entree
+« normale » aux couleurs de survol, sans halo ; un clic dessus ne choisit rien et ferme la liste.
 
 Non verifie : le rendu dans la vraie fenetre de reglages, sur le bleu de la palette au survol.
