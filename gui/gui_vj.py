@@ -662,7 +662,7 @@ def install(c):
             slider(top, 0, "sensitivity", "Kick", 0.25, 4.0, 0.05, 1.0, "", 1.0,
                    "Sensibilite du detecteur de kick (comme les fleches haut / bas dans la fenetre de rendu) : plus haut = detecte des kicks plus faibles.", dec=2)
             led = vj_ui["led"] = tk.Label(top, text=" \u25cf kick ", bg=a2w.GUI_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 9, "bold"))
-            led.grid(row=0, column=3, columnspan=2, sticky="w", padx=6)
+            led.grid(row=1, column=2, sticky="w", padx=6)
             Tooltip(led, "Voyant : s'allume a chaque kick detecte.")
             sil = tk.IntVar(value=int(float(params["auto_phase"]) >= 0.5))
             cb = tk.Checkbutton(top, text="Phases auto", variable=sil, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
@@ -674,8 +674,13 @@ def install(c):
                         "Les phases sont reconnues a l'energie, aux kicks et a la repartition des frequences ; les seuils s'adaptent au morceau et au micro. "
                         "C'est aussi elles qui lancent la Montee (phase montee) et le Drop (passage au pic) automatiques : flash et retour au normal.")
             phase = tk.Label(top, text="phase : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, anchor="w", font=("Segoe UI", 13, "bold"))
-            phase.grid(row=1, column=3, columnspan=2, sticky="w", padx=6)
+            phase.grid(row=1, column=3, columnspan=3, sticky="w", padx=6)
             vj_ui["phase"] = phase
+            calm_name, _calm_scale = slider(top, (0, 3), "calm_react", "Reactivite IDLE", 0.25, 4.0, 0.05, 1.0, "", 1.0,
+                                            "Reactivite du mode IDLE (le calme) : vitesse a laquelle le visuel passe en ambiance ou en silence quand la musique baisse ou "
+                                            "s'arrete. Plus haut = plus vite, avec des seuils plus hauts : a monter avec un micro (bruit de salle), a laisser a 1 ou "
+                                            "baisser avec une carte son. Sans rapport avec la sensibilite du kick.", dec=2)
+            calm_name.configure(width=15)                       # libelle plus long que les 9 colonnes des autres curseurs ; sur la rangee du Kick : l onglet n a pas de hauteur de reste
 
             def block(row: int, key: str, title: str, tip: str) -> None:
                 """Un bloc d'information : titre en gras, puis un element par ligne, couleur et taille normales (pas le gris attenue)."""

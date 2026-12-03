@@ -499,7 +499,6 @@ def check_gui() -> None:
                                      not any(t.endswith(" au son") for t in label_texts),                                              # (#259) plus de curseurs « au son »
                                      not any(t.startswith("Reactions par reglage") for t in check_texts),                              # ... ni de case a cocher
                                      rien_pills >= 6)                                                                                  # une pastille « Rien » par reglage du halo
-            out["calm_react_ui"] = "Reactivite du calme" in label_texts                                                                  # (#255)
             # (#260) reponse en puissance 2 des curseurs du halo : la position du curseur suit la valeur du reglage dans les deux sens, sans derive d'arrondi
             pos_frames = [w for w in walk(root) if hasattr(w, "pos_var")]
             sv = c["synced"]
@@ -1843,7 +1842,7 @@ def check_gui() -> None:
     cu = out.get("curve_ui", (0, [], 0.0, 0.0, 0))
     check(cu[0] == 5 and cu[1] == [0.0, 0.5, 0.707, 0.707, 1.0] and cu[2] == 1.08 and cu[3] == 0.123 and cu[4] >= 1,
           "halo (#260) : cinq curseurs a reponse en puissance 2 (position <-> valeur dans les deux sens, 0,123 reste 0,123), vitesse du halo sur 0..0,5", str(cu))
-    check(out.get("calm_react_ui") is True, "phases (#255) : le curseur « Reactivite du calme » est dans l'onglet des effets, a cote de la sensibilite du kick")
+    check(out.get("calm_react_ui") is True, "phases (#255) : le curseur « Reactivite IDLE » est dans les reglages VJ (onglet Son), plus dans l'onglet des effets")
     check(out.get("halo_wobble_ui") == (True, True, True, True),
           "halo (#256, #259) : curseurs Irregularite et Vitesse irregul. ; plus de case « Reactions par reglage » ni de curseur « ... au son » ; une pastille « Rien » par reglage",
           str(out.get("halo_wobble_ui")))
@@ -8668,6 +8667,7 @@ def gui_expand_steps(c, s, out) -> None:
     rap_lb = any(w.winfo_class() == "Listbox" and vis(w) for w in walk_(root))
     aff_l = [t for t, _ in shown("Label", 5)]
     aff_b = [t for t, _ in shown("Button", 5)]
+    out["calm_react_ui"] = "Reactivite IDLE" in son_l and "Reactivite du calme" not in son_l   # (#255) le curseur est dans l'onglet Son des reglages VJ
     out["x_tabs250"] = (all(x in son_l for x in ("Sources", "Effets des phases", "Mesures", "SYNCHRO SON / IMAGE")),
                         "ENTREE AUDIO" in son_l,
                         any(t.startswith("Segments") for t in look_l) and any(t.startswith("Cycle") for t in look_l),
