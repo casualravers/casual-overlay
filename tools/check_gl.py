@@ -16036,6 +16036,7 @@ def check_rd_fluide() -> None:
 
 def check_reaction_pure() -> None:
     print("Reaction-diffusion : logique pure (core/reaction.py)")
+    import math
     from core import reaction as rc
     # Ecart des couches (bug : vibration constante) : seul un vrai kick l'ouvre, et il se referme doucement
     noise = [rc.gap_open(0.0, 0.05 + 0.2 * ((i * 7) % 5) / 4.0, 1 / 60) for i in range(60)]
@@ -16043,9 +16044,24 @@ def check_reaction_pure() -> None:
     held = 1.0
     for _ in range(6):
         held = rc.gap_open(held, 0.0, 1 / 60)
-    check(max(noise) == 0.0 and kick == 1.0 and 0.2 < held < 0.9 and rc.gap_open(0.5, 0.5, 0.0) == 0.5,
-          "ecart des couches: le bruit de l'enveloppe (< 0,3) ne l'ouvre pas, un kick l'ouvre net, il se referme en ~0,1 s",
+    check(max(noise) == 0.0 and 0.0 < kick < 0.35 and 0.2 < held < 0.9 and rc.gap_open(0.5, 0.5, 0.0) == 0.5,
+          "ecart des couches: le bruit de l'enveloppe (< 0,3) ne l'ouvre pas, un kick l'ouvre sans saut (attaque lissee), il se referme en ~0,1 s",
           str((max(noise), kick, held)))
+    # Bug #312 (le labyrinthe saute et gresille des que l'ecart est non nul) : l'attaque immediate faisait sauter l'ecart de 0 a 1 en UNE image a
+    # chaque kick (decalage des trois couches x2,5), et des kicks detectes de pres (charleys pris pour des kicks) l'agitaient sans repos.
+    def trace(starts: list[float]) -> list[float]:
+        gap, out = 0.0, []
+        for i in range(240):                                      # 4 s a 60 images / s
+            t = i / 60
+            ago = [t - s for s in starts if t >= s]
+            gap = rc.gap_open(gap, math.exp(-min(ago) / 0.2) if ago else 0.0, 1 / 60)
+            out.append(gap)
+        return out
+    for name, starts in (("kicks a 128 bpm", [0.5 + 0.47 * k for k in range(8)]), ("kicks rapproches", [0.5 + 0.15 * k for k in range(24)])):
+        tr = trace(starts)
+        biggest = max(abs(b - a) for a, b in zip(tr, tr[1:]))
+        check(biggest < 0.35 and max(tr) > 0.6, f"ecart des couches ({name}): jamais de saut d'une image a l'autre, et il s'ouvre quand meme",
+              f"plus gros saut {biggest:.2f}, max {max(tr):.2f}")
     check(rc.feed_kill(0) == rc.SPOTS and rc.feed_kill(1) == rc.MAZE and rc.feed_kill(-3) == rc.SPOTS
           and all(abs(a - (b + c) / 2) < 1e-12 for a, b, c in zip(rc.feed_kill(0.5), rc.SPOTS, rc.MAZE)),
           "forme: taches a 0, labyrinthe a 1, bornee, interpolee")
