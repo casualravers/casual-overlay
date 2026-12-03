@@ -168,6 +168,14 @@ def title(label: tk.Label, color: str, kicker: bool = True) -> None:
                  image=photo(label, img), padx=2 if kicker else 6, pady=3 if kicker else 6)
 
 
+def section_title(menu: tk.Menu, text: str) -> None:
+    """Titre de section d'un menu deroulant groupe (#306) : bandeau sombre, texte en gras bleu clair, jamais selectionnable. L'entree reste
+    `disabled` (un clic ne choisit rien) mais ne ressemble plus a une entree eteinte : la couleur de l'entree desactivee est celle du titre
+    (`disabledforeground` est une option du menu, pas de l'entree : un menu groupe n'a pas d'autre entree desactivee)."""
+    menu.configure(disabledforeground=T.SECTION_FG)
+    menu.add_command(label=text.upper(), state="disabled", font=T.FONT_KICKER, background=T.BG, activebackground=T.BG)
+
+
 def photo(w: tk.Misc, img: Image.Image) -> ImageTk.PhotoImage:
     """PhotoImage de `img`, une seule fois par interpreteur Tk (la racine garde le cache)."""
     root = w._root()

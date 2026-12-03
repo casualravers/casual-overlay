@@ -21,6 +21,13 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
 
 ## Design de la fenetre de reglages (`theme.py`, `skin.py`)
 
+**Titres de section d'un menu deroulant groupe (#306)** : `skin.section_title(menu, texte)` (liste des symetries de l'onglet Look, `gui_vj.sym_menu`) ajoute une entree
+en majuscules, en gras (`T.FONT_KICKER`), sur le fond sombre `T.BG` avec le texte bleu clair `T.SECTION_FG` (contraste 7,6) : un bandeau, sans separateur, au lieu
+d'une entree grisee collee aux autres. L'entree reste `disabled` (jamais selectionnable) ; sa couleur vient de `disabledforeground`, option du MENU (pas de
+l'entree) : un menu groupe n'a donc pas d'autre entree desactivee. Limite Windows : Tk y dessine le texte desactive avec un leger halo blanc (relief), visible
+au zoom. Recensement : c'est le seul menu a titres grises ; presets (sous-menus par dossier), routage et barre des scenes n'ont que des separateurs, et
+« (aucun resultat) » / « (aucun autre set) » sont de vraies entrees desactivees. Verification : `check_menu_titres`. Spec : [docs/plans/2026-12-03-menu-titres-306-design.md](../plans/2026-12-03-menu-titres-306-design.md).
+
 Direction : **sombre sobre, un accent fin par partie** (LIVE bleu `#3b82f6`, OVERLAY violet, SCENES ambre), boutons arrondis, radios en
 anneau, cases a coche, listes a chevron, curseurs a poignee d'accent, titres de section a repere colore.
 - **`theme.py`** (stdlib) : jetons (surfaces `BG` / `PANEL` / `CARD` / `HOVER` / `LINE` / `TROUGH`, texte, accents, rayons, polices) et

@@ -18896,7 +18896,7 @@ PURES = ("check_reader", "check_programmes_partages", "check_features", "check_f
 
 
 SUITE = (
-    "check_reader", "check_programmes_partages", "check_discret", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
+    "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
@@ -19090,6 +19090,41 @@ def check_groupes() -> None:
           "options : lecture de la ligne de commande", str(parsed))
     check(parse_options(["--visible"])["visible"] is True and parse_options([])["visible"] is False,
           "options : --visible garde les fenetres de test visibles (sans lui, mode discret : #304)")
+
+
+def check_menu_titres() -> None:
+    print("Titres de section des menus deroulants groupes (#306)")
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as exc:
+        print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
+        return
+    try:
+        import skin
+        import theme
+
+        def lum(hex_color: str) -> float:
+            chans = [int(hex_color[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in chans]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        hi, lo = sorted((lum(theme.SECTION_FG), lum(theme.BG)), reverse=True)
+        contrast = (hi + 0.05) / (lo + 0.05)
+        menu = tk.Menu(root, tearoff=0)
+        skin.section_title(menu, "Miroirs")
+        menu.add_radiobutton(label="Miroir gauche")
+        title = {key: menu.entrycget(0, key) for key in ("label", "state", "font", "background")}
+        check(title["label"] == "MIROIRS" and str(title["state"]) == "disabled" and "bold" in str(title["font"]) and str(title["background"]) == theme.BG,
+              "titre de section : en majuscules, en gras, sur le fond sombre, jamais selectionnable", str(title))
+        check(str(menu.cget("disabledforeground")) == theme.SECTION_FG and str(menu.entrycget(1, "state")) == "normal",
+              "titre de section : l'entree desactivee prend la couleur du titre (bleu clair), les vraies entrees restent normales")
+        check(contrast >= 4.5, "titre de section : bleu clair lisible sur le fond (contraste >= 4,5)", f"{contrast:.1f}")
+        src = (ROOT / "gui" / "gui_vj.py").read_text(encoding="utf-8")
+        check("skin.section_title(menu, title)" in src and "label=title.upper()" not in src,
+              "liste des symetries : ses titres passent par skin.section_title (plus d'entree grisee en majuscules)")
+    finally:
+        root.destroy()
 
 
 def check_discret() -> None:
