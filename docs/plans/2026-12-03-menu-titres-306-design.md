@@ -7,9 +7,9 @@ en majuscules precedees d'un separateur : grisees et collees aux entrees voisine
 en-tetes, sans passer pour des entrees eteintes.
 
 Criteres de reussite :
-- un titre se distingue d'un coup d'oeil des entrees (fond, graisse, couleur) ;
+- un titre se distingue d'un coup d'oeil des entrees (fond et couleur de survol en permanence, sans gras) ;
 - il n'est jamais selectionnable ;
-- il reste lisible sur la palette (contraste >= 4,5), le survol des vraies entrees aussi ;
+- son texte reste lisible sur le fond d'accent (contraste >= 4,5) ;
 - le choix reste en un clic (pas de sous-menus).
 
 Hors sujet : un menu entierement personnalise ; les menus de presets, de routage et de la barre des scenes (ils n'ont pas de titres grises).
@@ -21,22 +21,23 @@ Le menu des symetries est le seul a titres grises. Presets : sous-menus par doss
 
 ## Approches
 
-1. **Entree de menu natif stylee** (choisie, validee sur apercu dans le chat) : bandeau `T.BG`, gras, bleu clair `T.SECTION_FG`.
+1. **Entree de menu natif stylee** (choisie) : le titre a en permanence l'apparence d'une entree survolee (fond et texte de survol du menu), sans gras.
+   Premiere version (bandeau sombre, gras bleu clair) rejetee par l'utilisateur : le gras est moche.
 2. Sous-menus en cascade : un clic de plus en plein live, ecartes.
 3. Menu entierement personnalise : lourd et fragile pour un seul usage, ecarte.
 
 ## Conception
 
-- `gui/theme.py` : `SECTION_FG = "#7fb0ff"` (contraste 7,6 sur `BG`).
-- `gui/skin.py` : `section_title(menu, texte)` : regle `disabledforeground` du menu a `SECTION_FG` (option du menu, pas de l'entree) et ajoute l'entree
-  `disabled`, en majuscules, `font=T.FONT_KICKER`, `background` et `activebackground` = `T.BG`.
+- `gui/skin.py` : `section_title(menu, texte)` : lit `activebackground` / `activeforeground` du menu (l'accent de la palette), regle `disabledforeground`
+  du menu sur le texte de survol (option du menu, pas de l'entree) et ajoute l'entree `disabled`, en majuscules, `background` = fond de survol. Pas de
+  constante de theme : les couleurs suivent la palette.
 - `gui/gui_vj.py` : `sym_menu` appelle `skin.section_title` et n'ajoute plus de separateur.
 - Reutilisable par toute future liste groupee.
 
 ## Verification
 
-`check_menu_titres` (Tk) : etat, graisse, fond, couleur et contraste ; la liste des symetries passe par `section_title`. Rendu reel capture d'un menu
-Tk natif avec la palette de l'appli : bandeau et gras bien rendus.
+`check_menu_titres` (Tk) : etat, absence de gras, fond de survol, couleur et contraste (4,9) ; la liste des symetries passe par `section_title`. Rendu reel
+capture d'un menu Tk natif avec la palette de l'appli : bandeaux bleus de survol, texte non gras.
 
 Limite connue : sous Windows, Tk dessine le texte desactive avec un leger halo blanc (relief), visible au zoom. L'eviter demanderait une entree
 « normale » (un clic fermerait alors le menu sans rien choisir) : non retenu.

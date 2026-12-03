@@ -169,11 +169,12 @@ def title(label: tk.Label, color: str, kicker: bool = True) -> None:
 
 
 def section_title(menu: tk.Menu, text: str) -> None:
-    """Titre de section d'un menu deroulant groupe (#306) : bandeau sombre, texte en gras bleu clair, jamais selectionnable. L'entree reste
-    `disabled` (un clic ne choisit rien) mais ne ressemble plus a une entree eteinte : la couleur de l'entree desactivee est celle du titre
-    (`disabledforeground` est une option du menu, pas de l'entree : un menu groupe n'a pas d'autre entree desactivee)."""
-    menu.configure(disabledforeground=T.SECTION_FG)
-    menu.add_command(label=text.upper(), state="disabled", font=T.FONT_KICKER, background=T.BG, activebackground=T.BG)
+    """Titre de section d'un menu deroulant groupe (#306) : il a en permanence l'apparence d'une entree SURVOLEE (fond et texte de survol du menu,
+    l'accent de la palette), sans gras, et reste non selectionnable. L'entree est `disabled` (un clic ne choisit rien) ; sa couleur de texte est
+    celle du survol (`disabledforeground` est une option du menu, pas de l'entree : un menu groupe n'a pas d'autre entree desactivee)."""
+    hover_bg, hover_fg = str(menu.cget("activebackground")), str(menu.cget("activeforeground"))
+    menu.configure(disabledforeground=hover_fg)
+    menu.add_command(label=text.upper(), state="disabled", background=hover_bg, activebackground=hover_bg, activeforeground=hover_fg)
 
 
 def photo(w: tk.Misc, img: Image.Image) -> ImageTk.PhotoImage:

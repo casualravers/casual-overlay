@@ -24,7 +24,6 @@ LIVE = "#3b82f6"
 OVERLAY = "#b392ff"
 SCENE = "#ffcf6b"
 ON_ACCENT = "#0b1018"
-SECTION_FG = "#7fb0ff"  # titre de section d'un menu deroulant : bleu clair, lisible sur BG (contraste > 4,5)
 
 # Formes
 RADIUS = 7              # rayon des boutons et champs (px)

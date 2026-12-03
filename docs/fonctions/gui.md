@@ -22,10 +22,10 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
 ## Design de la fenetre de reglages (`theme.py`, `skin.py`)
 
 **Titres de section d'un menu deroulant groupe (#306)** : `skin.section_title(menu, texte)` (liste des symetries de l'onglet Look, `gui_vj.sym_menu`) ajoute une entree
-en majuscules, en gras (`T.FONT_KICKER`), sur le fond sombre `T.BG` avec le texte bleu clair `T.SECTION_FG` (contraste 7,6) : un bandeau, sans separateur, au lieu
-d'une entree grisee collee aux autres. L'entree reste `disabled` (jamais selectionnable) ; sa couleur vient de `disabledforeground`, option du MENU (pas de
-l'entree) : un menu groupe n'a donc pas d'autre entree desactivee. Limite Windows : Tk y dessine le texte desactive avec un leger halo blanc (relief), visible
-au zoom. Recensement : c'est le seul menu a titres grises ; presets (sous-menus par dossier), routage et barre des scenes n'ont que des separateurs, et
+en majuscules qui a **en permanence l'apparence d'une entree survolee** : fond `activebackground` et texte `activeforeground` du menu (l'accent de la palette,
+poses par audio2wave), sans gras (le gras avait ete essaye et juge laid). Un bandeau, sans separateur, au lieu d'une entree grisee collee aux autres.
+L'entree reste `disabled` (jamais selectionnable) ; sa couleur de texte vient de `disabledforeground`, option du MENU (pas de l'entree) : un menu groupe n'a donc
+pas d'autre entree desactivee. Limite Windows : Tk y dessine le texte desactive avec un leger halo blanc (relief), visible au zoom. Recensement : c'est le seul menu a titres grises ; presets (sous-menus par dossier), routage et barre des scenes n'ont que des separateurs, et
 « (aucun resultat) » / « (aucun autre set) » sont de vraies entrees desactivees. Verification : `check_menu_titres`. Spec : [docs/plans/2026-12-03-menu-titres-306-design.md](../plans/2026-12-03-menu-titres-306-design.md).
 
 Direction : **sombre sobre, un accent fin par partie** (LIVE bleu `#3b82f6`, OVERLAY violet, SCENES ambre), boutons arrondis, radios en

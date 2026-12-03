@@ -19101,6 +19101,8 @@ def check_menu_titres() -> None:
         print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
         return
     try:
+        gl.load_live(gl.DEFAULT_A2W_DIR)                          # met le dossier d'audio2wave sur sys.path (module `common`)
+        import common
         import skin
         import theme
 
@@ -19109,17 +19111,19 @@ def check_menu_titres() -> None:
             lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in chans]
             return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
 
-        hi, lo = sorted((lum(theme.SECTION_FG), lum(theme.BG)), reverse=True)
+        hover_fg = common.readable_fg(theme.LIVE)               # les couleurs de survol que pose audio2wave (`*Menu.activeBackground` / `activeForeground`)
+        hi, lo = sorted((lum(hover_fg), lum(theme.LIVE)), reverse=True)
         contrast = (hi + 0.05) / (lo + 0.05)
-        menu = tk.Menu(root, tearoff=0)
+        menu = tk.Menu(root, tearoff=0, activebackground=theme.LIVE, activeforeground=hover_fg)
         skin.section_title(menu, "Miroirs")
         menu.add_radiobutton(label="Miroir gauche")
-        title = {key: menu.entrycget(0, key) for key in ("label", "state", "font", "background")}
-        check(title["label"] == "MIROIRS" and str(title["state"]) == "disabled" and "bold" in str(title["font"]) and str(title["background"]) == theme.BG,
-              "titre de section : en majuscules, en gras, sur le fond sombre, jamais selectionnable", str(title))
-        check(str(menu.cget("disabledforeground")) == theme.SECTION_FG and str(menu.entrycget(1, "state")) == "normal",
-              "titre de section : l'entree desactivee prend la couleur du titre (bleu clair), les vraies entrees restent normales")
-        check(contrast >= 4.5, "titre de section : bleu clair lisible sur le fond (contraste >= 4,5)", f"{contrast:.1f}")
+        title = {key: menu.entrycget(0, key) for key in ("label", "state", "font", "background", "activebackground")}
+        check(title["label"] == "MIROIRS" and str(title["state"]) == "disabled" and str(title["background"]) == theme.LIVE
+              and str(title["activebackground"]) == theme.LIVE and "bold" not in str(title["font"]),
+              "titre de section : en majuscules, sur le fond de survol (accent), sans gras, jamais selectionnable", str(title))
+        check(str(menu.cget("disabledforeground")) == hover_fg and str(menu.entrycget(1, "state")) == "normal",
+              "titre de section : le texte desactive prend la couleur du texte de survol, les vraies entrees restent normales")
+        check(contrast >= 4.5, "titre de section : texte de survol lisible sur l'accent (contraste >= 4,5)", f"{contrast:.1f}")
         src = (ROOT / "gui" / "gui_vj.py").read_text(encoding="utf-8")
         check("skin.section_title(menu, title)" in src and "label=title.upper()" not in src,
               "liste des symetries : ses titres passent par skin.section_title (plus d'entree grisee en majuscules)")
