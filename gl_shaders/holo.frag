@@ -104,10 +104,11 @@ void main() {
         v = clamp(v + WOBBLE_AMP * (min(amount, 1.0) + WOBBLE_EXTRA * e) * m * n, 0.0, 1.0);
     }
     // Vague de lettres (#199) : le halo d'une lettre suit son fondu. Sans cela il apparaissait d'un coup des que l'alpha de la lettre passait le seuil
-    // des graines (holo_jfa.frag) et disparaissait de meme : il clignotait lettre par lettre et cachait la vague. Le rang de la lettre la plus proche
-    // est estime par la position de la graine dans le texte (rang = position gauche -> droite entre la premiere et la derniere lettre).
+    // des graines (holo_jfa.frag) et disparaissait de meme : il clignotait lettre par lettre et cachait la vague. Le rang se lit a la position du PIXEL
+    // (rang = position gauche -> droite entre la premiere et la derniere lettre), pas a celle de sa graine la plus proche (#311) : une lettre encore pale
+    // qui passait le seuil des graines volait d'un coup les pixels de sa voisine deja allumee, attenuee selon SON rang (presque zero) : le halo clignotait.
     if (u_ola.x > 0.5) {
-        float rank = clamp(((s.x - u_ola_x.x) / max(u_ola_x.y, 0.0001) + 0.5 - u_ola_x.z) / max(u_ola_x.w - u_ola_x.z, 0.0001), 0.0, 1.0);
+        float rank = clamp(((v_uv.x - u_ola_x.x) / max(u_ola_x.y, 0.0001) + 0.5 - u_ola_x.z) / max(u_ola_x.w - u_ola_x.z, 0.0001), 0.0, 1.0);
         v *= ola_alpha(rank, u_ola.y, u_ola.z, u_ola.w);
     }
     vec2 g = d > 0.0001 ? vec2(dv.x * aspect, dv.y) / d : vec2(0.0);   // direction du gradient de v dans l'espace uv (v croit vers le sujet)
