@@ -168,6 +168,15 @@ def title(label: tk.Label, color: str, kicker: bool = True) -> None:
                  image=photo(label, img), padx=2 if kicker else 6, pady=3 if kicker else 6)
 
 
+def section_title(menu: tk.Menu, text: str) -> None:
+    """Titre de section d'un menu deroulant groupe (#306) : il a en permanence l'apparence d'une entree SURVOLEE (fond et texte de survol du menu,
+    l'accent de la palette), sans gras, et reste non selectionnable. L'entree est `disabled` (un clic ne choisit rien) ; sa couleur de texte est
+    celle du survol (`disabledforeground` est une option du menu, pas de l'entree : un menu groupe n'a pas d'autre entree desactivee)."""
+    hover_bg, hover_fg = str(menu.cget("activebackground")), str(menu.cget("activeforeground"))
+    menu.configure(disabledforeground=hover_fg)
+    menu.add_command(label=text.upper(), state="disabled", background=hover_bg, activebackground=hover_bg, activeforeground=hover_fg)
+
+
 def photo(w: tk.Misc, img: Image.Image) -> ImageTk.PhotoImage:
     """PhotoImage de `img`, une seule fois par interpreteur Tk (la racine garde le cache)."""
     root = w._root()

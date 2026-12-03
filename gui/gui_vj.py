@@ -517,8 +517,7 @@ def install(c):
 
             for title, items in SYM_GROUPS:
                 if title:
-                    menu.add_separator()
-                    menu.add_command(label=title.upper(), state="disabled")
+                    skin.section_title(menu, title)
                 for text, value in items:
                     menu.add_radiobutton(label=text, variable=var, value=value, command=chosen)
             var.trace_add("write", lambda *_a: shown.set(names.get(int(var.get() or 0), "Aucune")))
