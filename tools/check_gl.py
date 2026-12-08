@@ -1206,6 +1206,7 @@ def check_gui() -> None:
                     gui_rec_steps(c, s, out)
                     gui_clips_steps(c, s, out)
                     gui_spout_steps(c, s, out)
+                    gui_gpu_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1646,6 +1647,13 @@ def check_gui() -> None:
     hs = sg.get("heights") or {}
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
+    gg = out.get("gpu_gui") or {}
+    muted = gg.get("none", ("", ""))[1]
+    check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
+          and gg.get("warn") == ("GPU 9 / 17 ms", "#ff9f1c") and gg.get("over") == ("GPU 9 / 17 ms", "#ff5a4d") and muted not in ("#4cd964", "#ff9f1c", "#ff5a4d"),
+          "barre des scenes (GUI): voyant du budget GPU (#318) : gris « GPU -- » sans niveau, vert / orange / rouge selon le niveau publie par la boucle GL", str(gg))
+    check(gg.get("big") == "GPU 123 / 17 ms" and len(gg.get("widths") or (1, 2)) == 1,
+          "barre des scenes (GUI): le voyant du budget GPU garde sa largeur quel que soit le texte (les boutons ne bougent pas)", str(gg.get("widths")))
     cg = out.get("clips_gui") or {}
     check(cg.get("toggle") == (0.0, 1.0, 0.0), "onglet Rec (GUI): la case « Extraits automatiques » ecrit rec_clips (desactivee par defaut)", str(cg.get("toggle")))
     check(cg.get("empty") == (0, "") and cg.get("analysing") == (0, "Extraits : analyse...")
@@ -9936,6 +9944,38 @@ def gui_rec_steps(c, s, out) -> None:
     ui["rec_dir_var"].set(saved["rec_dir"])
     nb.select(0)
     root.update()
+
+
+def gui_gpu_steps(c, s, out) -> None:
+    """Barre des scenes : voyant du budget GPU (#318) : gris sans niveau, vert / orange / rouge selon `status["gpu_level"]`, largeur fixe."""
+    root = c["root"]
+    ui = c["vj_ui"]
+    lbl, tick = ui.get("gpu"), ui.get("gpu_tick")
+    if lbl is None or tick is None:
+        out["gpu_gui"] = {"missing": True}
+        return
+    saved = {k: s.status.get(k) for k in ("gpu_level", "gpu_ms", "gpu_budget_ms")}
+
+    def show(level, ms=9.2, budget=16.7):
+        s.status.pop("gpu_level", None)
+        if level:
+            s.status["gpu_level"] = level
+        s.status["gpu_ms"], s.status["gpu_budget_ms"] = ms, budget
+        tick()
+        root.update_idletasks()
+        return str(lbl.cget("text")), str(lbl.cget("fg")), lbl.winfo_reqwidth()
+
+    none, ok, warn, over = show(None), show("ok"), show("warn"), show("over")
+    big = show("ok", ms=123.4)
+    back = show(None)
+    out["gpu_gui"] = {"none": none[:2], "ok": ok[:2], "warn": warn[:2], "over": over[:2], "big": big[0], "back": back[:2],
+                      "widths": {none[2], ok[2], warn[2], over[2], big[2], back[2]}}
+    for key, val in saved.items():
+        if val is None:
+            s.status.pop(key, None)
+        else:
+            s.status[key] = val
+    tick()
 
 
 def gui_spout_steps(c, s, out) -> None:

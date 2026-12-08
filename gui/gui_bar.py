@@ -195,6 +195,12 @@ def install(c):
         kick = tk.Label(scene_bar, text="\u25cf -- BPM", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 11, "bold"), width=22, anchor="w")
         kick.pack(side="right", padx=(2, 8), pady=5)
         vj_ui["kick"] = kick
+        gpu = tk.Label(scene_bar, text="GPU --", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 9, "bold"), width=15, anchor="e")      # largeur fixe : le texte ne decale rien
+        gpu.pack(side="right", padx=(2, 2), pady=5)
+        vj_ui["gpu"] = gpu
+        Tooltip(gpu, "Budget GPU (temps moyen par image / temps disponible), en direct. Vert : large marge (moins de 70 % du budget). Orange : on approche de la "
+                     "limite (de 70 % a 90 %). Rouge : budget depasse, l'image va saccader (meme alerte que le message « GPU trop charge »). Gris : pas de mesure "
+                     "(projection arretee ou enregistrement en cours). La meme couleur se retrouve dans une barre du HUD (touche H).")
         Tooltip(kick, "Voyant de kick : le rond s'allume a chaque kick detecte par l'analyse audio. A droite, le BPM estime a partir des kicks, en gros et "
                       "en clair des qu'il est fiable (il faut environ 6 kicks reguliers, soit 5 secondes de musique) ; '-- BPM' sinon. 'cassure' / 'MONTEE' "
                       "quand l'analyse repere une baisse des basses / une montee. Le meme BPM sert au tempo auto et est repris dans le titre de la fenetre.")

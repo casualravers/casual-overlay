@@ -47,3 +47,10 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   rectangle du logo agrandi du rayon du contour (alpha nul au-dela, cellules et fonte comprises) ; une cellule candidate
   ne coute plus qu'un hachage (`chash3`). Un shader de mesure : `--synthetic --stats --max-seconds 13` avec les
   reglages voulus (`load_params` remplacable par un script).
+- **Budget GPU visible en live** (#318, spec `docs/plans/2026-12-08-budget-gpu-318-design.md`) : la charge n'est plus visible seulement en alerte. `core/gpu_level.py`
+  (pur) calcule le niveau a chaque mesure : **vert** sous 70 % du budget, **orange** de 70 a 90 % (retombe sous 65 %, hysterese), **rouge** = l'alerte de `PerfGuard`
+  (`PerfGuard.active`, donc apres ses 2 s : jamais rouge avant le message « GPU trop charge »). La boucle GL le publie dans `s.status["gpu_level"]` (avec
+  `gpu_ms` / `gpu_budget_ms`) et dans `Renderer.gpu_level` / `gpu_ratio` ; **rien pendant un enregistrement** (autre budget) ni projection fermee (le `finally` le
+  retire). Deux affichages qui ne font que le lire : le **voyant `GPU 9 / 17 ms`** de la barre des scenes (a gauche du voyant de kick, `width=15` fixe,
+  `gui_bar.py` + `gpu_tick` dans `gui_vj.py`, gris `GPU --` sans niveau) et une **sixieme barre du HUD** (touche H, `post.frag` : hauteur = temps / budget, memes trois
+  couleurs ; uniforms `u_gpu_ratio` et `u_gpu_level`, -1 = pas de barre). Non verifie sans materiel : la lisibilite des couleurs sur le videoprojecteur.

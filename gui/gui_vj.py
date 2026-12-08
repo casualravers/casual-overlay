@@ -6,8 +6,11 @@ arrivent par le contexte `c` (`install(c)`), ceux que le reste de la fenetre uti
 from __future__ import annotations
 
 BPM_LABEL_W = 30                       # « 120 BPM auto  1 auto (reprise) » : le plus long texte du voyant BPM (onglet Masters)
+# couleurs du voyant du budget GPU (#318) : vert / orange / rouge (le rouge est celui des alertes du statut, `gui_audio.ALERT_FG`)
+GPU_COLORS = {"ok": "#4cd964", "warn": "#ff9f1c", "over": "#ff5a4d"}
 from core import bestof as core_bo
 from core import explain
+from core import gpu_level as core_gpu
 from core import highlights as core_hl
 from core import recording as core_rec
 from core import scenes
@@ -1392,6 +1395,27 @@ def install(c):
             pass
 
     ui_every("kick", 50, kick_tick, first_ms=300)
+
+    def gpu_tick() -> None:
+        """Voyant du budget GPU (#318) : `GPU 9 / 17 ms` en vert / orange / rouge (niveau publie par la boucle GL), gris sans mesure."""
+        lbl = vj_ui.get("gpu")
+        try:
+            if lbl is not None and lbl.winfo_exists():
+                st = s.status
+                level = st.get("gpu_level")
+                text = core_gpu.label(float(st.get("gpu_ms", 0.0)), float(st.get("gpu_budget_ms", 0.0))) if level else "GPU --"
+                color = GPU_COLORS.get(level, a2w.GUI_MUTED_FG)
+                if lbl.cget("text") != text:
+                    lbl.configure(text=text)
+                if str(lbl.cget("fg")) != color:
+                    lbl.configure(fg=color)
+        except tk.TclError:
+            vj_ui.pop("gpu", None)
+        except Exception:
+            pass
+
+    vj_ui["gpu_tick"] = gpu_tick
+    ui_every("gpu", 250, gpu_tick, first_ms=500)
 
     def rhythm_tick() -> None:
         try:
