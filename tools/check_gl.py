@@ -1650,6 +1650,7 @@ def check_gui() -> None:
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
     b3 = out.get("bar327") or {}
+    print(f"  (barre #327 : {b3})")                                  # le detail reste visible dans le journal meme quand la verification est relancee seule
     check(b3.get("strip", 0) >= 300 and b3.get("no_scenes_title") and b3.get("one_row") and b3.get("menu") and b3.get("menu_extend") and b3.get("menu_vj") and b3.get("no_old"),
           "barre des scenes (#327) : a 960 px la bande des touches garde au moins 300 px, plus de titre « SCENES », une seule ligne, menu « ≡ » (Etendre / Reduire + reglages VJ)",
           str(b3))
