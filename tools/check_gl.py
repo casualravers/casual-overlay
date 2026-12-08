@@ -15247,11 +15247,13 @@ def check_bg_labyrinthe() -> None:
         p = dict(base, **kw)
         fbo = fbo_for(size)
         rr = rr or gl.Renderer(ctx, size, None)
-        t0 = clock.get(id(rr), 0.0)
+        # L'heure suit le Renderer lui-meme (pas `id(rr)` : un id reutilise donnait a un rendu neuf l'heure d'un ancien, et depuis que 30 pas par image
+        # passent (#319) un decalage d'horloge fait basculer le nombre de pas par image a l'unite : l'image change un peu, selon la memoire du processus)
+        t0 = getattr(rr, "_check_t", 0.0)
         for i in range(frames):
             st = state(i) if callable(state) else state
             rr.draw(fbo, size, st, p, t0 + 0.05 * i)
-        clock[id(rr)] = t0 + 0.05 * frames
+        rr._check_t = t0 + 0.05 * frames
         return rr, read_target(ctx, fbo, size).astype(int)
 
     r1, a = run()
