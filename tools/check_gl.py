@@ -18975,7 +18975,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure")
+         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
 
 
 SUITE = (
@@ -18990,7 +18990,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19228,6 +19228,23 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_gpu_level_pure() -> None:
+    print("Budget GPU visible (#318) : niveaux vert / orange / rouge (core/gpu_level.py)")
+    from core import gpu_level as g
+    check(g.level(0, 16.7, False) is None and g.level(5, 0, False) is None and g.level(-1, 16.7, True) is None,
+          "Budget GPU : sans mesure (temps ou budget nul) pas de niveau, pas de division par zero")
+    check(g.level(5, 16.7, False) == g.OK and g.level(11.69, 16.7, False) == g.WARN and g.level(11.0, 16.7, False) == g.OK,
+          "Budget GPU : vert sous 70 % du budget, orange des 70 %")
+    check(g.level(11.0, 16.7, False, prev=g.WARN) == g.WARN and g.level(10.5, 16.7, False, prev=g.WARN) == g.OK,
+          "Budget GPU : hysterese a la descente (orange tenu jusqu'a 65 %), la couleur ne clignote pas")
+    check(g.level(15.5, 16.7, True) == g.OVER and g.level(15.5, 16.7, False) == g.WARN and g.level(12.0, 16.7, False, prev=g.OVER) == g.WARN,
+          "Budget GPU : rouge seulement quand l'alerte de PerfGuard est levee (delai de 2 s), jamais avant")
+    check(abs(g.ratio(8.35, 16.7) - 0.5) < 1e-9 and g.ratio(5, 0) == 0.0 and g.INDEX == {g.OK: 0, g.WARN: 1, g.OVER: 2},
+          "Budget GPU : rapport temps / budget (0 sans budget) et indices pour le shader")
+    check(g.label(9.2, 16.7) == "GPU 9 / 17 ms" and g.label(0, 16.7) == "GPU --" and g.label(123.4, 16.7) == "GPU 123 / 17 ms",
+          "Budget GPU : libelle du voyant (entiers), 'GPU --' sans mesure")
 
 
 def check_spout_render() -> None:
