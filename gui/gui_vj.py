@@ -482,7 +482,7 @@ def install(c):
             b.grid(**grid)
             return b
 
-        def radios(f, key, choices, row, col=0, span=6, tip="", on_change=None) -> None:
+        def radios(f, key, choices, row, col=0, span=6, tip="", on_change=None) -> tk.Frame:
             holder = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
             holder.grid(row=row, column=col, columnspan=span, sticky="w", padx=6, pady=(2, 0))
             cur = params.get(key, 0)
@@ -496,6 +496,7 @@ def install(c):
                 rb.pack(side="left", padx=2)
                 if tip:
                     Tooltip(rb, tip)
+            return holder
 
         def sym_menu(f, row: int) -> None:
             """Liste deroulante groupee des symetries (#267) : le libelle du bouton suit `comp_sym` (aussi quand la panique ou une memoire le change)."""
@@ -1013,6 +1014,26 @@ def install(c):
             bo_label = tk.Label(f, text="", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", width=60)
             bo_label.grid(row=9, column=0, columnspan=6, sticky="w", padx=6)
             vj_ui["bestof_label"] = bo_label
+
+            # Sortie Spout (#316) : l'image de la projection partagee avec MadMapper & co (meme PC), a une taille fixe independante de la fenetre. Ligne de largeur
+            # fixe (libelles fixes) : rien ne bouge. Grisee, avec la raison dans l'infobulle, sans SpoutGL ou hors Windows.
+            from core import spout as core_spout
+            from engine.spout import SpoutSender
+            spout_ok = SpoutSender.available()
+            spout_row = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+            spout_row.grid(row=10, column=0, columnspan=6, sticky="we", padx=0, pady=(8, 0))
+            spout_tip = ("Partage l'image de la projection avec un autre logiciel de ce PC (MadMapper...) par Spout : source « " + core_spout.SENDER_NAME + " », sans latence "
+                         "ni capture d'ecran. La taille est fixe, independante de la fenetre (qui peut etre reduite ou cachee). Pendant un enregistrement, l'image envoyee prend le "
+                         "format de l'enregistrement : evite d'enregistrer pendant un mapping. Sauve avec les reglages, jamais dans un preset ni une scene.")
+            if not spout_ok:
+                spout_tip += " INDISPONIBLE : module SpoutGL absent (pip install SpoutGL) ou systeme non Windows."
+            spout_cb = toggle(spout_row, "spout_on", "Sortie Spout", spout_tip, row=0, column=0, sticky="w", padx=6)
+            spout_sizes = radios(spout_row, "spout_size", tuple((core_spout.label(k), k) for k in core_spout.SIZES), row=0, col=1, span=3, tip=spout_tip)
+            if not spout_ok:
+                spout_cb.configure(state="disabled")
+                for rb in spout_sizes.winfo_children():
+                    rb.configure(state="disabled")
+            vj_ui["spout_check"], vj_ui["spout_sizes"] = spout_cb, spout_sizes
             rec_refresh()
 
         new_tab("Rec", fill_8)

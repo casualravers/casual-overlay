@@ -1,6 +1,8 @@
 """Dependances facultatives : importees une fois, `None` si absentes (`MISSING` liste les paquets a installer)."""
 from __future__ import annotations
 
+import sys
+
 MISSING: list[str] = []
 
 
@@ -20,3 +22,17 @@ PIL_Image = _optional_import("PIL.Image", "Pillow")
 PIL_ImageDraw = _optional_import("PIL.ImageDraw", "Pillow")
 PIL_ImageFont = _optional_import("PIL.ImageFont", "Pillow")
 PIL_ImageOps = _optional_import("PIL.ImageOps", "Pillow")
+
+
+def _spout():
+    """SpoutGL (sortie Spout, #316) : Windows seulement et FACULTATIF : absent, il n'est jamais dans `MISSING` (le programme demarre sans)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import SpoutGL
+        return SpoutGL
+    except Exception:
+        return None
+
+
+SpoutGL = _spout()

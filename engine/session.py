@@ -197,6 +197,7 @@ class Session:
         self.preview_requests: queue.SimpleQueue = queue.SimpleQueue()  # chemins de fichiers d'apercu a ecrire (GUI -> fil GL, voir engine.preview)
         self.remote_requests: queue.SimpleQueue = queue.SimpleQueue()   # commandes validees de la telecommande telephone (fil HTTP -> fil Tk, voir gui_remote)
         self.recording = None              # RecordingControl de la boucle GL (engine.recorder) tant que la projection est ouverte
+        self.spout = None                  # SpoutControl de la boucle GL (engine.spout, #316) tant que la projection est ouverte
         self.brain = BrainLog()            # visualizer du cerveau (#192) : journal unique, publie par le fil audio, le rendu et la GUI
         analyzer = getattr(audio, "analyzer", None)
         if analyzer is not None:

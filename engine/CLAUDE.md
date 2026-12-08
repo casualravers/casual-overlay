@@ -8,7 +8,7 @@ Avant de modifier un module, lis sa fiche :
 - `video.py`, `reaction.py` : [docs/fonctions/fond.md](../docs/fonctions/fond.md) ; `video.py` (ProducerManager) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
 - `native_modes.py`, `sphere_mode.py` : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
 - `preview.py` : [docs/fonctions/scenes-vj.md](../docs/fonctions/scenes-vj.md)
-- `doodle_feed.py`, `recorder.py`, `remote.py` : [docs/fonctions/medias-externes.md](../docs/fonctions/medias-externes.md)
+- `doodle_feed.py`, `recorder.py`, `remote.py`, `spout.py` (sortie Spout, #316) : [docs/fonctions/medias-externes.md](../docs/fonctions/medias-externes.md)
 - `discret.py` (mode discret des verifications : fenetres transparentes, sans focus, priorite faible, #304) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `diagnostics.py`, `deps.py` (dependances facultatives, `MISSING`), `programs.py` (programmes GLSL partages dans les tests, #272) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `audio.py` (`_publish_brain`), `render.py` (`_brain_publish`, `brain_cause`), `session.py` (`Session.brain`) : publications du visualizer du cerveau (#192) : [docs/fonctions/cerveau.md](../docs/fonctions/cerveau.md)

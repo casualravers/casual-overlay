@@ -1205,6 +1205,7 @@ def check_gui() -> None:
                     gui_macro_scroll_steps(c, s, out)
                     gui_rec_steps(c, s, out)
                     gui_clips_steps(c, s, out)
+                    gui_spout_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1637,6 +1638,14 @@ def check_gui() -> None:
           "bouton REC de la barre (a la place de PANIQUE): grise projection fermee, temps ecoule pendant l'enregistrement, un clic envoie la commande", str(rg.get("bar")))
     check(rg.get("palette") == (True, "Enregistrement : demarrer / arreter", "rec") and rg.get("help") and rg.get("tab_icon"),
           "onglet Rec (GUI): commande de la palette Ctrl+K, touche E dans l'aide, icone de l'onglet", str((rg.get("palette"), rg.get("help"), rg.get("tab_icon"))))
+    sg = out.get("spout_gui") or {}
+    check(sg.get("state") and sg["state"][0] == sg["state"][1] and sg.get("labels") == ["1280x720", "1920x1080", "2560x1440"]
+          and (sg.get("toggled") in (None, (0.0, 1.0, 0.0, "hd", "qhd"))) and (sg["state"][0] != "normal" or sg.get("toggled") is not None),
+          "onglet Rec (GUI): ligne « Sortie Spout » (#316) : la case ecrit spout_on (coupee par defaut), les tailles ecrivent spout_size, grisee sans SpoutGL ou hors Windows",
+          str((sg.get("state"), sg.get("toggled"), sg.get("labels"))))
+    hs = sg.get("heights") or {}
+    check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
+          "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
     cg = out.get("clips_gui") or {}
     check(cg.get("toggle") == (0.0, 1.0, 0.0), "onglet Rec (GUI): la case « Extraits automatiques » ecrit rec_clips (desactivee par defaut)", str(cg.get("toggle")))
     check(cg.get("empty") == (0, "") and cg.get("analysing") == (0, "Extraits : analyse...")
@@ -9925,6 +9934,53 @@ def gui_rec_steps(c, s, out) -> None:
     for key, val in saved.items():
         params[key] = val
     ui["rec_dir_var"].set(saved["rec_dir"])
+    nb.select(0)
+    root.update()
+
+
+def gui_spout_steps(c, s, out) -> None:
+    """Onglet « Rec » : ligne « Sortie Spout » (#316) : case (spout_on), tailles (spout_size), grisee sans SpoutGL, sans agrandir le panneau."""
+    root, params = c["root"], s.params
+    ui = c["vj_ui"]
+    nb = ui["tabs"][0]
+    names = [nb.tab(i, "text") for i in range(nb.index("end"))]
+    heights = {}
+    for i, name in enumerate(names):
+        nb.select(i)
+        root.update_idletasks()
+        heights[name] = nb.nametowidget(nb.select()).winfo_reqheight()
+    nb.select(names.index("Rec"))
+    root.update()
+
+    def walk_(w):
+        yield w
+        for ch in w.winfo_children():
+            yield from walk_(ch)
+
+    def widget(cls, text):
+        return next((w for w in walk_(nb.nametowidget(nb.select())) if w.winfo_class() == cls and w.cget("text") == text), None)
+    from engine.spout import SpoutSender
+    saved = {k: params.get(k) for k in ("spout_on", "spout_size")}
+    cb = widget("Checkbutton", "Sortie Spout")
+    state = str(cb.cget("state"))
+    expected = "normal" if SpoutSender.available() else "disabled"
+    toggled = None
+    if state == "normal":
+        start = float(params.get("spout_on", 0.0))
+        cb.invoke()
+        on = float(params["spout_on"])
+        cb.invoke()
+        toggled = (start, on, float(params["spout_on"]))
+        widget("Radiobutton", "1280x720").invoke()
+        hd = params["spout_size"]
+        widget("Radiobutton", "2560x1440").invoke()
+        toggled += (hd, params["spout_size"])
+    radio_states = {str(rb.cget("state")) for rb in ui["spout_sizes"].winfo_children()}
+    out["spout_gui"] = {"state": (state, expected), "toggled": toggled, "radios": radio_states, "labels": [rb.cget("text") for rb in ui["spout_sizes"].winfo_children()],
+                        "heights": heights}
+    for key, val in saved.items():
+        if val is not None:
+            params[key] = val
     nb.select(0)
     root.update()
 
@@ -18919,7 +18975,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret")
+         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure")
 
 
 SUITE = (
@@ -18934,7 +18990,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19156,6 +19212,165 @@ def check_menu_titres() -> None:
               "liste des symetries : ses titres passent par skin.section_title (plus d'entree grisee en majuscules)")
     finally:
         root.destroy()
+
+
+def check_spout_pure() -> None:
+    print("Sortie Spout (#316) : tailles et reglages (core/spout.py)")
+    from core import params_schema as ps
+    from core import spout
+    check(spout.SENDER_NAME == "casual-overlay" and spout.DEFAULT_SIZE == "fullhd" and spout.size_of("fullhd") == (1920, 1080)
+          and spout.size_of("hd") == (1280, 720) and spout.size_of("qhd") == (2560, 1440) and spout.size_of("x") == spout.size_of(spout.DEFAULT_SIZE),
+          "Spout : expediteur casual-overlay, tailles 1280x720 / 1920x1080 (defaut) / 2560x1440, cle inconnue = defaut")
+    check(all(w * 9 == h * 16 for w, h in spout.SIZES.values()) and spout.label("hd") == "1280x720" and spout.label("x") == "1920x1080",
+          "Spout : toutes les tailles en 16:9 (pas de rognage), libelle LARGEURxHAUTEUR")
+    check(ps.BY_KEY["spout_on"].default == 0.0 and ps.BY_KEY["spout_size"].default == "fullhd"
+          and all(ps.BY_KEY[k].scope == "device" for k in ("spout_on", "spout_size")),
+          "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
+    check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
+          "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_spout_render() -> None:
+    """Sortie Spout (#316) : `SpoutControl`, ce que la boucle GL appelle, avec un contexte standalone et un FAUX expediteur : cible hors ecran a la taille fixe,
+    un seul `draw` par image, copie vers la fenetre, enregistrement prioritaire (Spout envoie son image), arrets propres, erreurs sans exception."""
+    print("Sortie Spout : cible hors ecran, envoi, enregistrement, erreurs")
+    import types
+    import engine.spout as es
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    WIN = (640, 360)
+    params = dict(gl.DEFAULT_PARAMS) | {"bg_mode": "pattern", "bg_palette": "duo", "auto_phase": 0, "holo_on": 0.0}
+
+    class FakeSender:
+        def __init__(self, open_ok=True, send_ok=True):
+            self.open_ok, self.send_ok, self.opened, self.sent, self.closed = open_ok, send_ok, [], [], 0
+
+        def open(self, name):
+            self.opened.append(name)
+            return self.open_ok
+
+        def send(self, texture_id, size):
+            self.sent.append((texture_id, tuple(size)))
+            return self.send_ok
+
+        def close(self):
+            self.closed += 1
+
+    def make(**kw):
+        s = types.SimpleNamespace(status={})
+        renderer = gl.Renderer(ctx, (320, 180), None)
+        calls = {"n": 0}
+        real_draw = renderer.draw
+
+        def counting(*a, **k):
+            calls["n"] += 1
+            return real_draw(*a, **k)
+        renderer.draw = counting
+        fake = FakeSender(**{k: v for k, v in kw.items() if k in ("open_ok", "send_ok")})
+        ctl = es.SpoutControl(s, ctx, renderer, sender_factory=lambda: fake, available=kw.get("available", lambda: True))
+        win = ctx.framebuffer(color_attachments=[ctx.texture(WIN, 4)])
+        return s, ctl, renderer, fake, win, calls
+
+    def frame(ctl, renderer, win, calls, p, rec_active=False, rec_source=None, rec_target=None):
+        target, size = (rec_target, rec_target.size) if rec_active else (win, WIN)
+        target, size = ctl.frame_target(p, target, size, rec_active)
+        renderer.draw(target, size, {"bass": 0.5, "mid": 0.4, "high": 0.3, "rms": 0.5, "beat": 0.0, "since_beat": 1.0}, p, 1.0)
+        ctl.after_draw(win, WIN, rec_source)
+        return target, size
+
+    # sortie coupee : la fenetre est la cible, rien n'est envoye
+    s, ctl, renderer, fake, win, calls = make()
+    target, size = frame(ctl, renderer, win, calls, params | {"spout_on": 0.0})
+    check(target is win and size == WIN and fake.sent == [] and fake.opened == [] and not ctl.active and calls["n"] == 1,
+          "Spout coupe : la fenetre est la cible, aucun expediteur ouvert, aucun envoi")
+    # sortie activee : cible 1920x1080, un envoi par image, copie dans la fenetre
+    on = params | {"spout_on": 1.0, "spout_size": "fullhd"}
+    target, size = frame(ctl, renderer, win, calls, on)
+    check(target is not win and size == (1920, 1080) and fake.opened == ["casual-overlay"] and len(fake.sent) == 1 and fake.sent[0][1] == (1920, 1080)
+          and ctl.active and calls["n"] == 2, "Spout actif : cible 1920x1080, expediteur casual-overlay ouvert, une image envoyee, un seul draw", str((size, fake.opened, fake.sent)))
+    pix = np.frombuffer(win.read(components=3, alignment=1), np.uint8).reshape(WIN[1], WIN[0], 3)
+    check(int(pix[WIN[1] // 2, WIN[0] // 2].max()) > 0 or int(pix.max()) > 0, "Spout actif : la fenetre recoit une copie de l'image (pas noire)")
+    # taille changee : cible recreee, expediteur conserve
+    target, size = frame(ctl, renderer, win, calls, on | {"spout_size": "hd"})
+    check(size == (1280, 720) and fake.sent[-1][1] == (1280, 720) and fake.opened == ["casual-overlay"] and fake.closed == 0,
+          "Spout : changer la taille recree la cible (1280x720) sans rouvrir l'expediteur")
+    # enregistrement actif : cible de l'enregistrement, Spout envoie SON image, sans copie vers la fenetre
+    rec_tex = ctx.texture((320, 568), 4)
+    rec_fbo = ctx.framebuffer(color_attachments=[rec_tex])
+    n_before = len(fake.sent)
+    target, size = frame(ctl, renderer, win, calls, on, rec_active=True, rec_source=(rec_tex, (320, 568)), rec_target=rec_fbo)
+    check(target is rec_fbo and fake.sent[n_before:] == [(rec_tex.glo, (320, 568))],
+          "Spout + enregistrement : l'enregistrement garde la cible, Spout envoie l'image de l'enregistrement a sa taille", str(fake.sent[n_before:]))
+    target, size = frame(ctl, renderer, win, calls, on | {"spout_size": "hd"})
+    check(size == (1280, 720) and fake.sent[-1][0] != rec_tex.glo and calls["n"] == 5,
+          "Spout : l'enregistrement fini, retour a la cible Spout, un seul draw par image sur toute la serie")
+    # case decochee : cible liberee, expediteur ferme, fenetre redevenue la cible
+    target, size = frame(ctl, renderer, win, calls, params | {"spout_on": 0.0})
+    check(target is win and not ctl.active and fake.closed == 1, "Spout decoche : cible liberee, expediteur ferme, la fenetre redevient la cible")
+    # l'enregistrement s'arrete PENDANT cette image (`RecordingControl.after_draw` libere sa texture) : la boucle passe `False` ; Spout n'envoie rien (ni image
+    # perimee, ni texture liberee), ne tombe pas en erreur et reprend sa cible a l'image suivante
+    s, ctl, renderer, fake, win, calls = make()
+    frame(ctl, renderer, win, calls, on)
+    n_before = len(fake.sent)
+    ctl.after_draw(win, WIN, False)
+    check(len(fake.sent) == n_before and ctl.active and "msg" not in s.status, "Spout : enregistrement arrete pendant l'image : aucun envoi, pas d'erreur, la sortie reste active")
+    frame(ctl, renderer, win, calls, on)
+    check(len(fake.sent) == n_before + 1, "Spout : l'image suivante est envoyee de sa propre cible")
+    # fenetre reduite a rien : aucune exception, l'envoi continue
+    s, ctl, renderer, fake, win, calls = make()
+    frame(ctl, renderer, win, calls, on)
+    ctl.after_draw(win, (0, 0), None)
+    check(len(fake.sent) == 2, "Spout : fenetre reduite a rien, l'envoi continue sans exception")
+    # erreurs : ouverture en echec, envoi en echec, module absent : un message, jamais d'exception
+    for name, kw in (("ouverture en echec", {"open_ok": False}), ("envoi en echec", {"send_ok": False}), ("module absent", {"available": lambda: False})):
+        s, ctl, renderer, fake, win, calls = make(**kw)
+        try:
+            for _ in range(3):
+                frame(ctl, renderer, win, calls, on)
+            err = None
+        except Exception as exc:
+            err = exc
+        msg = s.status.get("msg", "")
+        check(err is None and "Spout" in msg and not ctl.active and len(fake.sent) <= 1,
+              f"Spout, {name} : un message, aucune exception, plus d'envoi ({len(fake.sent)} tentative(s))", str((err, msg)))
+    # recoche apres une erreur : l'etat d'erreur est leve
+    s, ctl, renderer, fake, win, calls = make(send_ok=False)
+    frame(ctl, renderer, win, calls, on)
+    frame(ctl, renderer, win, calls, params | {"spout_on": 0.0})
+    fake.send_ok = True
+    frame(ctl, renderer, win, calls, on)
+    check(ctl.active and fake.sent[-1][1] == (1920, 1080), "Spout : decocher puis recocher apres une erreur relance la sortie")
+    # le vrai expediteur : disponible ou non, `available` ne plante jamais ; envoi reel seulement s'il est disponible
+    real = es.SpoutSender()
+    if es.SpoutSender.available():
+        tex = ctx.texture((64, 32), 4)
+        ok = real.open("casual-overlay-check") and real.send(tex.glo, (64, 32))
+        real.close()
+        print(f"  (SpoutGL present : envoi reel {'reussi' if ok else 'non reussi (pas de partage DirectX ici ?)'})")
+    else:
+        print("  (SpoutGL absent ou pas Windows : envoi reel ignore)")
+    check(isinstance(es.SpoutSender.available(), bool), "Spout : available() rend toujours un booleen")
+
+
+def check_spout_loop() -> None:
+    """Sortie Spout (#316) : branchement dans la boucle GL (code source, comme les autres controles de branchement) : la cible Spout se choisit APRES celle de
+    l'enregistrement (qui reste prioritaire), l'envoi suit `recording.after_draw`, et la fermeture de la projection libere l'expediteur."""
+    print("Sortie Spout : branchement dans la boucle de rendu")
+    src = (ROOT / "engine" / "projection.py").read_text(encoding="utf-8")
+    sess = (ROOT / "engine" / "session.py").read_text(encoding="utf-8")
+    i_rec_t = src.find("recording.frame_target(")
+    i_spout_t = src.find("spout.frame_target(")
+    i_draw = src.find("renderer.draw(target, draw_size")
+    i_rec_a = src.find("recording.after_draw(")
+    i_spout_a = src.find("spout.after_draw(")
+    check(0 < i_rec_t < i_spout_t < i_draw < i_rec_a < i_spout_a and "recording.active" in src[i_spout_t:i_spout_t + 200] and 0 < src.find("rec_src = recording.source()") < i_rec_a and "rec_src" in src[i_spout_a:i_spout_a + 160],
+          "boucle GL : la cible Spout vient apres celle de l'enregistrement, avant le rendu ; l'envoi apres l'enregistrement avec l'image de l'enregistrement",
+          str((i_rec_t, i_spout_t, i_draw, i_rec_a, i_spout_a)))
+    check("spout = s.spout = SpoutControl(s, ctx, renderer)" in src and "s.spout.close()" in src and "s.spout = None" in src and "self.spout = None" in sess,
+          "projection : Session.spout cree avec la boucle, libere et remis a None a la fermeture")
 
 
 def check_discret() -> None:

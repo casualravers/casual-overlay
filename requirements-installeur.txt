@@ -9,3 +9,4 @@ numpy==2.5.3
 pillow==12.3.0
 pycparser==3.0
 sounddevice==0.5.6
+SpoutGL==0.1.2

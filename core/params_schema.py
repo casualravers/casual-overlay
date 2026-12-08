@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, recording, routing, sto_fields
+from core import audio_layers, recording, routing, spout, sto_fields
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -158,6 +158,8 @@ TABLE: tuple[Param, ...] = (
     _p("sched_on", 0.0, 0.0, 1.0, scope="device", doc="Planning de la soiree : le texte du logo change tout seul a l'heure de chaque passage."),
     _p("qr_on", 0.0, 0.0, 1.0, scope="device", doc="QR code permanent dans un coin de la projection (pour que le public rejoigne le site) ; sauve, hors presets et scenes."),
     _p("qr_url", "", scope="device", doc="Adresse encodee dans le QR code de la projection (213 octets au plus)."),
+    _p("spout_on", 0.0, 0.0, 1.0, scope="device", doc="Sortie Spout (#316) : partage l'image de la projection avec un autre logiciel du meme PC (MadMapper...), expediteur « casual-overlay » ; sauve, hors presets et scenes."),
+    _p("spout_size", spout.DEFAULT_SIZE, choices=tuple(spout.SIZES), scope="device", doc="Sortie Spout : taille fixe de l'image partagee, independante de la fenetre (hd 1280x720, fullhd 1920x1080, qhd 2560x1440)."),
     _p("rec_format", recording.DEFAULT_FORMAT, choices=tuple(recording.FORMATS), scope="device", doc="Enregistrement : format de l'image (vertical 1080x1920, vertical_hd 720x1280 pour les looks lourds, horizontal, carre)."),
     _p("rec_fps", 30, 30, 60, scope="device", doc="Enregistrement : images par seconde (30 ou 60 ; 60 ne tient pas en 1080x1920 sur un GPU integre)."),
     _p("rec_dir", recording.DEFAULT_DIR, scope="device", doc="Enregistrement : dossier des fichiers MP4 (~ = dossier de l'utilisateur)."),
