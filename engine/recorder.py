@@ -441,6 +441,10 @@ class RecordingControl:
     def active(self) -> bool:
         return self._run is not None
 
+    def source(self):
+        """(texture, taille) de l'image en cours d'enregistrement, sinon `None` : ce que la sortie Spout (#316) envoie pendant un enregistrement."""
+        return (self._run.tex, self._run.size) if self._run is not None else None
+
     def toggle(self, params: dict) -> None:
         now = time.monotonic()
         if now - self._last_toggle < self.debounce_s:           # double clic : une seule bascule (comme le bouton de projection)

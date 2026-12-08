@@ -4,3 +4,4 @@ numpy
 sounddevice
 Pillow
 tkinterdnd2
+SpoutGL; sys_platform == "win32"
