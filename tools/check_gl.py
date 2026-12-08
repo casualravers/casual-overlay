@@ -18919,7 +18919,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret")
+         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure")
 
 
 SUITE = (
@@ -18934,7 +18934,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes",
+    "check_groupes", "check_spout_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19156,6 +19156,22 @@ def check_menu_titres() -> None:
               "liste des symetries : ses titres passent par skin.section_title (plus d'entree grisee en majuscules)")
     finally:
         root.destroy()
+
+
+def check_spout_pure() -> None:
+    print("Sortie Spout (#316) : tailles et reglages (core/spout.py)")
+    from core import params_schema as ps
+    from core import spout
+    check(spout.SENDER_NAME == "casual-overlay" and spout.DEFAULT_SIZE == "fullhd" and spout.size_of("fullhd") == (1920, 1080)
+          and spout.size_of("hd") == (1280, 720) and spout.size_of("qhd") == (2560, 1440) and spout.size_of("x") == spout.size_of(spout.DEFAULT_SIZE),
+          "Spout : expediteur casual-overlay, tailles 1280x720 / 1920x1080 (defaut) / 2560x1440, cle inconnue = defaut")
+    check(all(w * 9 == h * 16 for w, h in spout.SIZES.values()) and spout.label("hd") == "1280x720" and spout.label("x") == "1920x1080",
+          "Spout : toutes les tailles en 16:9 (pas de rognage), libelle LARGEURxHAUTEUR")
+    check(ps.BY_KEY["spout_on"].default == 0.0 and ps.BY_KEY["spout_size"].default == "fullhd"
+          and all(ps.BY_KEY[k].scope == "device" for k in ("spout_on", "spout_size")),
+          "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
+    check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
+          "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
 
 
 def check_discret() -> None:
