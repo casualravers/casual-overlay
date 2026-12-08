@@ -1380,7 +1380,7 @@ def install(c):
                 text = "\u25cf " + (f"{det:.0f} BPM" if det else "-- BPM")
                 state = getattr(r, "state", "idle")
                 if state != "idle":
-                    text += "  cassure" if state == "break" else "  MONTEE"
+                    text += " \u25bc" if state == "break" else " \u25b2"          # cassure / montee en un symbole (#327 : la barre manque de place)
                 if lbl.cget("text") != text:
                     lbl.configure(text=text)
                 color = SCENE_COLOR if on else (a2w.GUI_FG if det else a2w.GUI_MUTED_FG)       # BPM fiable = texte clair, sinon grise

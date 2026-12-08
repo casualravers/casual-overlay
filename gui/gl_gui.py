@@ -2379,7 +2379,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     panel_ops = gui_panel_ctl.ops
 
     def proj_text() -> str:
-        return "Arreter la projection" if projection is not None and projection.running() else "Demarrer la projection"
+        return "■ Arreter" if projection is not None and projection.running() else "▶ Projeter"          # courts : la barre des scenes manque de place en demi-ecran (#327)
 
     def toggle_projection() -> None:
         if projection is None:

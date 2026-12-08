@@ -1208,6 +1208,7 @@ def check_gui() -> None:
                     gui_spout_steps(c, s, out)
                     gui_gpu_steps(c, s, out)
                     gui_msg_steps(c, s, out)
+                    gui_bar_etroite_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1648,6 +1649,10 @@ def check_gui() -> None:
     hs = sg.get("heights") or {}
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
+    b3 = out.get("bar327") or {}
+    check(b3.get("strip", 0) >= 300 and b3.get("no_scenes_title") and b3.get("one_row") and b3.get("menu") and b3.get("menu_extend") and b3.get("menu_vj") and b3.get("no_old"),
+          "barre des scenes (#327) : a 960 px la bande des touches garde au moins 300 px, plus de titre « SCENES », une seule ligne, menu « ≡ » (Etendre / Reduire + reglages VJ)",
+          str(b3))
     mg = out.get("msg_gui") or {}
     check(mg.get("hidden0") and mg.get("shown") and mg.get("no_shift") and mg.get("cleared") and mg.get("clicked") and mg.get("auto") and mg.get("no_drop_msg"),
           "messages de scene (#324) : plus de ligne reservee ; un message est un bandeau pose sous la barre (rien ne se decale), disparait seul ou d'un clic ; plus de « Drop detecte »",
@@ -1852,8 +1857,8 @@ def check_gui() -> None:
           "Snap / Ridge: images remises au puits (start_headless + frame_sink), aucun ffplay lance, capture lancee par audio2wave",
           f"{len(POPEN_LOG)} commandes : {sorted({Path(str(c[0])).stem for c in POPEN_LOG})}")
     pj = out.get("proj", {})
-    check(pj.get("text0") == "Demarrer la projection" and pj.get("text1") == "Arreter la projection"
-          and pj.get("text2") == "Demarrer la projection" and pj.get("started") == 1 and pj.get("stopped") == 1,
+    check(pj.get("text0") == "▶ Projeter" and pj.get("text1") == "■ Arreter"
+          and pj.get("text2") == "▶ Projeter" and pj.get("started") == 1 and pj.get("stopped") == 1,
           "GUI: le bouton ouvre puis ferme la projection (et change de libelle)", str(pj))
     check(pj.get("queued") is False and pj.get("closed_queue") is True and "projection" in pj.get("closed_msg", ""),
           "GUI: une commande part au rendu quand la projection est ouverte, sinon rien ne s'empile et un message le dit", str(pj))
@@ -8619,7 +8624,8 @@ def gui_expand_steps(c, s, out) -> None:
     panel = sc["panel"]
     out["x_open"] = (h1 > h0 + 150, panel.winfo_ismapped(),
                      sum(1 for w in walk_(panel) if w.winfo_class() == "Button" and w.cget("text") == "Retirer"),
-                     any(w.winfo_class() == "Button" and w.cget("text") == "\u25b4 Reduire" for w in walk_(c["scene_bar"])))
+                     any(w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("\u2261") and w.nametowidget(str(w.cget("menu"))).entrycget(0, "label").startswith("Reduire")
+                         for w in walk_(c["scene_bar"])))        # le menu \u00ab \u2261 \u00bb de la barre (#327) : sa premiere entree devient \u00ab Reduire le panneau \u00bb
     # « Affichage et analyse » est un onglet de l'espace de controle global (partie VJ), plus une section de l'overlay ni du LIVE
     c["aff_toggle"](True)
     t_end = time.monotonic() + 0.6
@@ -9949,6 +9955,35 @@ def gui_rec_steps(c, s, out) -> None:
     ui["rec_dir_var"].set(saved["rec_dir"])
     nb.select(0)
     root.update()
+
+
+def gui_bar_etroite_steps(c, s, out) -> None:
+    """Barre des scenes a l'etroit (#327) : a 960 px de large (demi-ecran) la bande des touches de scene garde au moins 300 px, sans le titre « SCENES »,
+    sur une seule ligne (hauteur de la barre inchangee), et le menu « ≡ » porte Etendre / Reduire et les reglages VJ."""
+    root, bar = c["root"], c["scene_bar"]
+    h0 = bar.winfo_height()
+    w_old, h_old = root.winfo_width(), root.winfo_height()
+    root.geometry(f"960x{h_old}")
+    for _ in range(4):
+        root.update()
+        time.sleep(0.05)
+    kids = list(bar.winfo_children())
+    strip = next((w for w in kids if w.winfo_class() == "Canvas"), None)
+    texts = [str(w.cget("text")) for w in kids if w.winfo_class() in ("Label", "Button", "Menubutton")]
+    menu_btn = next((w for w in kids if w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("≡")), None)
+    entries = []
+    if menu_btn is not None:
+        m = root.nametowidget(str(menu_btn.cget("menu")))
+        entries = [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) in ("command", "radiobutton", "checkbutton", "cascade")]
+    out["bar327"] = {"width": root.winfo_width(), "strip": strip.winfo_width() if strip is not None else 0, "no_scenes_title": "SCENES" not in texts,
+                     "one_row": bar.winfo_height() == h0, "menu": menu_btn is not None,
+                     "menu_extend": any(e.startswith(("Etendre", "Reduire")) for e in entries), "menu_vj": any("Console VJ" in e for e in entries),
+                     "no_old": not any(t.startswith(("reglages VJ", "Demarrer la projection", "Arreter la projection")) for t in texts) and "▾ Etendre" not in texts,
+                     "proj": next((t for t in texts if "Projeter" in t or "Arreter" in t), None)}
+    root.geometry(f"{w_old}x{h_old}")
+    for _ in range(3):
+        root.update()
+        time.sleep(0.05)
 
 
 def gui_msg_steps(c, s, out) -> None:

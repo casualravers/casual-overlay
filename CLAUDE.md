@@ -99,7 +99,7 @@ python audio2wave_gl.py --list-devices                 # entrees dshow (ffmpeg)
 python audio2wave_gl.py --list-audio-devices           # entrees sounddevice
 python audio2wave_gl.py -d "<entree>" --dry-run        # meme commande ffmpeg que audio2wave_live
 python audio2wave_gl.py -d "<entree>"                  # live (fenetre ; --fullscreen pour le plein ecran)
-python audio2wave_gl.py --gui [--projeter]             # reglages seuls ; bouton « Demarrer la projection » (ou --projeter)
+python audio2wave_gl.py --gui [--projeter]             # reglages seuls ; bouton « ▶ Projeter » (ou --projeter)
 python audio2wave_gl.py --synthetic --no-fullscreen    # sans ffmpeg ni micro
 python tools/check_gl.py                                     # verifications hors materiel
 python audio2wave_gl.py --diagnostic                   # ce PC est-il pret ? (ffmpeg, OpenGL, micro...)

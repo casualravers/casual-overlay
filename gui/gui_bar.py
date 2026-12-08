@@ -105,14 +105,11 @@ def install(c):
         proj_ui["btn"] = None
         proj_ui["strip"] = None
         if projection is not None:
-            btn = tk.Button(scene_bar, text=proj_text(), command=toggle_projection, padx=10, width=22)      # largeur fixe : Demarrer / Arreter ne decalent rien
+            btn = tk.Button(scene_bar, text=proj_text(), command=toggle_projection, padx=10, width=11)      # largeur fixe : Projeter / Arreter ne decalent rien
             btn.pack(side="left", padx=(8, 4), pady=5)
             proj_ui["btn"] = btn
             Tooltip(btn, "Ouvre la fenetre de projection : en fenetre, sur un autre ecran que les reglages s'il y en a un "
                          "(plein ecran : case Plein ecran ou touche F). Echap dans cette fenetre la ferme sans fermer les reglages.")
-        scenes_title = tk.Label(scene_bar, text="SCENES")
-        skin.title(scenes_title, SCENE_COLOR)
-        scenes_title.pack(side="left", padx=(8, 6), pady=5)
         # Mode VJ (a droite) : reglages, scene suivante, lecture / pause. Pose AVANT les touches des scenes : en pack, le
         # premier arrive est le premier servi, donc 9 scenes aux noms longs ne repoussent jamais le bouton hors de la fenetre.
         # REC (a la place de l'ancien bouton PANIQUE, qui reste dans la console, le mode scene, la palette Ctrl+K et la touche X) :
@@ -124,17 +121,14 @@ def install(c):
                              "un second clic arrete. Format, cadence et dossier : onglet Rec. Grise tant que la projection n'est pas ouverte.")
         vj_ui["rec_bar_btn"] = rec_bar_btn
         expanded = bool(getattr(s, "scenes_expanded", False))
-        expand = tk.Button(scene_bar, text="\u25b4 Reduire" if expanded else "\u25be Etendre", command=lambda: set_expanded(not expanded),
-                           relief="flat", bd=0, padx=8, pady=3, cursor="hand2", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR,
-                           activebackground=a2w.GUI_BG, activeforeground=SCENE_COLOR, font=("Segoe UI", 9, "bold"))
-        expand.pack(side="right", padx=(0, 4), pady=5)
-        Tooltip(expand, "Etendre : le set en detail (medias lies avec leur vignette, duree et participation au VJ de chaque scene, "
-                        "ordre, renommer). La fenetre grandit, et reprend sa taille quand on reduit.")
-        opts = tk.Menubutton(scene_bar, text="reglages VJ \u25be", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
-                             bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, activebackground=a2w.GUI_BG,
-                             activeforeground=a2w.GUI_FG, font=("Segoe UI", 9))
+        # Un seul menu \u00ab \u2261 \u00bb (#327) : Etendre / Reduire le panneau puis les reglages du VJ (avant : deux boutons, ~140 px de plus dans une barre deja pleine en demi-ecran)
+        opts = tk.Menubutton(scene_bar, text="\u2261", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
+                             bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, activebackground=a2w.GUI_BG,
+                             activeforeground=SCENE_COLOR, font=("Segoe UI", 11, "bold"))
         opts.pack(side="right", padx=(0, 6), pady=5)
         menu = tk.Menu(opts, tearoff=0)
+        menu.add_command(label="Reduire le panneau (le set en detail)" if expanded else "Etendre le panneau (le set en detail)", command=lambda: set_expanded(not expanded))
+        menu.add_separator()
         order_var = tk.StringVar(value=scene_book.vj()["order"])
         when_var = tk.StringVar(value=f"b{scene_book.vj()['bars']}" if scene_book.vj()["unit"] == "bars" else f"s{int(scene_book.vj()['seconds'])}")
 
@@ -165,7 +159,8 @@ def install(c):
             root, "Fluidite de l'interface", "\n".join(STATS.report(12)), ["Fermer"]))
         opts["menu"] = menu
         proj_ui["vj_vars"] = (order_var, when_var, drop_var)
-        Tooltip(opts, "Ordre et duree du VJ (propres a chaque set), console VJ et aide des raccourcis.")
+        Tooltip(opts, "Menu de la barre : Etendre / Reduire le panneau (le set en detail : medias lies avec leur vignette, duree et participation au VJ de chaque "
+                      "scene, ordre, renommer ; la fenetre grandit et reprend sa taille quand on reduit), ordre et duree du VJ (propres a chaque set), console VJ et aide des raccourcis.")
         nxt = tk.Button(scene_bar, text="\u25b6\u25b6", command=vj_advance, relief="flat", bd=0, padx=8, pady=3,
                         cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG, activebackground=SCENE_COLOR,
                         activeforeground=BANNER_FG, font=("Segoe UI", 9, "bold"))
@@ -177,7 +172,7 @@ def install(c):
         toggle.pack(side="right", padx=2, pady=5)
         Tooltip(toggle, "Mode VJ : enchaine les scenes du set tout seul (Espace dans la fenetre de rendu), avec un flash court "
                         "a chaque changement. Le chiffre est le temps avant la prochaine scene. Choisir une scene a la main "
-                        "met le VJ en pause ; changer de set le redemarre. Ordre et duree : 'reglages VJ'.")
+                        "met le VJ en pause ; changer de set le redemarre. Ordre et duree : menu ≡.")
         vj_ui["toggle"] = toggle
         # Verrou actif : bien visible dans la barre (sinon Play, Suivante et les scenes semblent « mortes » sans qu'on sache pourquoi).
         # La place est TOUJOURS reservee (bouton invisible quand il n'y a pas de verrou) : l'apparition du verrou ne decale rien.
@@ -192,7 +187,7 @@ def install(c):
             Tooltip(lockbar, "La scene est VERROUILLEE : le VJ (Play, Suivante), les touches de scene, F1..F9 et les tirages sont sans effet. "
                              "Clique pour deverrouiller (touche K dans la fenetre de rendu).")
         update_vj_button()
-        kick = tk.Label(scene_bar, text="\u25cf -- BPM", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 11, "bold"), width=22, anchor="w")
+        kick = tk.Label(scene_bar, text="\u25cf -- BPM", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 11, "bold"), width=13, anchor="w")
         kick.pack(side="right", padx=(2, 8), pady=5)
         vj_ui["kick"] = kick
         gpu = tk.Label(scene_bar, text="GPU --", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 9, "bold"), width=15, anchor="e")      # largeur fixe : le texte ne decale rien
@@ -202,11 +197,11 @@ def install(c):
                      "limite (de 70 % a 90 %). Rouge : budget depasse, l'image va saccader (meme alerte que le message « GPU trop charge »). Gris : pas de mesure "
                      "(projection arretee ou enregistrement en cours). La meme couleur se retrouve dans une barre du HUD (touche H).")
         Tooltip(kick, "Voyant de kick : le rond s'allume a chaque kick detecte par l'analyse audio. A droite, le BPM estime a partir des kicks, en gros et "
-                      "en clair des qu'il est fiable (il faut environ 6 kicks reguliers, soit 5 secondes de musique) ; '-- BPM' sinon. 'cassure' / 'MONTEE' "
+                      "en clair des qu'il est fiable (il faut environ 6 kicks reguliers, soit 5 secondes de musique) ; '-- BPM' sinon. ▼ (cassure) / ▲ (montee) "
                       "quand l'analyse repere une baisse des basses / une montee. Le meme BPM sert au tempo auto et est repris dans le titre de la fenetre.")
         # Set actif : menu pour en changer, creer, renommer, supprimer, exporter, importer
         current_set = scene_book.active_set_name()
-        set_btn = tk.Menubutton(scene_bar, text=f"SET  {current_set if len(current_set) <= 16 else current_set[:15] + '.'} \u25be",
+        set_btn = tk.Menubutton(scene_bar, text=f"SET  {current_set if len(current_set) <= 12 else current_set[:11] + '.'} \u25be",
                                 relief="flat", bd=0, padx=10, pady=3, cursor="hand2", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR,
                                 activebackground=a2w.GUI_BG, activeforeground=SCENE_COLOR, font=("Segoe UI", 9, "bold"))
         set_btn.pack(side="left", padx=(0, 8), pady=5)

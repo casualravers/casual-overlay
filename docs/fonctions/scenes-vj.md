@@ -182,7 +182,7 @@ visuel d'audio2wave, il ne le complete pas) :
     ont donc `modes: []`, et `gui_random_steps` remet la memoire a zero avec la graine (le rng de la GUI n'est pas graine) ; une reconstruction
     du panneau que le test n'a pas demandee est signalee par une verification (« aucun changement de mode audio2wave inattendu »).
 - **Panneau etendu** (`scene_top` = barre + `scene_panel`, `set_expanded`, `refresh_scene_panel`, `build_panel_row`) : bouton
-  `Etendre` / `Reduire` dans la barre ; l'etat est `s.scenes_expanded` (survit aux reconstructions de la fenetre). La fenetre
+  `Etendre` / `Reduire` dans le menu `≡` de la barre ; l'etat est `s.scenes_expanded` (survit aux reconstructions de la fenetre). La fenetre
   grandit de `scene_panel.winfo_reqheight()` (memorise dans `s.scene_panel_h`, plafonne a la hauteur de l'ecran - 80) et la
   reprend a la fermeture ; le corps du panneau a une hauteur fixe (190 px) avec son ascenseur. Une ligne par entree du set :
   scene, **media avec vignette**, duree propre, case VJ, renommer, retirer. **Ordre par glisser-deposer** : on glisse le numero de la ligne (`row_drag_start` / `row_drag_move` / `row_drag_end`, la ligne visee est entouree) ; `move_entry_to(index, cible)` -> `move_entry_now`. Les fleches ▲ ▼ n'existent plus (« Monter / Descendre » reste dans le menu du clic droit d'une touche). Sous la liste : « + » (une scene aleatoire), « +5 » (`add_random_scenes`, cinq d'un coup, une seule reconstruction) et « Dupliquer la derniere ». `refresh_scene_bar` appelle
