@@ -1617,8 +1617,8 @@ def check_gui() -> None:
     check(hs[0] == hs[1], "onglet Affichage: un voyant de pulsation ou un statut tres long ne change pas la hauteur de l'onglet (rien ne decale)", str(hs))
     print(f"  (information) hauteur voulue de l'onglet Affichage : {hs[0][0]} px")
     ms = (out.get("macro_scroll") or ({}, 0))[0]
-    check(ms.get("Masters") == (True, True, True) and ms.get("Affichage") == (True, True, True) and ms.get("grand") is True,
-          "reglages macro (GUI): liste reduite par la poignee = ascenseur vertical dans l'onglet (Masters, Affichage), la molette le fait defiler ; agrandie, plus d'ascenseur",
+    check(ms.get("Masters") == (True, True, True) and ms.get("Son") == (True, True, True) and ms.get("Affichage") == (True, True, True) and ms.get("grand") is True,
+          "reglages macro (GUI): liste reduite par la poignee = ascenseur vertical dans l'onglet (Masters, Son (#326), Affichage), la molette le fait defiler ; agrandie, plus d'ascenseur",
           str(out.get("macro_scroll")))
     check(out.get("zoom") == (True, True, True, True),
           "fenetre agrandie (defaut): ouvrir / fermer le panneau etendu et glisser la poignee la laissent agrandie, a la meme taille", str(out.get("zoom")))
@@ -10141,12 +10141,19 @@ def gui_macro_scroll_steps(c, s, out) -> None:
     res = {}
     grip = next(w for w in _walk_all(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "\u22ef")
     body_h = None
-    for name in ("Masters", "Affichage"):
+    for name in ("Masters", "Son", "Affichage"):
         nb.select([t_ for t_ in nb.tabs() if nb.tab(t_, "text") == name][0])
         root.update()
         root.update()
         f = nb.nametowidget(nb.select())
-        outer = next((w for w in _walk_all(f) if hasattr(w, "_scroll")), None)
+        if name == "Son":
+            # #326 : l'onglet Son defile EN ENTIER (une zone defilante enfant de l'onglet) ; la zone de l'entree audio / synchro est posee dedans, elle n'est pas la seule
+            outer = next((w for w in f.winfo_children() if hasattr(w, "_scroll")), None)
+            if outer is None:
+                res[name] = (False, False, False)
+                continue
+        else:
+            outer = next((w for w in _walk_all(f) if hasattr(w, "_scroll")), None)
         if outer is None:                                   # Affichage : sa zone defilante est posee dans l'onglet (enfant de la barre)
             outer = c["aff_frame"]
         if body_h is None:

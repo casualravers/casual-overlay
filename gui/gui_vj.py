@@ -711,7 +711,7 @@ def install(c):
             outer.pack(in_=f, side="top", fill="both", expand=True, pady=(6, 0))
             outer.lift()
 
-        new_tab("Son", fill_2, scroll=False)
+        new_tab("Son", fill_2)               # #326 : zone defilante pour TOUT l'onglet (le haut n'avait pas d'ascenseur : coupe quand la liste est reduite) ; la zone de l'entree audio / synchro y est posee, elle ne defile plus que seule quand elle tient (sa hauteur = son contenu)
         # ---- Composition : symetries et deformations
         def sub_frame(f, row: int) -> tk.Frame:
             """Un bloc d une page a deux sections : meme grille de colonnes que l onglet."""
