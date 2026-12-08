@@ -1207,6 +1207,7 @@ def check_gui() -> None:
                     gui_clips_steps(c, s, out)
                     gui_spout_steps(c, s, out)
                     gui_gpu_steps(c, s, out)
+                    gui_msg_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1647,6 +1648,10 @@ def check_gui() -> None:
     hs = sg.get("heights") or {}
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
+    mg = out.get("msg_gui") or {}
+    check(mg.get("hidden0") and mg.get("shown") and mg.get("no_shift") and mg.get("cleared") and mg.get("clicked") and mg.get("auto") and mg.get("no_drop_msg"),
+          "messages de scene (#324) : plus de ligne reservee ; un message est un bandeau pose sous la barre (rien ne se decale), disparait seul ou d'un clic ; plus de « Drop detecte »",
+          str(mg))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -9944,6 +9949,48 @@ def gui_rec_steps(c, s, out) -> None:
     ui["rec_dir_var"].set(saved["rec_dir"])
     nb.select(0)
     root.update()
+
+
+def gui_msg_steps(c, s, out) -> None:
+    """Messages de scene (#324) : plus de ligne reservee sous la barre ; un message s'affiche en bandeau pose par-dessus (rien ne se decale), disparait seul
+    ou d'un clic, et les messages « Drop detecte » ne sont plus emis."""
+    import gl_gui as gg_
+    root, top, bar, lbl = c["root"], c["scene_top"], c["scene_bar"], c["scene_msg_label"]
+    msg = c["scenes"]["msg"]
+    msg.set("")
+    root.update()
+    geo0 = (root.winfo_height(), top.winfo_reqheight(), bar.winfo_y(), bar.winfo_height())
+    hidden0 = not lbl.winfo_ismapped() and not lbl.winfo_manager() == "pack"
+    msg.set("Scene 'test' appliquee")
+    root.update()
+    geo1 = (root.winfo_height(), top.winfo_reqheight(), bar.winfo_y(), bar.winfo_height())
+    shown = lbl.winfo_ismapped() and lbl.winfo_manager() == "place" and lbl.winfo_y() == bar.winfo_y() + bar.winfo_height()
+    msg.set("")
+    root.update()
+    cleared = not lbl.winfo_ismapped()
+    msg.set("encore")
+    root.update()
+    lbl.event_generate("<Button-1>")
+    root.update()
+    clicked = not lbl.winfo_ismapped() and msg.get() == "encore"
+    saved_ms = gg_.MSG_SHOW_MS
+    gg_.MSG_SHOW_MS = 60
+    try:
+        msg.set("bref")
+        root.update()
+        up = lbl.winfo_ismapped()
+        deadline = time.monotonic() + 3.0
+        while lbl.winfo_ismapped() and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.02)
+        auto = up and not lbl.winfo_ismapped()
+    finally:
+        gg_.MSG_SHOW_MS = saved_ms
+    msg.set("")
+    root.update()
+    src = Path(gg_.__file__).parent.joinpath("gui_vj.py").read_text(encoding="utf-8")
+    out["msg_gui"] = {"hidden0": hidden0, "shown": shown, "no_shift": geo0 == geo1, "cleared": cleared, "clicked": clicked, "auto": auto,
+                      "no_drop_msg": "Drop detecte" not in src and "DROP detecte" not in src, "geo": (geo0, geo1)}
 
 
 def gui_gpu_steps(c, s, out) -> None:

@@ -1287,9 +1287,6 @@ def install(c):
             params["strobe_why"] = why
             fire_drop()                                      # meme impact que le bouton Drop
             rhythm_ui["t_drop"] = time.monotonic()
-            scene_msg.set("DROP detecte")
-        elif not auto:
-            scene_msg.set("Drop detecte")
         rhythm_ui["auto_build"] = False
         if vj["running"] and scene_book.vj().get("on_drop"):
             vj_advance()                                     # le changement de scene a son propre flash
