@@ -1205,6 +1205,7 @@ def check_gui() -> None:
                     gui_macro_scroll_steps(c, s, out)
                     gui_rec_steps(c, s, out)
                     gui_clips_steps(c, s, out)
+                    gui_spout_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1637,6 +1638,14 @@ def check_gui() -> None:
           "bouton REC de la barre (a la place de PANIQUE): grise projection fermee, temps ecoule pendant l'enregistrement, un clic envoie la commande", str(rg.get("bar")))
     check(rg.get("palette") == (True, "Enregistrement : demarrer / arreter", "rec") and rg.get("help") and rg.get("tab_icon"),
           "onglet Rec (GUI): commande de la palette Ctrl+K, touche E dans l'aide, icone de l'onglet", str((rg.get("palette"), rg.get("help"), rg.get("tab_icon"))))
+    sg = out.get("spout_gui") or {}
+    check(sg.get("state") and sg["state"][0] == sg["state"][1] and sg.get("labels") == ["1280x720", "1920x1080", "2560x1440"]
+          and (sg.get("toggled") in (None, (0.0, 1.0, 0.0, "hd", "qhd"))) and (sg["state"][0] != "normal" or sg.get("toggled") is not None),
+          "onglet Rec (GUI): ligne « Sortie Spout » (#316) : la case ecrit spout_on (coupee par defaut), les tailles ecrivent spout_size, grisee sans SpoutGL ou hors Windows",
+          str((sg.get("state"), sg.get("toggled"), sg.get("labels"))))
+    hs = sg.get("heights") or {}
+    check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
+          "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
     cg = out.get("clips_gui") or {}
     check(cg.get("toggle") == (0.0, 1.0, 0.0), "onglet Rec (GUI): la case « Extraits automatiques » ecrit rec_clips (desactivee par defaut)", str(cg.get("toggle")))
     check(cg.get("empty") == (0, "") and cg.get("analysing") == (0, "Extraits : analyse...")
@@ -9925,6 +9934,53 @@ def gui_rec_steps(c, s, out) -> None:
     for key, val in saved.items():
         params[key] = val
     ui["rec_dir_var"].set(saved["rec_dir"])
+    nb.select(0)
+    root.update()
+
+
+def gui_spout_steps(c, s, out) -> None:
+    """Onglet « Rec » : ligne « Sortie Spout » (#316) : case (spout_on), tailles (spout_size), grisee sans SpoutGL, sans agrandir le panneau."""
+    root, params = c["root"], s.params
+    ui = c["vj_ui"]
+    nb = ui["tabs"][0]
+    names = [nb.tab(i, "text") for i in range(nb.index("end"))]
+    heights = {}
+    for i, name in enumerate(names):
+        nb.select(i)
+        root.update_idletasks()
+        heights[name] = nb.nametowidget(nb.select()).winfo_reqheight()
+    nb.select(names.index("Rec"))
+    root.update()
+
+    def walk_(w):
+        yield w
+        for ch in w.winfo_children():
+            yield from walk_(ch)
+
+    def widget(cls, text):
+        return next((w for w in walk_(nb.nametowidget(nb.select())) if w.winfo_class() == cls and w.cget("text") == text), None)
+    from engine.spout import SpoutSender
+    saved = {k: params.get(k) for k in ("spout_on", "spout_size")}
+    cb = widget("Checkbutton", "Sortie Spout")
+    state = str(cb.cget("state"))
+    expected = "normal" if SpoutSender.available() else "disabled"
+    toggled = None
+    if state == "normal":
+        start = float(params.get("spout_on", 0.0))
+        cb.invoke()
+        on = float(params["spout_on"])
+        cb.invoke()
+        toggled = (start, on, float(params["spout_on"]))
+        widget("Radiobutton", "1280x720").invoke()
+        hd = params["spout_size"]
+        widget("Radiobutton", "2560x1440").invoke()
+        toggled += (hd, params["spout_size"])
+    radio_states = {str(rb.cget("state")) for rb in ui["spout_sizes"].winfo_children()}
+    out["spout_gui"] = {"state": (state, expected), "toggled": toggled, "radios": radio_states, "labels": [rb.cget("text") for rb in ui["spout_sizes"].winfo_children()],
+                        "heights": heights}
+    for key, val in saved.items():
+        if val is not None:
+            params[key] = val
     nb.select(0)
     root.update()
 
