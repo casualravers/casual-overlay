@@ -20,6 +20,7 @@ from engine.recorder import RecordingControl
 from engine.render import PerfGuard, Renderer, ShaderError, load_logo, render_text
 from engine.deps import PIL_Image, glfw, moderngl
 from engine.session import Session
+from engine.spout import SpoutControl
 from engine.video import HEX_DIGITS, BgVideoManager, LogoVideo
 from engine.window import (Window, fullscreen_blocked, fullscreen_misplaced, is_zoomed, monitor_contains, pick_monitor, resolve_fullscreen, window_monitor_name,
                            window_rect)
@@ -232,6 +233,12 @@ def _gl_main(s: Session) -> None:
             except Exception as exc:
                 sessionlog.event(f"Enregistrement : erreur a la fermeture : {exc}")
             s.recording = None
+        if s.spout is not None:
+            try:
+                s.spout.close()                          # libere l'expediteur et la cible hors ecran (le contexte GL existe encore)
+            except Exception as exc:
+                sessionlog.event(f"Sortie Spout : erreur a la fermeture : {exc}")
+            s.spout = None
         if getattr(s, "bgvideo", None) is not None:
             s.bgvideo.stop()
         if getattr(s.pysrc, "native", False):
@@ -297,6 +304,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
                 sessionlog.event(f"Plein ecran corrige : il etait sur l'ecran des reglages ({gui}), renvoye sur le moniteur en ({window.mx},{window.my})")
 
     recording = s.recording = RecordingControl(s, ctx, renderer)        # enregistrement video + audio (touche E, bouton de la GUI)
+    spout = s.spout = SpoutControl(s, ctx, renderer)                    # sortie Spout (#316) : l'image de la projection partagee avec MadMapper
 
     def act(name: str) -> None:
         """Actions communes aux touches et aux commandes de la GUI (executees dans ce fil)."""
@@ -575,12 +583,14 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         sample = args.stats or frame_i % 8 == 0
         frame_i += 1
         target, draw_size = recording.frame_target(ctx.screen, size)       # enregistrement : cible hors ecran du format (UN seul draw par image), sinon la fenetre
+        target, draw_size = spout.frame_target(params, target, draw_size, recording.active)       # sortie Spout : sa cible a taille fixe, sauf pendant un enregistrement (il garde la cible)
         if sample:
             with query:
                 renderer.draw(target, draw_size, state, params, now - t0)
         else:
             renderer.draw(target, draw_size, state, params, now - t0)
         recording.after_draw(now, ctx.screen, size)                           # ecrit l'image (doublons si retard) et la copie dans la fenetre
+        spout.after_draw(ctx.screen, size, recording.source())                # envoie l'image (celle de l'enregistrement s'il y en a un) et la copie dans la fenetre
         s.status["sources"] = renderer.sources_now                                    # voyants de l'interface : sources par couche, dernier eclair
         s.status["fx_now"] = renderer.fx_now                                          # effets actifs par couche (reactivite par effet, mode auto)
         s.status["routes_now"] = dict(renderer.routes_now)                            # routage audio par effet (#198) : ligne -> (source, niveau)

@@ -18934,7 +18934,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19288,6 +19288,24 @@ def check_spout_render() -> None:
     else:
         print("  (SpoutGL absent ou pas Windows : envoi reel ignore)")
     check(isinstance(es.SpoutSender.available(), bool), "Spout : available() rend toujours un booleen")
+
+
+def check_spout_loop() -> None:
+    """Sortie Spout (#316) : branchement dans la boucle GL (code source, comme les autres controles de branchement) : la cible Spout se choisit APRES celle de
+    l'enregistrement (qui reste prioritaire), l'envoi suit `recording.after_draw`, et la fermeture de la projection libere l'expediteur."""
+    print("Sortie Spout : branchement dans la boucle de rendu")
+    src = (ROOT / "engine" / "projection.py").read_text(encoding="utf-8")
+    sess = (ROOT / "engine" / "session.py").read_text(encoding="utf-8")
+    i_rec_t = src.find("recording.frame_target(")
+    i_spout_t = src.find("spout.frame_target(")
+    i_draw = src.find("renderer.draw(target, draw_size")
+    i_rec_a = src.find("recording.after_draw(")
+    i_spout_a = src.find("spout.after_draw(")
+    check(0 < i_rec_t < i_spout_t < i_draw < i_rec_a < i_spout_a and "recording.active" in src[i_spout_t:i_spout_t + 200] and "recording.source()" in src[i_spout_a:i_spout_a + 160],
+          "boucle GL : la cible Spout vient apres celle de l'enregistrement, avant le rendu ; l'envoi apres l'enregistrement avec l'image de l'enregistrement",
+          str((i_rec_t, i_spout_t, i_draw, i_rec_a, i_spout_a)))
+    check("spout = s.spout = SpoutControl(s, ctx, renderer)" in src and "s.spout.close()" in src and "s.spout = None" in src and "self.spout = None" in sess,
+          "projection : Session.spout cree avec la boucle, libere et remis a None a la fermeture")
 
 
 def check_discret() -> None:
