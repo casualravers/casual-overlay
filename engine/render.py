@@ -30,6 +30,7 @@ from core.brain import FxEdge
 from core import textfx
 from core import stotex
 from core import holo as core_holo
+from core import gpu_level as core_gpu
 from core import routing
 from core import sto_fields
 from core.hue_beat import HueBeat
@@ -389,6 +390,8 @@ class Renderer:
         self.shader_dir = shader_dir
         self.video_size = video_size
         self.hud = False
+        self.gpu_level: str | None = None              # budget GPU visible (#318) : "ok" / "warn" / "over" (core.gpu_level), None sans mesure ; barre du HUD
+        self.gpu_ratio = 0.0                           # temps GPU moyen / budget d'une image
         self.rng = np.random.default_rng(3)
         # Phases d'animation du motif de fond, integrees image par image (un changement de
         # vitesse ne fait ainsi jamais sauter le motif, contrairement a speed * temps).
@@ -1696,6 +1699,8 @@ class Renderer:
         self._set(pp, "u_holo_tex", 2)
         self._set(pp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))    # toujours le centre du logo
         self._set(pp, "u_hud", 1.0 if self.hud else 0.0)
+        self._set(pp, "u_gpu_ratio", float(self.gpu_ratio))
+        self._set(pp, "u_gpu_level", -1.0 if self.gpu_level is None else float(core_gpu.INDEX.get(self.gpu_level, -1)))
         self._set(pp, "u_fx_state", tuple(float(v) for v in fx_on))
         self.scene_tex.use(0)
         self.layer_tex.use(1)
