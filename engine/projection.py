@@ -589,8 +589,9 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
                 renderer.draw(target, draw_size, state, params, now - t0)
         else:
             renderer.draw(target, draw_size, state, params, now - t0)
+        rec_src = recording.source()                                          # lu AVANT after_draw : il peut arreter l'enregistrement (et liberer sa texture)
         recording.after_draw(now, ctx.screen, size)                           # ecrit l'image (doublons si retard) et la copie dans la fenetre
-        spout.after_draw(ctx.screen, size, recording.source())                # envoie l'image (celle de l'enregistrement s'il y en a un) et la copie dans la fenetre
+        spout.after_draw(ctx.screen, size, rec_src if recording.active or rec_src is None else False)       # envoie l'image (celle de l'enregistrement s'il y en a un) et la copie dans la fenetre
         s.status["sources"] = renderer.sources_now                                    # voyants de l'interface : sources par couche, dernier eclair
         s.status["fx_now"] = renderer.fx_now                                          # effets actifs par couche (reactivite par effet, mode auto)
         s.status["routes_now"] = dict(renderer.routes_now)                            # routage audio par effet (#198) : ligne -> (source, niveau)

@@ -19310,6 +19310,15 @@ def check_spout_render() -> None:
     # case decochee : cible liberee, expediteur ferme, fenetre redevenue la cible
     target, size = frame(ctl, renderer, win, calls, params | {"spout_on": 0.0})
     check(target is win and not ctl.active and fake.closed == 1, "Spout decoche : cible liberee, expediteur ferme, la fenetre redevient la cible")
+    # l'enregistrement s'arrete PENDANT cette image (`RecordingControl.after_draw` libere sa texture) : la boucle passe `False` ; Spout n'envoie rien (ni image
+    # perimee, ni texture liberee), ne tombe pas en erreur et reprend sa cible a l'image suivante
+    s, ctl, renderer, fake, win, calls = make()
+    frame(ctl, renderer, win, calls, on)
+    n_before = len(fake.sent)
+    ctl.after_draw(win, WIN, False)
+    check(len(fake.sent) == n_before and ctl.active and "msg" not in s.status, "Spout : enregistrement arrete pendant l'image : aucun envoi, pas d'erreur, la sortie reste active")
+    frame(ctl, renderer, win, calls, on)
+    check(len(fake.sent) == n_before + 1, "Spout : l'image suivante est envoyee de sa propre cible")
     # fenetre reduite a rien : aucune exception, l'envoi continue
     s, ctl, renderer, fake, win, calls = make()
     frame(ctl, renderer, win, calls, on)
@@ -19357,7 +19366,7 @@ def check_spout_loop() -> None:
     i_draw = src.find("renderer.draw(target, draw_size")
     i_rec_a = src.find("recording.after_draw(")
     i_spout_a = src.find("spout.after_draw(")
-    check(0 < i_rec_t < i_spout_t < i_draw < i_rec_a < i_spout_a and "recording.active" in src[i_spout_t:i_spout_t + 200] and "recording.source()" in src[i_spout_a:i_spout_a + 160],
+    check(0 < i_rec_t < i_spout_t < i_draw < i_rec_a < i_spout_a and "recording.active" in src[i_spout_t:i_spout_t + 200] and 0 < src.find("rec_src = recording.source()") < i_rec_a and "rec_src" in src[i_spout_a:i_spout_a + 160],
           "boucle GL : la cible Spout vient apres celle de l'enregistrement, avant le rendu ; l'envoi apres l'enregistrement avec l'image de l'enregistrement",
           str((i_rec_t, i_spout_t, i_draw, i_rec_a, i_spout_a)))
     check("spout = s.spout = SpoutControl(s, ctx, renderer)" in src and "s.spout.close()" in src and "s.spout = None" in src and "self.spout = None" in sess,

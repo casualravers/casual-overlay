@@ -121,8 +121,10 @@ class SpoutControl:
         return self._fbo, want
 
     def after_draw(self, screen, screen_size: tuple[int, int], rec_source) -> None:
-        """Apres le rendu : envoie l'image (celle de l'enregistrement s'il y en a un, sinon la cible Spout) et, hors enregistrement, la copie dans la fenetre."""
-        if self._sender is None:
+        """Apres le rendu : envoie l'image (celle de l'enregistrement s'il y en a un, sinon la cible Spout) et, hors enregistrement, la copie dans la fenetre.
+        `rec_source` : `(texture, taille)` de l'enregistrement, `None` sans enregistrement, `False` s'il s'est arrete pendant cette image (sa texture est liberee :
+        rien n'est envoye, la cible Spout reprend a l'image suivante)."""
+        if self._sender is None or rec_source is False:
             return
         if rec_source is not None:
             tex, size = rec_source
