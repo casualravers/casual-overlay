@@ -81,6 +81,8 @@ uniform sampler2D u_holo_tex; // champ holographique (holo.frag): r = distance l
 
 uniform float u_hud;              // 1 = affiche les barres de debug
 uniform float u_fx_state[5];      // etat des 5 interrupteurs (pour le HUD)
+uniform float u_gpu_ratio;        // budget GPU (#318) : temps GPU moyen / budget d'une image (barre du HUD)
+uniform float u_gpu_level;        // -1 = pas de mesure (pas de barre), 0 = vert, 1 = orange, 2 = rouge
 
 in vec2 v_uv;
 vec2 cuv;                       // UV apres la composition (symetrie, pixelisation, deformation) : tout le reste les utilise
@@ -498,6 +500,15 @@ void main() {
             float py0 = 16.0 * s + hmax + 8.0 * s;
             if (px.x >= bx && px.x < bx + bw && px.y >= py0 && px.y < py0 + bw) {
                 col = mix(vec3(0.15, 0.0, 0.0), vec3(0.2, 1.0, 0.4), u_fx_state[i]);
+            }
+        }
+        // barre GPU (#318) : sixieme colonne, hauteur = temps GPU / budget, vert / orange / rouge selon le niveau
+        if (u_gpu_level > -0.5) {
+            float gx = x0 + 5.0 * (bw + gap);
+            if (px.x >= gx && px.x < gx + bw && px.y >= 16.0 * s && px.y < 16.0 * s + hmax) {
+                vec3 gc = u_gpu_level < 0.5 ? vec3(0.3, 0.9, 0.4) : (u_gpu_level < 1.5 ? vec3(1.0, 0.62, 0.1) : vec3(1.0, 0.25, 0.2));
+                float fill = step(px.y - 16.0 * s, hmax * clamp(u_gpu_ratio, 0.0, 1.0));
+                col = mix(vec3(0.05), gc, fill * 0.95);
             }
         }
     }

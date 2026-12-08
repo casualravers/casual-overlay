@@ -8,6 +8,7 @@ Regle : aucun import du moteur, de la GUI, de Tk, numpy, GL, PIL ni audio2wave (
 - `pulse.py`, `latency.py` : [docs/fonctions/synchro.md](../docs/fonctions/synchro.md)
 - `strobe_auto.py`, `foudre.py`, `controls.py` (strobe, montee) : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
 - `controls.py` (panique, tap tempo), `hue_beat.py` (teinte au rythme, #302), `sessionlog.py`, `autosave.py`, `palette.py` : [docs/fonctions/exploitation.md](../docs/fonctions/exploitation.md)
+- `gpu_level.py` (budget GPU visible : niveaux vert / orange / rouge, #318) : [docs/fonctions/projection.md](../docs/fonctions/projection.md)
 - `reaction.py`, `playback.py`, `sto_fields.py` (champs du stochastique, #229), `stotex.py` (texture de la tache du stochastique, #220) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
 - `textcycle.py`, `textfx.py` (vague de lettres et remplissage du texte, #199), `holo.py` (halo holographique : champ de distance au contour, #240), `schedule.py`, `automation.py` : [docs/fonctions/logo.md](../docs/fonctions/logo.md)
 - `fuzz.py` (tirage reproductible de jeux de reglages depuis la table, #195) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)

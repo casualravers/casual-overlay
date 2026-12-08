@@ -8,7 +8,7 @@ import queue
 import sys
 import threading
 import time
-from core import gpulog, params as core_params, params_schema, sessionlog
+from core import gpu_level as core_gpu, gpulog, params as core_params, params_schema, sessionlog
 from core.automation import AutomationEngine, set_fx_link
 from core import phase as core_phase
 from core.latency import LeadEstimator, effective_lead_ms
@@ -239,6 +239,9 @@ def _gl_main(s: Session) -> None:
             except Exception as exc:
                 sessionlog.event(f"Sortie Spout : erreur a la fermeture : {exc}")
             s.spout = None
+        s.status.pop("gpu_level", None)                  # budget GPU visible (#318) : plus de projection, le voyant redevient gris
+        if s.renderer is not None:
+            s.renderer.gpu_level = None
         if getattr(s, "bgvideo", None) is not None:
             s.bgvideo.stop()
         if getattr(s.pysrc, "native", False):
@@ -472,6 +475,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
     gpu_log = gpulog.GpuLog(guard.budget_ms)
     frame_i = 0
     perf_warned = False
+    gpu_lvl: str | None = None             # niveau du budget GPU (#318), garde d'une mesure a l'autre pour l'hysterese
     t0 = time.monotonic()
     last_title = t0
     frames = 0
@@ -640,6 +644,13 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
             if recording.active:
                 warning = None                  # l'avertissement compare au budget de l'AFFICHAGE (60 Hz) ; l'enregistrement a le sien (images dupliquees)
             s.status["gpu_ms"], s.status["gpu_budget_ms"] = guard.avg, guard.budget_ms       # lus par la securite GPU du VJ (core.safety)
+            # budget GPU visible (#318) : vert / orange / rouge pour le voyant de la barre et la barre du HUD ; rien pendant un enregistrement (autre budget)
+            gpu_lvl = None if recording.active else core_gpu.level(guard.avg, guard.budget_ms, guard.active, gpu_lvl)
+            renderer.gpu_level, renderer.gpu_ratio = gpu_lvl, core_gpu.ratio(guard.avg, guard.budget_ms)
+            if gpu_lvl is None:
+                s.status.pop("gpu_level", None)
+            else:
+                s.status["gpu_level"] = gpu_lvl
             if warning:
                 s.status["perf"] = warning
                 if not perf_warned:

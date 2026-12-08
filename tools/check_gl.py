@@ -1206,6 +1206,7 @@ def check_gui() -> None:
                     gui_rec_steps(c, s, out)
                     gui_clips_steps(c, s, out)
                     gui_spout_steps(c, s, out)
+                    gui_gpu_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1646,6 +1647,13 @@ def check_gui() -> None:
     hs = sg.get("heights") or {}
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
+    gg = out.get("gpu_gui") or {}
+    muted = gg.get("none", ("", ""))[1]
+    check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
+          and gg.get("warn") == ("GPU 9 / 17 ms", "#ff9f1c") and gg.get("over") == ("GPU 9 / 17 ms", "#ff5a4d") and muted not in ("#4cd964", "#ff9f1c", "#ff5a4d"),
+          "barre des scenes (GUI): voyant du budget GPU (#318) : gris « GPU -- » sans niveau, vert / orange / rouge selon le niveau publie par la boucle GL", str(gg))
+    check(gg.get("big") == "GPU 123 / 17 ms" and len(gg.get("widths") or (1, 2)) == 1,
+          "barre des scenes (GUI): le voyant du budget GPU garde sa largeur quel que soit le texte (les boutons ne bougent pas)", str(gg.get("widths")))
     cg = out.get("clips_gui") or {}
     check(cg.get("toggle") == (0.0, 1.0, 0.0), "onglet Rec (GUI): la case « Extraits automatiques » ecrit rec_clips (desactivee par defaut)", str(cg.get("toggle")))
     check(cg.get("empty") == (0, "") and cg.get("analysing") == (0, "Extraits : analyse...")
@@ -9936,6 +9944,38 @@ def gui_rec_steps(c, s, out) -> None:
     ui["rec_dir_var"].set(saved["rec_dir"])
     nb.select(0)
     root.update()
+
+
+def gui_gpu_steps(c, s, out) -> None:
+    """Barre des scenes : voyant du budget GPU (#318) : gris sans niveau, vert / orange / rouge selon `status["gpu_level"]`, largeur fixe."""
+    root = c["root"]
+    ui = c["vj_ui"]
+    lbl, tick = ui.get("gpu"), ui.get("gpu_tick")
+    if lbl is None or tick is None:
+        out["gpu_gui"] = {"missing": True}
+        return
+    saved = {k: s.status.get(k) for k in ("gpu_level", "gpu_ms", "gpu_budget_ms")}
+
+    def show(level, ms=9.2, budget=16.7):
+        s.status.pop("gpu_level", None)
+        if level:
+            s.status["gpu_level"] = level
+        s.status["gpu_ms"], s.status["gpu_budget_ms"] = ms, budget
+        tick()
+        root.update_idletasks()
+        return str(lbl.cget("text")), str(lbl.cget("fg")), lbl.winfo_reqwidth()
+
+    none, ok, warn, over = show(None), show("ok"), show("warn"), show("over")
+    big = show("ok", ms=123.4)
+    back = show(None)
+    out["gpu_gui"] = {"none": none[:2], "ok": ok[:2], "warn": warn[:2], "over": over[:2], "big": big[0], "back": back[:2],
+                      "widths": {none[2], ok[2], warn[2], over[2], big[2], back[2]}}
+    for key, val in saved.items():
+        if val is None:
+            s.status.pop(key, None)
+        else:
+            s.status[key] = val
+    tick()
 
 
 def gui_spout_steps(c, s, out) -> None:
@@ -18975,7 +19015,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure")
+         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
 
 
 SUITE = (
@@ -18990,7 +19030,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19230,6 +19270,23 @@ def check_spout_pure() -> None:
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
 
 
+def check_gpu_level_pure() -> None:
+    print("Budget GPU visible (#318) : niveaux vert / orange / rouge (core/gpu_level.py)")
+    from core import gpu_level as g
+    check(g.level(0, 16.7, False) is None and g.level(5, 0, False) is None and g.level(-1, 16.7, True) is None,
+          "Budget GPU : sans mesure (temps ou budget nul) pas de niveau, pas de division par zero")
+    check(g.level(5, 16.7, False) == g.OK and g.level(11.69, 16.7, False) == g.WARN and g.level(11.0, 16.7, False) == g.OK,
+          "Budget GPU : vert sous 70 % du budget, orange des 70 %")
+    check(g.level(11.0, 16.7, False, prev=g.WARN) == g.WARN and g.level(10.5, 16.7, False, prev=g.WARN) == g.OK,
+          "Budget GPU : hysterese a la descente (orange tenu jusqu'a 65 %), la couleur ne clignote pas")
+    check(g.level(15.5, 16.7, True) == g.OVER and g.level(15.5, 16.7, False) == g.WARN and g.level(12.0, 16.7, False, prev=g.OVER) == g.WARN,
+          "Budget GPU : rouge seulement quand l'alerte de PerfGuard est levee (delai de 2 s), jamais avant")
+    check(abs(g.ratio(8.35, 16.7) - 0.5) < 1e-9 and g.ratio(5, 0) == 0.0 and g.INDEX == {g.OK: 0, g.WARN: 1, g.OVER: 2},
+          "Budget GPU : rapport temps / budget (0 sans budget) et indices pour le shader")
+    check(g.label(9.2, 16.7) == "GPU 9 / 17 ms" and g.label(0, 16.7) == "GPU --" and g.label(123.4, 16.7) == "GPU 123 / 17 ms",
+          "Budget GPU : libelle du voyant (entiers), 'GPU --' sans mesure")
+
+
 def check_spout_render() -> None:
     """Sortie Spout (#316) : `SpoutControl`, ce que la boucle GL appelle, avec un contexte standalone et un FAUX expediteur : cible hors ecran a la taille fixe,
     un seul `draw` par image, copie vers la fenetre, enregistrement prioritaire (Spout envoie son image), arrets propres, erreurs sans exception."""
@@ -19371,6 +19428,55 @@ def check_spout_loop() -> None:
           str((i_rec_t, i_spout_t, i_draw, i_rec_a, i_spout_a)))
     check("spout = s.spout = SpoutControl(s, ctx, renderer)" in src and "s.spout.close()" in src and "s.spout = None" in src and "self.spout = None" in sess,
           "projection : Session.spout cree avec la boucle, libere et remis a None a la fermeture")
+
+
+def check_gpu_loop() -> None:
+    """Budget GPU visible (#318) : branchement dans la boucle GL (code source) et declaration des uniforms du HUD."""
+    print("Budget GPU visible : branchement dans la boucle de rendu")
+    src = (ROOT / "engine" / "projection.py").read_text(encoding="utf-8")
+    frag = (ROOT / "gl_shaders" / "post.frag").read_text(encoding="utf-8")
+    i_upd = src.find("guard.update(")
+    i_lvl = src.find("core_gpu.level(")
+    check(0 < i_upd < i_lvl and "guard.active" in src[i_lvl:i_lvl + 200] and "recording.active" in src[i_lvl - 300:i_lvl + 300],
+          "boucle GL : le niveau GPU se calcule apres PerfGuard.update, avec son alerte (rouge) ; pas de niveau pendant un enregistrement", str((i_upd, i_lvl)))
+    check('s.status["gpu_level"]' in src and 'status.pop("gpu_level"' in src and "renderer.gpu_level = None" in src,
+          "projection : le niveau est publie dans s.status et retire (et le HUD remis a zero) quand il n'y a plus de mesure ou a la fermeture")
+    check("uniform float u_gpu_ratio;" in frag and "uniform float u_gpu_level;" in frag, "post.frag : uniforms u_gpu_ratio et u_gpu_level declares")
+
+
+def check_gpu_hud() -> None:
+    """Budget GPU visible (#318) : la barre GPU du HUD (une sixieme colonne, a droite des cinq barres de son) est verte / orange / rouge selon le niveau, et absente sans niveau."""
+    print("Budget GPU visible : barre du HUD")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    W, H = 640, 360
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture((W, H), 4)])
+    params = dict(gl.DEFAULT_PARAMS) | {"bg_mode": "pattern", "bg_palette": "duo", "auto_phase": 0, "holo_on": 0.0}
+    state = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 1.0}
+    s = max(H / 1080.0, 0.5)
+    x = int(16 * s + 5 * (16 * s + 8 * s) + 8 * s)              # milieu de la sixieme colonne
+    y = int(16 * s + 110 * s * 0.25)                             # dans la barre quand le rapport vaut 0.5
+
+    def pixel(level, ratio=0.5, hud=True):
+        renderer = gl.Renderer(ctx, (320, 180), None)
+        renderer.hud, renderer.gpu_level, renderer.gpu_ratio = hud, level, ratio
+        renderer.draw(fbo, (W, H), state, params, 1.0)
+        pix = np.frombuffer(fbo.read(components=3, alignment=1), np.uint8).reshape(H, W, 3)
+        return [int(v) for v in pix[y, x]]
+
+    r, g, b = pixel("ok")
+    check(g > r + 60 and g > b + 40, "HUD : barre GPU verte au niveau ok", str((r, g, b)))
+    r, g, b = pixel("warn")
+    check(r > 200 and 100 < g < 200 and b < 80, "HUD : barre GPU orange au niveau warn", str((r, g, b)))
+    r, g, b = pixel("over")
+    check(r > 200 and g < 100 and b < 100, "HUD : barre GPU rouge au niveau over", str((r, g, b)))
+    none, off = pixel(None), pixel("ok", hud=False)
+    check(all(abs(a - c) < 30 for a, c in zip(none, off)), "HUD : sans niveau, pas de barre GPU (le pixel reste celui du fond)", str((none, off)))
+    r, g, b = pixel("ok", ratio=0.0)
+    check(not (g > r + 60 and g > b + 40), "HUD : un rapport nul ne dessine pas de barre", str((r, g, b)))
 
 
 def check_discret() -> None:
