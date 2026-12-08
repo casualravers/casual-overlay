@@ -15,7 +15,7 @@ SPOTS = (0.0367, 0.0649)
 MAZE = (0.0290, 0.0570)         # (F, K) : taches soudees en lignes sinueuses (labyrinthe)
 BASE_GRID = (384, 216)          # grille de simulation a l'echelle 1 (independante de la fenetre)
 STEPS_PER_S = 600.0             # pas de simulation par seconde a vitesse 1
-MAX_STEPS = 24                  # plafond par image (au-dela, l'exces est jete : pas de retard qui s'accumule)
+MAX_STEPS = 64                  # plafond par image (au-dela, l'exces est jete : pas de retard qui s'accumule) ; 24 avant #319 (vitesse du motif)
 SCALE_MIN, SCALE_MAX = 0.3, 2.0     # taille du motif (grille de 1280 x 720 a 0,3 : lignes tres fines)
 # Cellules x pas au plus par image : une grille fine (1280 x 720 = 11 fois plus de cellules qu'a l'echelle 1) ne peut pas faire autant de
 # pas par image. Mesure (Radeon integree) : 0,85 ns par cellule et par pas, soit ~4,2 ms a 5 millions ; a l'echelle 0,3 la simulation tourne
@@ -348,12 +348,21 @@ def grid_size(scale: float) -> tuple[int, int]:
     return round(BASE_GRID[0] / s), round(BASE_GRID[1] / s)
 
 
-def step_load(scale: float, half: bool = False) -> float:
+def step_load(scale: float, half: bool = False, speed: float = 1.0) -> float:
     """Charge GPU de la simulation a 60 images/s rapportee a l'echelle 1 en RG32F (10 pas sur 384 x 216) : 1 a l'echelle 1, ~4 a 0,5, ~5 a 0,3
     (les pas par image sont plafonnes par MAX_CELL_STEPS). `half` : etat en demi-precision, un pas compte HALF_STEP_COST et le plafond est
-    MAX_CELL_STEPS_HALF (10 pas a 0,3 : un peu plus de charge qu'en RG32F, mais le motif fin va a pleine vitesse)."""
+    MAX_CELL_STEPS_HALF (10 pas a 0,3 : un peu plus de charge qu'en RG32F, mais le motif fin va a pleine vitesse). `speed` : vitesse effective
+    du motif (`bg_speed` x `bg_rd_speed`, 1 = 10 pas par image a 60 i/s) : les pas suivent la vitesse, plafonnes comme la simulation (#319)."""
     w, h = grid_size(scale)
-    return min(10, max_steps(w * h, half)) * w * h * (HALF_STEP_COST if half else 1.0) / (10.0 * BASE_GRID[0] * BASE_GRID[1])
+    steps = min(10.0 * max(float(speed), 0.0), max_steps(w * h, half))
+    return steps * w * h * (HALF_STEP_COST if half else 1.0) / (10.0 * BASE_GRID[0] * BASE_GRID[1])
+
+
+def speed_cap(scale: float, half: bool = False) -> float:
+    """Multiplicateur de vitesse maximal que permet la finesse du motif (au-dela, `steps_for` jette l'exces) : pas par image maximaux a 60 i/s
+    rapportes a la vitesse nominale (10 pas par image). x6 a l'echelle 1, x1 a 0,3 en demi-precision (#319)."""
+    w, h = grid_size(scale)
+    return max_steps(w * h, half) * 60.0 / STEPS_PER_S
 
 
 def max_steps(cells: int, half: bool = False) -> int:

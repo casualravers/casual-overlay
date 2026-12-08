@@ -1132,7 +1132,7 @@ class Renderer:
                 # sans symetrie : au plus 4 germes en attente comme avant (comportement d'origine) ; avec : file bornee des orbites
                 self._rd_pending = reaction.queue_seeds(self._rd_pending, new)[-(4 if sym == "none" else reaction.MAX_PENDING_SEEDS):]
             self._rd_beats = beats
-            n, self._rd_acc = reaction.steps_for(self._rd_acc, dt, float(p["bg_speed"]), bass, gw * gh, half=self.rd.dtype == "f2")
+            n, self._rd_acc = reaction.steps_for(self._rd_acc, dt, float(p["bg_speed"]) * float(p.get("bg_rd_speed", 1.0)), bass, gw * gh, half=self.rd.dtype == "f2")      # vitesse du motif (#319)
             if n > 0:                                  # tempo 0 ou vitesse 0 = motif fige : les germes et les zones attendent
                 self._rd_zone_t += dt * reaction.ZONE_SPEED * float(p["bg_rd_drift"])
                 self._rd_mask_t += dt * reaction.MASK_SPEED * float(p["bg_rd_mask_drift"])

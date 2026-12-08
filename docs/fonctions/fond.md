@@ -122,7 +122,15 @@ les basses).
   10000 pas ») ; il faussait aussi le reglage des taches. `bg_rd_shape` interpole (F, K) de **taches (0,0367 ; 0,0649)** a **labyrinthe
   (0,0290 ; 0,0570)** (valeurs classiques ; en RG32F : 238 taches regulieres, aucun contact, motif toujours actif). Etat initial : 40 germes (graine fixe), refait a chaque activation de la palette et a chaque nouveau
   Renderer (ouverture de la projection). Garde-fou : toutes les 2 s, moyenne de V (mipmaps 1 x 1) ; motif eteint = ressemee. Pas par image :
-  600 / s x `bg_speed` x (1 + basses), plafond 24 (exces jete), `dt` deja multiplie par le tempo (tempo 0 = fige). Rendu (`scene.frag`,
+  600 / s x `bg_speed` x `bg_rd_speed` x (1 + basses), plafond 64 (exces jete ; 24 avant #319), `dt` deja multiplie par le tempo (tempo 0 = fige).
+  **Vitesse du motif** (issue #319 ; spec : `docs/plans/2026-12-08-rd-vitesse-319.md`) : `bg_rd_speed` (0,25 a 8, defaut 1, portee `bg`) multiplie la Vitesse du fond
+  pour le seul labyrinthe ; curseur « Vitesse du motif » sous « Taille du motif ». Le frein reel d'une grille fine est le budget de cellules x pas
+  (`max_steps`) : `core.reaction.speed_cap(scale, half)` = multiplicateur maximal permis (x6 a l'echelle 1, x6,4 en demi-precision, x1 a 0,3 en demi-precision), affiche
+  sous le curseur (« Max possible a cette finesse : x6.4 », « (plafonne) » au-dela, largeur fixe). `step_load(scale, half, speed)` suit les pas reels : la securite GPU
+  (`core.safety.background_cost`) compte `bg_speed x bg_rd_speed` (avant, 10 pas fixes). Scenes avec `bg_speed` > 2,4 : un peu plus vite qu'avant (plafond 24 -> 64).
+  **Mesures** (banc d'essai jetable, AMD Radeon integre, RG16F, 2 pas) : 0,25 ms a 768 x 432, 0,60 ms a 1280 x 720 (~0,05 / 0,12 / 0,30 ms le pas a 384 x 216 / 768 x 432 /
+  1280 x 720) ; fusionner deux pas en une passe est PLUS lent (x0,8), l'arrondi stochastique ne coute rien ; laplacien en 4 lectures bilineaires x1,2 a x1,4 (#322) ; « petit motif
+  ET expansion tres rapide » = motif deja forme plante dans les zones nouvelles (#321). Rendu (`scene.frag`,
   `labyrinth_pattern`, palette 4, texture unite 6) : V lu trois fois a 120 degres d'ecart (`bg_rd_offset`), seuil 0,25 anti-crenele, couches
   `bg_rd_color1/2/3` sur `bg_rd_ground`, puis `bg_hue`. **Son** (x `bg_react`) : basses = forme + 0,4 (vers les lignes) et vitesse, chaque kick seme
   3 germes (`kick_seeds`), l'enveloppe du kick ouvre l'ecart (x 2,5) via `core.reaction.gap_open` : zone morte sous 0,3, ouverture en ~0,05 s et fermeture en ~0,12 s (#312 : l'ouverture etait immediate, chaque kick, vrai ou faux, decalait les trois couches d'un coup en une image : le labyrinthe sautait et gresillait ; maintenant au plus 0,28 d'ouverture par image a 60 i/s, pic ~0,65 a 0,75 soit un ecart x2 ; sans la zone morte, l'ecart suivait chaque fremissement de l'enveloppe : vibration constante des liseres quand `bg_rd_offset` > 0). Un kick tombe pendant une division : deux blobs colles un instant (normal).
