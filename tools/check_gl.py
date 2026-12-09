@@ -1522,6 +1522,9 @@ def check_gui() -> None:
     check(out.get("x_rhythm_manual") == (True,), "rythme (GUI): montee / drop auto decoche = rien ne part tout seul", str(out.get("x_rhythm_manual")))
     check(out.get("x_stage") == (True,) * 8, "mode scene (GUI): une touche par scene, la scene active en ambre, un clic applique la scene, les masters ecrivent les reglages, la PANIQUE marche",
           str(out.get("x_stage")))
+    check(out.get("x_library_view") == (True,) * 6,
+          "bibliotheque (GUI, #265): menus Filtre et Tri de largeur fixe ; Favoris ne montre que les favoris, Tout et Recentes d'abord reviennent, rien ne se reconstruit si rien ne change",
+          str(out.get("x_library_view")))
     check(out.get("x_library_tree") == (True,) * 7, "bibliotheque (GUI): favoris en tete, dossiers (dossier/nom), ranger / sortir d'un dossier, recherche, mise a jour sur place",
           str(out.get("x_library_tree")))
     check(out.get("x_library_update") == (True,) * 5,
@@ -1722,6 +1725,9 @@ def check_gui() -> None:
     check(out.get("bgv_drop") == (True, "video", True), "fond video (GUI): fichier depose sur le bloc = video du fond", str(out.get("bgv_drop")))
     check(out.get("bgv_drop_bad") == (False, "pattern", True), "fond video (GUI): un fichier qui n'est pas une video est refuse",
           str(out.get("bgv_drop_bad")))
+    check(out.get("r_strip") == (1, 1, 1, 0, 0, 0, 0) and out.get("r_settings_win") == (1, 2, 1) and out.get("r_settings_one") == 1,
+          "Full Randomizer (GUI): le panneau n'a que la ligne de soiree (tirage, verrous, Reglages...), les banques et les modes sont dans la fenetre des reglages, construite a l'ouverture, une seule",
+          f"{out.get('r_strip')} {out.get('r_settings_win')} {out.get('r_settings_one')}")
     rp = out.get("r_panel", ())
     check(rp == (1, 1, 0, True, True, True),
           "Full Randomizer (GUI): le panneau etendu montre la banque, ses categories, 'Tirer maintenant' et 'Garder', plus de lignes d'entrees",
@@ -8308,6 +8314,29 @@ def check_sets_pure(sc, tmp) -> None:
           and tr["starred"] == ["club/neon"] and tr["root"] == ["Alpha", "zeta"] and tr["folders"] == {"club": ["club/Acid", "club/neon"], "salle": ["salle/x"]}
           and tr["total"] == 5 and sc.library_tree(lib_scenes, "AC")["shown"] == 1 and sc.library_tree(lib_scenes, "AC")["folders"] == {"club": ["club/Acid"]},
           "bibliotheque: favoris, dossiers (un niveau), racine, tri sans casse, recherche", str(tr))
+    # filtre et tri de la bibliotheque (#265)
+    fl = [{"name": "Alpha", "bg": "video", "star": True}, {"name": "zeta", "bg": "live", "mode": "snap"},
+          {"name": "club/neon", "bg": "pattern", "fond": {"bg_palette": "labyrinthe"}, "star": True},
+          {"name": "club/Acid", "bg": "live", "mode": "snap"}, {"name": "salle/x", "bg": "pattern", "fond": {"bg_palette": "duo"}}]
+    names_of = lambda t: sorted(t["root"] + [n for g in t["folders"].values() for n in g])
+    in_set = {"alpha", "salle/x"}
+    check(sc.library_tree(fl, kind="star")["starred"] == ["Alpha", "club/neon"] and names_of(sc.library_tree(fl, kind="star")) == ["Alpha", "club/neon"]
+          and sc.library_tree(fl, kind="star")["shown"] == 2 and sc.library_tree(fl, kind="star")["total"] == 5,
+          "bibliotheque: filtre Favoris", str(sc.library_tree(fl, kind="star")))
+    check(names_of(sc.library_tree(fl, kind="in_set", used=in_set)) == ["Alpha", "salle/x"]
+          and names_of(sc.library_tree(fl, kind="not_in_set", used=in_set)) == ["club/Acid", "club/neon", "zeta"]
+          and names_of(sc.library_tree(fl, kind="in_set")) == [] and names_of(sc.library_tree(fl, kind="not_in_set")) == sorted(x["name"] for x in fl),
+          "bibliotheque: filtres Dans le set / Pas dans le set (sans liste = rien dans le set)")
+    check(names_of(sc.library_tree(fl, kind="fond:snap")) == ["club/Acid", "zeta"] and names_of(sc.library_tree(fl, kind="fond:video")) == ["Alpha"]
+          and names_of(sc.library_tree(fl, "ac", kind="fond:snap")) == ["club/Acid"] and names_of(sc.library_tree(fl, kind="fond:ridge")) == []
+          and names_of(sc.library_tree(fl, kind="inconnu")) == sorted(x["name"] for x in fl),
+          "bibliotheque: filtre par type de fond, compose avec la recherche, filtre inconnu = tout")
+    check(sc.library_tree(fl, order="recent")["root"] == ["zeta", "Alpha"] and sc.library_tree(fl, order="recent")["folders"]["club"] == ["club/Acid", "club/neon"]
+          and sc.library_tree(fl, order="type")["root"] == ["zeta", "Alpha"] and sc.library_tree(fl, order="type")["folders"]["club"] == ["club/neon", "club/Acid"]
+          and sc.library_tree(fl, order="nimporte")["root"] == ["Alpha", "zeta"],
+          "bibliotheque: tri Recentes (ordre de la bibliotheque inverse), Type de fond, tri inconnu = nom", str(sc.library_tree(fl, order="recent")))
+    check(sc.library_kinds(fl) == ["duo", "labyrinthe", "snap", "video"] and sc.library_kinds([]) == [],
+          "bibliotheque: types de fond presents (pour le menu Filtre)", str(sc.library_kinds(fl)))
     # rangement automatique par type de fond (#241) : le dossier est le prefixe du nom
     check(sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "stochastique"}}) == "stochastique"
           and sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "labyrinthe"}}) == "labyrinthe"
@@ -9519,6 +9548,42 @@ def gui_expand_steps(c, s, out) -> None:
     filtered = all(nm_[:3].lower() in n.lower() for n in lib["names"]) and 1 <= len(lib["names"]) <= len(book.names())
     lib["filter"].set("")
     root.update()
+    # filtre et tri de la bibliotheque (#265) : menus de largeur fixe, filtre Favoris / type de fond, tri, sans reconstruire quand rien ne change
+    lib = sc["panel_state"]["lib"]
+    all_n = len(lib["names"])
+    lib["star"](nm_)                                                   # (mettre une etoile reconstruit le panneau : les menus se relisent apres)
+    root.update()
+    lib = sc["panel_state"]["lib"]
+    kbtn, obtn = lib["kind_btn"], lib["order_btn"]
+    kmenu, omenu = root.nametowidget(str(kbtn.cget("menu"))), root.nametowidget(str(obtn.cget("menu")))
+    w_kind, w_order = kbtn.winfo_reqwidth(), obtn.winfo_reqwidth()
+    root.tk.call(str(kmenu.cget("postcommand")))
+    labels_k = [kmenu.entrycget(i, "label") for i in range(kmenu.index("end") + 1)]
+    kmenu.invoke(1)                                                    # Favoris
+    root.update()
+    lib = sc["panel_state"]["lib"]
+    n_stars = sum(1 for x in book.list() if x.get("star"))
+    only_stars = len(lib["names"]) == n_stars >= 1 and "/" in lib["title"].cget("text")
+    kmenu.invoke(0)                                                    # Tout
+    omenu.invoke(1)                                                    # Recentes d'abord
+    root.update()
+    lib = sc["panel_state"]["lib"]
+    obtn, omenu = lib["order_btn"], root.nametowidget(str(lib["order_btn"].cget("menu")))
+    back_all = len(lib["names"]) == all_n and "Recentes" in obtn.cget("text")
+    sc["refresh_panel"]()                                              # (un premier rafraichissement peut reconstruire le panneau apres l'etoile)
+    root.update()
+    lib = sc["panel_state"]["lib"]
+    sig_before = lib["sig"]
+    sc["refresh_panel"]()
+    stable = sc["panel_state"]["lib"] is lib and lib["sig"] == sig_before
+    obtn, omenu = lib["order_btn"], root.nametowidget(str(lib["order_btn"].cget("menu")))
+    omenu.invoke(0)                                                    # Nom
+    lib["star"](nm_)
+    root.update()
+    lib = sc["panel_state"]["lib"]
+    kbtn, obtn = lib["kind_btn"], lib["order_btn"]
+    out["x_library_view"] = (labels_k[:4] == ["Tout", "Favoris", "Dans le set", "Pas dans le set"], only_stars, back_all, stable,
+                             kbtn.winfo_reqwidth() == w_kind and obtn.winfo_reqwidth() == w_order, str(kbtn.cget("text")).startswith("Tout"))
     live_mod = sys.modules["audio2wave_live"]
     asked_del = []
     real_confirm = live_mod.confirm_dialog
@@ -12969,8 +13034,21 @@ def gui_random_steps(c, s, out) -> None:
         for ch in w.winfo_children():
             yield from walk_(ch)
 
+    def settings_win():
+        return [w for w in root.winfo_children() if w.winfo_class() == "Toplevel" and w.title() == "Reglages du Full Randomizer"]
+
     def widgets(cls, text):
-        return [w for w in walk_(panel) if w.winfo_class() == cls and str(w.cget("text")) == text]
+        return [w for w in [x for top in [panel] + settings_win() for x in walk_(top)] if w.winfo_class() == cls and str(w.cget("text")) == text]
+    # ligne de soiree (#265) : tirage, verrous et « Reglages... » dans le panneau ; banques, categories et modes seulement dans la fenetre
+    out["r_strip"] = (len(widgets("Button", "Tirer maintenant")), len(widgets("Button", "Reglages...")), len(widgets("Checkbutton", "fond")),
+                      len(widgets("Button", "+ Dossier")), len(widgets("Checkbutton", "logos (2)")), len(widgets("Checkbutton", "Snap")), len(settings_win()))
+    rd["bank"]()                                                         # banques scannees (la fenetre est construite apres le scan)
+    widgets("Button", "Reglages...")[0].invoke()
+    root.update()
+    out["r_settings_win"] = (len(settings_win()), len(widgets("Button", "+ Dossier")), len(widgets("Checkbutton", "Snap")))
+    widgets("Button", "Reglages...")[0].invoke()                       # deja ouverte : la meme fenetre, pas une deuxieme
+    root.update()
+    out["r_settings_one"] = len(settings_win())
     out["r_panel"] = (len(widgets("Button", "Tirer maintenant")), len(widgets("Button", "Garder ce tirage...")), len(widgets("Button", "Retirer")),
                       bool(widgets("Checkbutton", "logos (2)")), bool(widgets("Checkbutton", "loops (1)")),
                       any("Full Randomizer" in str(w.cget("text")) for w in walk_(panel) if w.winfo_class() == "Menubutton"))
@@ -13091,6 +13169,9 @@ def gui_random_steps(c, s, out) -> None:
     sc["switch_set"]("Alea")
     root.update()
     out["r_back"] = (sc["panel"].winfo_ismapped(), len(widgets("Button", "Tirer maintenant")), len(widgets("Button", "Retirer")))
+    for top in settings_win():                                           # la fenetre des reglages (#265) se ferme : plus aucune fenetre ajoutee
+        top.destroy()
+    out["r_settings_closed"] = len(settings_win())
     sc["delete_set"]()                                                   # supprime le set actif ("Alea")
     sc["switch_set"](base_set)
     vj["state"]["running"] = False

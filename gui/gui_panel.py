@@ -323,7 +323,31 @@ def install(c):
             used[r["name"].lower()] = used.get(r["name"].lower(), 0) + 1
         lib = scene_book.list()
         return (tuple((x["name"], bool(x.get("star")), bool(x.get("temp")), x.get("preview") or "") for x in lib),
-                tuple(sorted(used.items())), needle.strip().lower())
+                tuple(sorted(used.items())), needle.strip().lower(), getattr(s, "lib_kind", "all"), getattr(s, "lib_order", "name"))
+
+    def load_visible(lib: dict) -> None:
+        """Charge les vignettes des lignes visibles de la bibliotheque (et d'une hauteur d'ecran de marge) seulement (#265) : une grosse bibliotheque
+        ne lit plus tous ses apercus d'un coup. Les lignes deja illustrees ne sont pas retouchees ; le cache des vignettes evite de relire un fichier."""
+        tv = lib["tree"]
+        try:
+            height = tv.winfo_height()
+            if height <= 1:
+                height = 400                                     # pas encore dessine : une hauteur d'ecran par defaut
+            seen = set()
+            for y in range(0, int(height * 1.5), LIB_THUMB[1] // 2):
+                iid = tv.identify_row(y)
+                if not iid or iid in seen:
+                    continue
+                seen.add(iid)
+                name = lib["map"].get(iid)
+                if name is None or tv.item(iid, "image"):
+                    continue
+                scene = next((x for x in scene_book.list() if x["name"] == name), None)
+                img = lib_photo(scene) if scene is not None else None
+                if img is not None:
+                    tv.item(iid, image=img)
+        except tk.TclError:
+            pass
 
     def fill_library(lib: dict, rows: list[dict]) -> None:
         """(Re)remplit l'arbre : favoris, dossiers (un niveau), scenes de la racine ; les dossiers ouverts le restent, la position est gardee."""
@@ -334,7 +358,7 @@ def install(c):
             return
         lib["sig"] = sig
         used = dict(sig[1])
-        tree = scenes.library_tree(scene_book.list(), needle)
+        tree = scenes.library_tree(scene_book.list(), needle, kind=sig[3], used=set(used), order=sig[4])
         by_name = {x["name"]: x for x in scene_book.list()}
         top = tv.yview()[0]
         tv.delete(*tv.get_children())
@@ -355,17 +379,18 @@ def install(c):
                 if img is not None:
                     tv.item(iid, image=img)
 
+        # les vignettes ne sont plus chargees ici (#265) : `load_visible` ne lit que celles des lignes a l'ecran (voir plus bas)
         if tree["starred"]:
             tv.insert("", "end", iid="F:*", text=f" \u2605 Favoris  ({len(tree['starred'])})", open=True, tags=("folder",))
             for name in tree["starred"]:
-                add("F:*", "S:*:" + name, name, name, True)
+                add("F:*", "S:*:" + name, name, name, False)
         for folder, members in tree["folders"].items():
             is_open = searching or folder in lib["open"]
             tv.insert("", "end", iid="F:" + folder, text=f" {folder}  ({len(members)})", open=is_open, tags=("folder",))
             for name in members:
-                add("F:" + folder, "S:" + name, name, scenes.scene_folder(name)[1], is_open)
+                add("F:" + folder, "S:" + name, name, scenes.scene_folder(name)[1], False)
         for name in tree["root"]:
-            add("", "S:" + name, name, name, True)
+            add("", "S:" + name, name, name, False)
         names.extend(n for g in tree["folders"].values() for n in g)
         names.extend(tree["root"])
         names.sort(key=str.lower)
@@ -376,6 +401,7 @@ def install(c):
             tv.yview_moveto(top)
         except tk.TclError:
             pass
+        load_visible(lib)
 
     def refresh_library(rows: list[dict]) -> None:
         """Met la colonne a jour sur place ; rien si rien n'a change."""
@@ -402,6 +428,47 @@ def install(c):
         search = tk.Entry(box, textvariable=filter_var)
         search.pack(fill="x", padx=6, pady=(2, 0))
         Tooltip(search, "Tape une partie du nom pour filtrer la bibliotheque (les dossiers s'ouvrent).")
+        view_row = tk.Frame(box, bg=a2w.GUI_PANEL_BG)               # filtre et tri (#265) : deux menus de largeur fixe, rien ne bouge
+        view_row.pack(fill="x", padx=6, pady=(2, 0))
+        KIND_TEXT = {"all": "Tout", "star": "Favoris", "in_set": "Dans le set", "not_in_set": "Pas dans le set"}
+        ORDER_LABELS = (("name", "Nom"), ("recent", "Recentes d'abord"), ("type", "Type de fond"))
+
+        def kind_label(kind: str) -> str:
+            return KIND_TEXT.get(kind) or ("Fond : " + kind[5:] if kind.startswith("fond:") else "Tout")
+
+        def order_label(order: str) -> str:
+            return dict(ORDER_LABELS).get(order, "Nom")
+
+        def make_menu(text: str, tip: str):
+            mb = tk.Menubutton(view_row, text=text, width=13, anchor="w", relief="flat", bd=0, bg=a2w.GUI_BG, fg=a2w.GUI_FG,
+                               activebackground=a2w.GUI_PANEL_BG, font=("Segoe UI", 8), padx=4, cursor="hand2")
+            menu = tk.Menu(mb, tearoff=0)
+            mb.configure(menu=menu)
+            Tooltip(mb, tip)
+            return mb, menu
+
+        def choose(attr: str, value: str) -> None:
+            setattr(s, attr, value)
+            lib_now = panel_state.get("lib")
+            if lib_now is not None:
+                lib_now["kind_btn"].configure(text=kind_label(getattr(s, "lib_kind", "all")) + " ▾")
+                lib_now["order_btn"].configure(text=order_label(getattr(s, "lib_order", "name")) + " ▾")
+                refresh_library(scene_book.rows())
+
+        kind_btn, kind_menu = make_menu("", "Filtre : tout, favoris, scenes du set actif ou non, ou un type de fond.")
+        order_btn, order_menu = make_menu("", "Tri : par nom, les dernieres enregistrees d'abord, ou par type de fond.")
+        kind_btn.pack(side="left")
+        order_btn.pack(side="right")
+
+        def post_kind_menu() -> None:
+            kind_menu.delete(0, "end")
+            for kind in ("all", "star", "in_set", "not_in_set") + tuple("fond:" + k for k in scenes.library_kinds(scene_book.list())):
+                kind_menu.add_command(label=kind_label(kind), command=lambda k=kind: choose("lib_kind", k))
+        kind_menu.configure(postcommand=post_kind_menu)
+        for value, label in ORDER_LABELS:
+            order_menu.add_command(label=label, command=lambda v=value: choose("lib_order", v))
+        kind_btn.configure(text=kind_label(getattr(s, "lib_kind", "all")) + " ▾")
+        order_btn.configure(text=order_label(getattr(s, "lib_order", "name")) + " ▾")
         auto_row = tk.Frame(box, bg=a2w.GUI_PANEL_BG)               # rangement automatique par type de fond (#241) : largeur fixe, rien ne bouge
         auto_row.pack(fill="x", padx=6, pady=(2, 0))
         auto_var = tk.IntVar(value=int(float(params.get("scene_auto_folder", 1.0)) >= 0.5))
@@ -426,12 +493,17 @@ def install(c):
         style.map("Lib.Treeview", background=[("selected", SCENE_COLOR)], foreground=[("selected", BANNER_FG)])
         style.layout("Lib.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         lbar = skin.scrollbar(box)
-        tv = ttk.Treeview(box, style="Lib.Treeview", show="tree", selectmode="browse", yscrollcommand=lbar.set)
+        def on_yscroll(first, last) -> None:
+            lbar.set(first, last)
+            lib_now = panel_state.get("lib")
+            if lib_now is not None and lib_now.get("tree") is tv:
+                load_visible(lib_now)                                  # defilement : les vignettes des lignes qui arrivent
+        tv = ttk.Treeview(box, style="Lib.Treeview", show="tree", selectmode="browse", yscrollcommand=on_yscroll)
         tv.tag_configure("folder", foreground=SCENE_COLOR)
         lbar.config(command=tv.yview)
         lbar.pack(side="right", fill="y")
         tv.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=2)
-        lib = {"tree": tv, "lb": tv, "names": [], "box": box, "title": title, "filter": filter_var, "sig": None,
+        lib = {"tree": tv, "lb": tv, "names": [], "box": box, "kind_btn": kind_btn, "order_btn": order_btn, "title": title, "filter": filter_var, "sig": None,
                "map": {}, "iids": {}, "open": set()}
         panel_state["lib"] = lib
         fill_library(lib, rows)
@@ -886,9 +958,8 @@ def install(c):
         except tk.TclError:
             pass                                           # widget detruit entre-temps (reconstruction du panneau)
 
-    def build_random_body(inner, settings: dict) -> None:
-        """Corps du panneau etendu en ordre « Full Randomizer » : banques d'assets, sources du fond et de l'overlay, verrous."""
-        rs = settings["random"]
+    def random_kit(inner):
+        """Aides de mise en page communes a la ligne de soiree et a la fenetre de reglages du Full Randomizer : (line, check, member)."""
         bg = a2w.GUI_BG
         small = ("Segoe UI", 8, "bold")
 
@@ -913,6 +984,14 @@ def install(c):
                 items = [x for x in scene_book.vj()["random"][key] if x != value]
                 set_random_option(**{key: items + [value] if on else items})
             return toggle
+        return line, check, member
+
+    def build_random_settings(inner, settings: dict) -> None:
+        """Fenetre « Reglages du Full Randomizer » (#265) : banques d'assets, sources du fond et de l'overlay, poids, modes, texte. Construite a
+        l'ouverture seulement ; la ligne de soiree (verrous, tirage) est `build_random_strip`."""
+        rs = settings["random"]
+        bg = a2w.GUI_BG
+        line, check, member = random_kit(inner)
 
         # ---- banques : FOND (videos plein cadre) et OVERLAY (images, animations, videos), autant de dossiers que l'on veut.
         # C'est le dossier qui classe, jamais l'extension (un .mov peut etre une animation comme une video).
@@ -949,7 +1028,7 @@ def install(c):
             tk.Label(fr, text="scan en cours..." if random_bank.busy() else count if bank else ("vide : ajoute un dossier" if not rs[fkey] else "aucun fichier trouve"),
                      bg=bg, fg=a2w.GUI_MUTED_FG).pack(side="left", padx=10)
             if which == "overlay":
-                scan_btn = tk.Button(fr, text="Rescanner", command=lambda: (random_bank(True, block=False), refresh_scene_panel(force=True)), relief="flat",
+                scan_btn = tk.Button(fr, text="Rescanner", command=lambda: (random_bank(True, block=False), refresh_random_settings()), relief="flat",
                                      bd=0, padx=8, cursor="hand2", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
                 scan_btn.pack(side="left", padx=2)
                 Tooltip(scan_btn, "Relit les dossiers des deux banques (nouveaux fichiers ajoutes depuis).")
@@ -1009,6 +1088,13 @@ def install(c):
         Tooltip(text_entry, "Texte tire comme logo (defaut CASUAL RAVERS). Plusieurs textes : separe-les par | (un tirage en choisit un). Entree ou changer de champ pour valider ; vide = jamais de texte.")
         for ev in ("<Return>", "<FocusOut>"):
             text_entry.bind(ev, lambda e: set_random_option(text=text_var.get()) if text_var.get().strip()[:randomizer.MAX_TEXT] != scene_book.vj()["random"]["text"] else None)
+
+    def build_random_strip(inner, settings: dict) -> None:
+        """Corps du panneau etendu en ordre « Full Randomizer » (#265) : une ligne de soiree, les verrous, le tirage et le bouton « Reglages... »
+        (largeur fixe) qui ouvre la fenetre des reglages. Rien des banques, des poids ni des modes n'est construit ici."""
+        rs = settings["random"]
+        bg = a2w.GUI_BG
+        line, check, member = random_kit(inner)
         # ---- verrous
         fr = line("VERROUS")
         for key, label, tip in (("lock_bg", "fond", "Le fond reste celui du moment pendant que l'overlay varie."),
@@ -1026,8 +1112,68 @@ def install(c):
         keep_btn.pack(side="left", padx=2)
         Tooltip(keep_btn, "Enregistre le dernier tirage : une fenetre propose les noms du preset de fond, du preset overlay et de la "
                           "scene (champ vide = pas enregistre).")
-        tk.Label(fr, text=rnd["info"], bg=bg, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=760).pack(
+        set_btn = tk.Button(fr, text="Reglages...", command=open_random_settings, relief="flat", bd=0, cursor="hand2", width=12,
+                            bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
+        set_btn.pack(side="left", padx=2)
+        Tooltip(set_btn, "Ouvre les reglages du Full Randomizer dans une fenetre a part : banques d'assets, sources du fond et de l'overlay, poids, "
+                         "modes audio2wave, texte. Rien de tout cela n'est construit tant que tu ne l'ouvres pas.")
+        tk.Label(fr, text=rnd["info"], bg=bg, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=560).pack(
             side="left", padx=10, fill="x")
+
+    rsw: dict = {"win": None, "body": None, "sig": None}              # fenetre des reglages du Full Randomizer (#265)
+
+    def random_settings_signature() -> str:
+        return json.dumps([scene_book.vj()["random"], [len(b) for b in rnd["bank"].values()], random_bank.busy()], sort_keys=True, default=str)
+
+    def random_settings_alive() -> bool:
+        win = rsw["win"]
+        try:
+            return win is not None and bool(win.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def fill_random_settings() -> None:
+        body = rsw["body"]
+        for child in body.winfo_children():
+            child.destroy()
+        build_random_settings(body, scene_book.vj())
+        skin.apply(body)
+        rsw["sig"] = random_settings_signature()
+
+    def refresh_random_settings() -> None:
+        """Remet la fenetre des reglages a jour quand les reglages ou la banque ont change (scan fini, dossier ajoute) ; sinon rien."""
+        if random_settings_alive() and random_settings_signature() != rsw["sig"]:
+            fill_random_settings()
+
+    def close_random_settings() -> None:
+        win = rsw["win"]
+        rsw.update(win=None, body=None, sig=None)
+        try:
+            if win is not None:
+                win.destroy()
+        except tk.TclError:
+            pass
+
+    def open_random_settings() -> None:
+        """Ouvre (ou ramene devant) la fenetre des reglages du Full Randomizer ; elle est detruite a sa fermeture."""
+        if random_settings_alive():
+            rsw["win"].lift()
+            rsw["win"].focus_set()
+            return
+        win = tk.Toplevel(root)
+        win.title("Reglages du Full Randomizer")
+        win.configure(bg=a2w.GUI_BG)
+        win.transient(root)
+        win.protocol("WM_DELETE_WINDOW", close_random_settings)
+        win.bind("<Escape>", lambda _e: close_random_settings())
+        rsw["win"] = win
+        rsw["body"] = tk.Frame(win, bg=a2w.GUI_BG)
+        rsw["body"].pack(fill="both", expand=True, padx=6, pady=6)
+        fill_random_settings()
+        try:
+            win.geometry(f"+{root.winfo_rootx() + 60}+{root.winfo_rooty() + 80}")
+        except tk.TclError:
+            pass
 
 
     def panel_summary(rows: list[dict], settings: dict) -> str:
@@ -1045,8 +1191,10 @@ def install(c):
         """Tout ce qui, hors la scene active, change ce que le panneau affiche : s'il est identique, on ne reconstruit rien. L'ORDRE du VJ n'y est pas
         (#264) : le libelle « ordre : ... » et le resume sont mis a jour en place (`sync_head`), et passer de / vers Full Randomizer ne fait que
         changer de corps (`show_view` : les lignes des scenes sont cachees et gardees, pas detruites : ~1,2 s)."""
-        return json.dumps([{k: v for k, v in settings.items() if k != "order"}, rows, rnd["info"],
-                           [len(b) for b in rnd["bank"].values()], sum(1 for v in getattr(s, "thumb_cache", {}).values() if v != "pending"), dnd["ok"],
+        lock_keys = ("lock_bg", "lock_media", "lock_fx")                  # reglages du Full Randomizer (#265) : seuls les verrous sont dans le panneau
+        quiet = {k: (v if k != "random" else {x: v[x] for x in lock_keys if x in v}) for k, v in settings.items() if k != "order"}
+        return json.dumps([quiet, rows, rnd["info"],
+                           sum(1 for v in getattr(s, "thumb_cache", {}).values() if v != "pending"), dnd["ok"],
                            scene_book.active_set_name(), scene_book.set_names()], sort_keys=True, default=str)
 
     ORDER_TEXT = {"seq": "dans l'ordre", "random": "au hasard", "alea": "Full Randomizer"}
@@ -1079,7 +1227,7 @@ def install(c):
                 rand_holder.destroy()
             rand_holder = tk.Frame(inner, bg=a2w.GUI_BG)
             rand_holder.grid(row=0, column=0, sticky="nsew")
-            build_random_body(rand_holder, settings)
+            build_random_strip(rand_holder, settings)
             skin.apply(rand_holder)
             panel_state["rand_holder"], panel_state["view"] = rand_holder, "alea"
             return
@@ -1129,6 +1277,7 @@ def install(c):
     def refresh_scene_panel(force: bool = False) -> None:
         """Construit / met a jour le panneau etendu. Rien n'est reconstruit si seul l'ordre d'affichage actif a change (la ligne
         active est alors repeinte sur place) ; une reconstruction garde la position de l'ascenseur et rehabille les widgets."""
+        refresh_random_settings()                       # fenetre des reglages du Full Randomizer, si elle est ouverte (#265)
         if not getattr(s, "scenes_expanded", False):
             for child in scene_panel.winfo_children():
                 child.destroy()
