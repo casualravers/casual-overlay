@@ -339,4 +339,7 @@ automations de courbes, ses info-bulles, son theme et toute evolution future de 
   raccourcis : plus de titre « SCENES » (etiquette non cliquable), bouton de projection `▶ Projeter` / `■ Arreter` (`proj_text`, `skin.PRIMARY`), voyant de kick
   `● 128 BPM` avec `▼` (cassure) / `▲` (montee) a la place des mots, nom du set tronque a 12 caracteres, et UN menu `≡` (Etendre / Reduire le panneau, puis les
   reglages du VJ) a la place des deux boutons « reglages VJ » et « Etendre ». Mesure : la bande passe a ~359 px a 960 px de large (`gui_bar_etroite_steps`, seuil
-  300 px). Les portions repliables (partie 2 de #327) ne sont pas faites : la Bibliotheque a deja son bouton `Bibliotheque ◀ / ▶`.
+  300 px). Partie 2 de #327 : la Bibliotheque a son bouton `Bibliotheque ◀ / ▶` (barre des lignes cochees du panneau etendu), mais il etait pose en DERNIER dans le `pack` de
+  la barre : en fenetre etroite (960 px : bouton a x = 1218) les autres boutons le repoussaient hors de la fenetre et la bibliotheque ne se repliait plus. Il est maintenant
+  pose en premier (`build_selbar`, premier arrive = premier servi : meme regle que les boutons du VJ dans la barre des scenes) ; test `gui_lib_btn_steps`. Les autres
+  portions a pouvoir replier ne sont pas definies (a decider avec l'utilisateur).

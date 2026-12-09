@@ -1235,6 +1235,7 @@ def check_gui() -> None:
                     gui_gpu_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
+                    gui_lib_btn_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1679,6 +1680,10 @@ def check_gui() -> None:
     check(b3.get("strip", 0) >= 300 and b3.get("no_scenes_title") and b3.get("one_row") and b3.get("menu") and b3.get("menu_extend") and b3.get("menu_vj") and b3.get("no_old"),
           "barre des scenes (#327) : a 960 px la bande des touches garde au moins 300 px, plus de titre « SCENES », une seule ligne, menu « ≡ » (Etendre / Reduire + reglages VJ)",
           str(b3))
+    lb = out.get("lib327") or {}
+    check(lb.get("found") and lb.get("visible") and lb.get("toggled") and lb.get("back"),
+          "panneau etendu (#327): le bouton « Bibliotheque » reste visible et cliquable a 960 px (il n'est plus repousse hors de la fenetre par les boutons de la barre), il replie / deplie",
+          str(lb))
     mg = out.get("msg_gui") or {}
     check(mg.get("hidden0") and mg.get("shown") and mg.get("no_shift") and mg.get("cleared") and mg.get("clicked") and mg.get("auto") and mg.get("no_drop_msg"),
           "messages de scene (#324) : plus de ligne reservee ; un message est un bandeau pose sous la barre (rien ne se decale), disparait seul ou d'un clic ; plus de « Drop detecte »",
@@ -10025,6 +10030,43 @@ def gui_rec_steps(c, s, out) -> None:
     ui["rec_dir_var"].set(saved["rec_dir"])
     nb.select(0)
     root.update()
+
+
+def gui_lib_btn_steps(c, s, out) -> None:
+    """#327 partie 2 : le bouton « Bibliotheque ◀ / ▶ » (barre des lignes cochees du panneau etendu) reste visible et cliquable dans une fenetre etroite
+    (960 px). Il etait pose en dernier : les autres boutons de la barre le repoussaient hors de la fenetre, la bibliotheque ne se repliait plus."""
+    root, sc = c["root"], c["scenes"]
+    w_old, h_old = root.winfo_width(), root.winfo_height()
+    sc["expand"](True)
+    root.update()
+    root.geometry(f"960x{max(h_old, 700)}")
+    for _ in range(4):
+        root.update()
+        time.sleep(0.05)
+
+    def walk_(w):
+        yield w
+        for ch in w.winfo_children():
+            yield from walk_(ch)
+    btn = next((w for w in walk_(sc["panel"]) if w.winfo_class() == "Button" and str(w.cget("text")).startswith("Bibliotheque")), None)
+    res = {"found": btn is not None}
+    if btn is not None:
+        right_edge = root.winfo_rootx() + root.winfo_width()
+        res["visible"] = bool(btn.winfo_ismapped()) and btn.winfo_rootx() >= root.winfo_rootx() and btn.winfo_rootx() + btn.winfo_width() <= right_edge + 1
+        res["geo"] = (btn.winfo_rootx() - root.winfo_rootx(), btn.winfo_width(), root.winfo_width())
+        before = str(btn.cget("text"))
+        btn.invoke()
+        root.update()
+        res["toggled"] = str(btn.cget("text")) != before
+        btn.invoke()
+        root.update()
+        res["back"] = str(btn.cget("text")) == before
+    out["lib327"] = res
+    sc["expand"](False)
+    root.geometry(f"{w_old}x{h_old}")
+    for _ in range(3):
+        root.update()
+        time.sleep(0.05)
 
 
 def gui_bar_etroite_steps(c, s, out) -> None:
