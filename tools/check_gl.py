@@ -1649,6 +1649,8 @@ def check_gui() -> None:
     check(ms.get("Masters") == (True, True, True) and ms.get("Son") == (True, True, True) and ms.get("Affichage") == (True, True, True) and ms.get("grand") is True,
           "reglages macro (GUI): liste reduite par la poignee = ascenseur vertical dans l'onglet (Masters, Son (#326), Affichage), la molette le fait defiler ; agrandie, plus d'ascenseur",
           str(out.get("macro_scroll")))
+    check(ms.get("son_haut_dans_zone") is True and ms.get("son_zone_posee") is True,
+          "onglet Son (#326): une seule zone defilante, le haut (Sources...) est DANS elle (coupe par son canvas) : rien ne deborde par-dessus le bandeau", str(ms))
     check(out.get("zoom") == (True, True, True, True),
           "fenetre agrandie (defaut): ouvrir / fermer le panneau etendu et glisser la poignee la laissent agrandie, a la meme taille", str(out.get("zoom")))
     lg = out.get("lead_gui") or {}
@@ -8877,7 +8879,7 @@ def gui_expand_steps(c, s, out) -> None:
         sent.append(s.commands.get_nowait())
     out["x_drop_foudre"] = (params["foudre_drop"] == drops1 + 1, "flash" not in sent)
     params["strobe_kind"] = "strobe"
-    sil = next((w for w in walk_(mpanel) if w.winfo_class() == "Checkbutton" and w.cget("text") == "Phases auto"), None)
+    sil = next((w for w in (*walk_(mpanel), *walk_(c["sync_frame"])) if w.winfo_class() == "Checkbutton" and w.cget("text") == "Phases auto"), None)   # #326 : le haut de Son est dans la zone `sync_frame`
     start_ = params["auto_phase"]
     sil.invoke() if sil is not None else None
     flipped = params["auto_phase"] == 1.0 - start_
@@ -10341,11 +10343,13 @@ def gui_macro_scroll_steps(c, s, out) -> None:
         root.update()
         f = nb.nametowidget(nb.select())
         if name == "Son":
-            # #326 : l'onglet Son defile EN ENTIER (une zone defilante enfant de l'onglet) ; la zone de l'entree audio / synchro est posee dedans, elle n'est pas la seule
-            outer = next((w for w in f.winfo_children() if hasattr(w, "_scroll")), None)
-            if outer is None:
-                res[name] = (False, False, False)
-                continue
+            # #326 : l'onglet Son defile EN ENTIER, par UNE zone (celle de l'entree audio / synchro, enfant de la barre, posee dans l'onglet) ; le haut (blocs
+            # Sources...) est construit DANS elle : un widget n'est coupe que par son parent Tk (pas par un canvas ou `pack(in_=)` le place), une zone imbriquee
+            # debordait par-dessus le bandeau
+            outer = c["sync_frame"]
+            titles = [w for w in _walk_all(outer._scroll["inner"]) if w.winfo_class() == "Label" and str(w.cget("text")) == "Sources"]
+            res["son_haut_dans_zone"] = bool(titles) and not any(hasattr(w, "_scroll") for w in _walk_all(f))
+            res["son_zone_posee"] = outer.winfo_manager() == "pack" and outer.pack_info().get("in") is f
         else:
             outer = next((w for w in _walk_all(f) if hasattr(w, "_scroll")), None)
         if outer is None:                                   # Affichage : sa zone defilante est posee dans l'onglet (enfant de la barre)
