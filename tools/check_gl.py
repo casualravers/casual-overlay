@@ -886,6 +886,50 @@ def check_gui() -> None:
                 out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 240, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
             except Exception as exc_:
                 out["curve_editor"] = repr(exc_)
+            # #266 : mode « mesures » de la fenetre courbe (unite, tour, decalage, creneau, voyant), sauve / relu par capture / apply
+            try:
+                import types as _ty2
+                auto.open_editor("bg_rd_void")
+                root.update()
+                st2 = auto.state["bg_rd_void"]
+                cw2 = st2["_window"]
+                cw2.unit_buttons["bars"].invoke()
+                cw2.bar_choices["8"].invoke()
+                cw2.offset_scale.set(1.5)
+                got = auto.capture()["bg_rd_void"]
+                m_unit = (got.get("unit"), got.get("bars"), got.get("offset"), "gate" not in got)
+                cw2.gate_phrase.set("8 mesures")
+                cw2.gate_last.set("les 2 dernieres mesures")
+                cw2.apply_gate()
+                got = auto.capture()["bg_rd_void"]
+                m_gate = (got.get("gate"), got.get("unit"), got.get("bars"), got.get("offset"))
+                c["sync_automation_now"]()
+                m_sync = (params["_automation"]["bg_rd_void"].get("gate"), params["_automation"]["bg_rd_void"].get("unit"))
+                cw2.on_drag(_ty2.SimpleNamespace(x=gc_.PAD_L + 30, y=gc_.PAD_T + 30))                 # dessiner retire le creneau
+                cw2.on_release()
+                m_clear = (st2["gate"] is None, "gate" not in auto.capture()["bg_rd_void"])
+                cw2.bars_text.set("99")
+                cw2._entry_bars()
+                m_entry = float(st2["bars"].get())
+                cw2.bars_text.set("abc")
+                cw2._entry_bars()
+                m_entry2 = (float(st2["bars"].get()), cw2.bars_text.get())
+                texts = []
+                for info in (None, ("grille", 128.0), ("bpm", 127.5), ("perdu", 120.0)):
+                    s.status["auto_clock"] = info
+                    texts.append(cw2._clock_text())
+                s.status.pop("auto_clock", None)
+                m_clock = (texts[0].startswith("Projection fermee"), texts[1].startswith("Calee"), "127,5" in texts[2].replace(".", ",") or "127.5" in texts[2],
+                           "perdu" in texts[3] and "120" in texts[3])
+                auto.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})              # ancienne scene : secondes
+                m_old = (st2["unit"].get(), st2["gate"], float(st2["bars"].get()), float(st2["offset"].get()))
+                auto.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2, "offset": 1.0,
+                                           "gate": {"phrase": 4, "last": 1.0}}})                          # scene sauvee en mesures, avec la fenetre ouverte
+                m_load = (st2["unit"].get(), st2["bars"].get(), st2["offset"].get(), st2["gate"], cw2.bars_text.get())
+                cw2.buttons["Fermer"].invoke()
+                out["curve_mesures"] = (m_unit, m_gate, m_sync, m_clear, m_entry, m_entry2, m_clock, m_old, m_load)
+            except Exception as exc_:
+                out["curve_mesures"] = repr(exc_)
             c["auto_master_var"].set(0)
             root.after(600, step4b)
 
@@ -1954,6 +1998,14 @@ def check_gui() -> None:
     check(out.get("curve_editor") == (True,) * 9,
           "fenetre de courbe: grande, une seule par reglage, glisser peint la courbe, Inverser, Plein 0-100 %, Actif, graduee en % et en valeur, marque v = 2, Fermer",
           str(out.get("curve_editor")))
+    cm_ = out.get("curve_mesures")
+    gate_ = {"phrase": 8, "last": 2.0}
+    check(isinstance(cm_, tuple) and cm_[0] == ("bars", 8.0, 1.5, True) and cm_[1] == (gate_, "bars", 8.0, 0.0) and cm_[2] == (gate_, "bars"),
+          "fenetre courbe, mode mesures (#266) : unite, tour (1/4 a 32), decalage et creneau de fin de phrase sont ecrits par capture et arrivent dans params", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[3] == (True, True) and cm_[4] == 32.0 and cm_[5] == (32.0, "32") and cm_[6] == (True,) * 4,
+          "fenetre courbe, mode mesures : dessiner retire le creneau, le champ du tour est borne (99 -> 32, texte invalide ignore), le voyant dit grille / BPM / perdu", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[7] == ("s", None, 4.0, 0.0) and cm_[8] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "2"),
+          "fenetre courbe, mode mesures : une ancienne scene (sans champs) revient en secondes, une scene en mesures relue avec la fenetre ouverte", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons")
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,

@@ -40,6 +40,7 @@ core/            Python pur, stdlib seulement (aucune fenetre, aucun GL, aucun n
   params_schema  table unique des reglages (defaut, plage, enum, portee, doc)
   params         DEFAULT_PARAMS, validation (coerce_params), presets overlay / fond, capture, gl_params.json, logo par defaut
   automation     courbes, AutomationEngine, liaison fond / logo (get_param, set_param, set_fx_link)
+  barclock       horloge musicale des automations en mesures (grille Temps 1 > BPM > dernier BPM), phase d'un tour, creneau de fin de phrase (#266)
   controls       tempo effectif, strobe (appui), StrobeLimiter, panique, tap tempo, BarTimer
   phase          phases du morceau (silence / ambiance / groove / montee / cassure / pic) et multiplicateurs lisses : « Phases auto » (`PhaseTracker`)
   audio_layers   sources audio par couche (fond / logo : tout, basses, mediums, aigus, kick, frappes, rien) : `layer_levels`, retard et lissage (`LayerFilter`)
