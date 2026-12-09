@@ -1481,6 +1481,7 @@ class Renderer:
                                    float(state.get("beats", 0)) if kicks_on else 0.0, 0.0))
         lab_au = (bg_sc[0], bg_sp[1], bg_fl[2], bg_fl[3])                # labyrinthe : derive = defilement, pulsation = flash (par defaut = bg_au)
         self._labyrinth(sp, p, dt, t, react, lab_au, state, kicks_on, (width, height), raw_dt)
+        self.text_rank_tex.use(2)                  # #330 : la passe des zones du labyrinthe lie sa densite sur l'unite 2 : l'ordre des lettres (vague, remplissage) est a remettre
         self._routes.prune(active)                                      # toutes les lignes de l'image sont calculees : oublier les autres
         self._set(sp, "u_bg_frame", float(int(self._bg_clock * 30.0)))
         self._set(sp, "u_bg_c1", hex_to_rgb(p["bg_color1"], DEFAULT_PARAMS["bg_color1"]))

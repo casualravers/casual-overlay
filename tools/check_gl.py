@@ -2861,6 +2861,43 @@ def check_text_ola() -> None:
     check(two.sum() > 0, "vague: changer de texte (nouvelle carte de rangs) donne un rendu valide hors balayage")
 
 
+def check_text_labyrinthe() -> None:
+    """#330 : la vague de lettres ne depend pas du fond. La passe des zones du labyrinthe (densite en zones, masque) lie sa texture de densite sur l'unite 2, celle de
+    `u_text_rank` (l'ordre des lettres de la vague et du remplissage) : sans la relier apres coup, la vague lisait la densite du labyrinthe (clignotement, plus de vague).
+    On compare, a l'identique (memes images, meme audio), les pixels de texte (la bordure noire du texte, noire pure) avec un fond labyrinthe et avec un fond duo."""
+    print("Texte : vague de lettres identique quel que soit le fond (labyrinthe, #330)")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    from engine.render import render_text
+    size = (640, 360)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    base = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, text_scale=0.5, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0, fx_on=[0, 0, 0, 0, 0],
+                holo_on=0.0, auto_phase=0, bg_mode="pattern", text_ola_on=1.0, text_ola_dur=2.0, text_ola_every=3.0, text_ola_fade=0.3, text_fill_on=0.0,
+                bg_rd_dens="zones", bg_rd_mask="noise", bg_speed=2.0, bg_rd_ground="#404040", bg_rd_color1="#ff4a2a", bg_rd_color2="#2f6bff", bg_rd_color3="#19d6a5",
+                bg_color1="#3a1cff", bg_color2="#14f0d8")                # aucun noir pur dans les fonds : seule la bordure du texte l'est
+    quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+
+    def series(palette: str) -> list[int]:
+        r = gl.Renderer(ctx, size, None)
+        r.set_logo(render_text("ENTROPIE", "auto", "#ffffff", "center", 128), "", "text")
+        out, t = [], 300.0
+        for i in range(60 * 7):
+            t += 1 / 60
+            r.draw(fbo, size, quiet, dict(base, bg_palette=palette), t)
+            if i >= 20 and i % 5 == 0:
+                img = np.frombuffer(fbo.read(components=3, alignment=1), np.uint8).reshape(size[1], size[0], 3).astype(int)
+                out.append(int((img.sum(axis=2) < 12).sum()))
+        return out
+    lab, ref = series("labyrinthe"), series("duo")
+    worst = max(abs(a - b) for a, b in zip(lab, ref)) / max(max(ref), 1)          # le bord antialiase se melange au fond : un ecart de quelques % est normal, pas la moitie du texte
+    check(len(lab) == len(ref) and max(ref) > 500 and min(ref) < 0.5 * max(ref) and worst < 0.2,
+          "texte: la vague de lettres est la meme avec un fond labyrinthe (densite en zones) et un autre fond (l'unite de l'ordre des lettres n'est plus ecrasee)",
+          f"ecart max {worst:.2f} du texte visible ; labyrinthe {lab[:12]} ; duo {ref[:12]}")
+
+
 def check_text_fill() -> None:
     """Remplissage des lettres (#199), rendu : une tuile de motif calculee une fois (cache disque) est rejouee en vague, lettre par lettre, du bas
     vers le haut de chaque lettre ; lettres transparentes sauf le bord (ou pleines et assombries) ; remises a zero ; cumul avec la vague de
@@ -19172,7 +19209,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
