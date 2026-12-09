@@ -692,6 +692,12 @@ def check_gui() -> None:
                 root.update_idletasks()
                 out["rd_speed_note"] = (len(notes), t_none, t_quad, t_cap, w_none == w_quad == w_cap,
                                         bool(gg.row_of_label(c["rd_box"], "Vitesse du motif", panels=False)), params["bg_rd_speed"])
+            # Colonisation instantanee (#321) : curseur a 0 par defaut, ligne d'avancement a largeur fixe sous lui
+            c["synced"]["bg_rd_instant"].set(0.6)
+            root.update_idletasks()
+            out["rd_instant"] = (bool(gg.row_of_label(c["rd_box"], "Colonisation instantanee", panels=False)), params["bg_rd_instant"],
+                                 sum(1 for w in _walk(c["rd_box"]) if w.winfo_class() == "Label" and str(w.cget("width")) == "40"))
+            c["synced"]["bg_rd_instant"].set(0.0)
             for w in gg.row_of_label(c["rd_box"], "Variete", panels=False):
                 for x in gg.leaves(w):
                     if x.winfo_class() == "Scale":
@@ -1816,6 +1822,9 @@ def check_gui() -> None:
     check(sp[0] == 1 and sp[5] is True and "x6.4" in sp[1] and "plafonne" not in sp[1] and "x6.0" in sp[2] and "plafonne" in sp[3] and sp[4] is True and sp[6] == 1.0,
           "palette labyrinthe: « Vitesse du motif » (#319) : la ligne du maximum possible suit la symetrie (x6,4 en demi-precision, x6,0 sinon), "
           "dit « plafonne » au-dela, et garde la meme largeur", str(sp))
+    ri = out.get("rd_instant") or (False, None, 0)
+    check(ri[0] is True and abs(float(ri[1]) - 0.6) < 1e-9 and ri[2] == 2 and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0,
+          "palette labyrinthe: « Colonisation instantanee » (#321) : le curseur ecrit le reglage (0 par defaut) et la ligne d'avancement a largeur fixe existe", str(ri))
     check(out.get("rd_branch_mirror") == off and out.get("rd_branch_rot") == on
           and all(v == on for v in (out.get("rd_others_none") or {"x": off}).values()),
           "palette labyrinthe: Branches grise hors rotation, et lui seul (variete, symetrie, forme restent actives)",

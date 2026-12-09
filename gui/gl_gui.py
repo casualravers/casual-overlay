@@ -2583,6 +2583,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         bgv_status.set(s.status.get("bgvideo", ""))
         if params["bg_rd_mask"] != "none" and params["bg_palette"] == "labyrinthe":
             gui_fond_ctl.refresh_mask_preview(float(s.status.get("rd_mask_t", 0.0)))          # vignette du masque (#178) : suit la derive du projecteur
+        gui_fond_ctl.refresh_plant_note(s.status.get("rd_plant"))                           # preparation des tuiles du plantage (#321)
         nz_swell, nz_hit = s.status.get("noise", (0.0, 0.0))
         for name, level in (("houle", nz_swell), ("coup", nz_hit)):
             item = noise_bars[name]
