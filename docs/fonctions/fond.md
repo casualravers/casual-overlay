@@ -44,6 +44,7 @@ les basses).
   **defaut du flux de test** : `x*255` y est calcule en uint16 et deborde pour x > 257, d'ou un degrade coupe
   en bandes ; c'est ce qui la distingue d'Arc-en-ciel (version "propre" du meme visuel). `check_gl.py` compare
   8 images au flux de test, ecart 0.
+- **Automations du stochastique** (#338) : les 12 curseurs numeriques de la palette ont leur courbe (`AUTOMATION_SPECS` : taille, regularite, variation, densite, douceur, arc-en-ciel, bordure, finesse et contraste de la texture, direction / courbure / irregularite du front), toutes **coupees par defaut** (rien ne bouge tout seul ; l'ancienne regle « le front ne tourne pas tout seul » reste vraie tant qu'on n'allume pas la courbe). Pas d'automation pour les choix (champ, paliers, texture, forme du front), les interrupteurs, la couleur de bordure ni l'intervalle des vagues du pavage (`bg_sto_tex_every`). Tous ces reglages sont des uniforms du shader, relus a chaque image : le cout d'une variation continue est nul cote CPU. Test : « stochastique (#338) » (`check_stotex`).
 - **Palette `stochastique`** (halftone stochastique ; spec et plan : `docs/plans/2026-10-27-fond-stochastique-*.md`) : `stochastic_pattern()` de
   `scene.frag`, `u_bg_palette` = 3. **Grille jitteree** : une cellule de `bg_sto_size` px (pour 720 px de haut) porte un point, allume si le champ
   (evalue au centre du point) depasse son **rang** ; rang = suite R2 (`fract(c.x * 0,7549 + c.y * 0,5698)`, faible discrepance : points sans amas,

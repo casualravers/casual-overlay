@@ -12478,7 +12478,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 43 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256), coupees par defaut
+    check(len(specs) == 55 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -16338,7 +16338,15 @@ def check_front_pure() -> None:
     cp = gl_.coerce_params({"bg_sto_front": "x", "bg_sto_front_angle": 999, "bg_sto_front_curve": 3, "bg_sto_front_rough": -1, "bg_sto_front_origin": "y"})
     check(cp["bg_sto_front"] == "straight" and cp["bg_sto_front_angle"] == 360.0 and cp["bg_sto_front_curve"] == 1.0 and cp["bg_sto_front_rough"] == 0.0
           and cp["bg_sto_front_origin"] == "center", "front: valeurs hors plage ramenees (forme et origine inconnues = defauts)")
-    check(not any(k in au_.AUTOMATION_SPECS for k in keys), "front: aucune automatisation (l'angle du front ne tourne plus tout seul)")
+    sto_auto = ("bg_sto_size", "bg_sto_regular", "bg_sto_vary", "bg_sto_density", "bg_sto_soft", "bg_sto_rainbow", "bg_sto_border",
+                "bg_sto_tex_scale", "bg_sto_tex_contrast", "bg_sto_front_angle", "bg_sto_front_curve", "bg_sto_front_rough")
+    sp_ = au_.AUTOMATION_SPECS
+    check(all(k in sp_ for k in sto_auto) and not any(sp_[k][5] for k in sto_auto),
+          "stochastique (#338): chaque curseur numerique a son automation, toutes COUPEES par defaut (l'angle du front ne tourne pas tout seul)")
+    from core import params_schema as ps_
+    check(all(sp_[k][1:3] == (ps_.BY_KEY[k].lo, ps_.BY_KEY[k].hi) for k in sto_auto if k in sp_)
+          and not any(k in sp_ for k in ("bg_sto_tex_every", "bg_sto_field", "bg_sto_invert", "bg_sto_tex_sync")),
+          "stochastique (#338): la plage de la courbe = celle du curseur ; pas d'automation pour les choix, interrupteurs ni l'intervalle des vagues")
 
 
 def check_stotex() -> None:
