@@ -22,7 +22,7 @@ def sources_text(bg: str, logo: str, bg_auto: bool, logo_auto: bool, phase: str 
     return lead
 
 
-FX_NAMES = {"wobble": "ondulation", "ripple": "choc", "glitch": "glitch", "chroma": "aberration"}
+FX_NAMES = {"wobble": "wobble", "ripple": "ripple", "glitch": "glitch", "chroma": "chroma"}
 
 
 def fx_text(layer: str, active: list | None) -> str:

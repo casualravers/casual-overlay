@@ -162,18 +162,18 @@ TEXT_ICONS = {
     "mettre a jour": "refresh", "actualiser": "refresh", "rescanner": "refresh", "recharger shaders": "code",
     "supprimer": "trash", "restaurer": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
     "centrer": "crosshair", "diagnostic": "check", "plein ecran": "fullscreen", "barres debug": "bars",
-    "demarrer la projection": "monitor", "arreter la projection": "monitor", "panique": "alert", "dupliquer la derniere": "copy",
-    "tirer maintenant": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "montee": "up", "renommer": "edit", "retirer": "minus", "phases auto": "wave", "charger": "download",
-    "verrou": "lock", "retour": "prev", "snap": "image", "ridge": "wave", "sphere": "sphere",
+    "demarrer la projection": "monitor", "arreter la projection": "monitor", "panic": "alert", "dupliquer la derniere": "copy",
+    "tirer maintenant": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "build-up": "up", "renommer": "edit", "retirer": "minus", "auto phases": "wave", "charger": "download",
+    "lock": "lock", "retour": "prev", "snap": "image", "ridge": "wave", "sphere": "sphere",
     # onglets, titres de partie et de section
-    "fond": "layers", "effets": "sparkle", "logo": "image", "aura du logo": "sun", "fonte du logo": "drop", "cellules": "grid", "noise": "zigzag",
-    "masters": "sliders", "live": "bolt", "audio": "wave", "compo": "cube", "auto": "refresh", "memoires": "bookmark", "historique": "clock",
-    "son": "wave", "look": "eye", "rappel": "bookmark",
-    "affichage": "monitor", "rec": "rec", "overlay": "layers", "scenes": "play", "presets live": "star", "presets overlay": "star", "presets fond": "star",
+    "background": "layers", "effets": "sparkle", "logo": "image", "logo aura": "sun", "acid melt": "drop", "cells": "grid", "noise": "zigzag",
+    "masters": "sliders", "live": "bolt", "audio": "wave", "compo": "cube", "auto": "refresh", "memories": "bookmark", "history": "clock",
+    "sound": "wave", "look": "eye", "recall": "bookmark",
+    "display": "monitor", "rec": "rec", "overlay": "layers", "scenes": "play", "presets live": "star", "presets overlay": "star", "presets fond": "star",
     "source": "mic", "spectre": "wave", "couleurs": "palette", "sortie": "monitor", "effets sur le logo": "image", "motif genere": "palette",
-    "image": "image", "texte": "text", "video": "video", "audio2wave": "wave", "fond genere": "palette",
+    "image": "image", "texte": "text", "video": "video", "audio2wave": "wave", "generated background": "palette",
 }
-_PREFIX = (("verrou", "lock"), ("strobe", "bolt"), ("montee", "up"), ("set ", "list"), ("reglages vj", "sliders"), ("duree", "clock"),
+_PREFIX = (("lock", "lock"), ("strobe", "bolt"), ("build-up", "up"), ("set ", "list"), ("reglages vj", "sliders"), ("duree", "clock"),
            ("ordre", "shuffle"), ("recuperer les medias", "download"))
 
 

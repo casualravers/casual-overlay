@@ -4,6 +4,7 @@ Extrait de `gl_gui.build_window` : le code a ete coupe tel quel (memes noms, mem
 arrivent par le contexte `c` (`install(c)`), ceux que le reste de la fenetre utilise sont rendus par `install`.
 """
 from __future__ import annotations
+from core.labels import label as ui_name
 
 BPM_LABEL_W = 30                       # « 120 BPM auto  1 auto (reprise) » : le plus long texte du voyant BPM (onglet Masters)
 # couleurs du voyant du budget GPU (#318) : vert / orange / rouge (le rouge est celui des alertes du statut, `gui_audio.ALERT_FG`)
@@ -64,7 +65,7 @@ def install(c):
     build_ui: dict = {"t0": None}
     # Symetries de la composition (#267), groupees pour la liste deroulante : (titre du groupe, ((libelle, valeur de comp_sym), ...)).
     SYM_GROUPS = (("", (("Aucune", 0),)),
-                  ("Miroirs", (("Miroir gauche", 1), ("Miroir haut", 2), ("Quadrants", 3), ("Papillon", 5), ("Miroir glitch (frappes)", 16))),
+                  (ui_name("fx.mirrors"), ((ui_name("fx.mirror_l"), 1), (ui_name("fx.mirror_t"), 2), ("Quadrants", 3), ("Papillon", 5), (ui_name("fx.mirror_glitch"), 16))),
                   ("Kaleidoscopes", (("Kaleidoscope", 4), ("Rosace (centre reglable)", 6), ("Deux centres", 7), ("Spirale", 8))),
                   ("Pavages", (("Nid d'abeille", 9), ("Nuage de clones", 10))),
                   ("Papier peint", (("pm (bandes)", 11), ("pmm (rectangles)", 12), ("p4m (carres)", 13), ("p3m1 (triangles)", 14), ("p6m (hexagones)", 15))))
@@ -75,8 +76,8 @@ def install(c):
 
     def build_text() -> str:
         if build_ui["t0"] is None:
-            return "Montee"
-        return f"Montee {round(float(params['build']) * 100)}%"
+            return ui_name("vj.build_up")
+        return f"Build-up {round(float(params['build']) * 100)}%"
 
     def detected_bpm() -> float | None:
         r = rhythm_source()
@@ -508,7 +509,7 @@ def install(c):
             names = {value: text for text, value in SYM_MODES}
             holder = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
             holder.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(2, 2))
-            tk.Label(holder, text="Symetrie", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, width=9, anchor="w").pack(side="left")
+            tk.Label(holder, text=ui_name("fx.symmetry"), bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, width=9, anchor="w").pack(side="left")
             shown = tk.StringVar(value=names.get(var.get(), "Aucune"))
             mb = tk.Menubutton(holder, textvariable=shown, indicatoron=True, relief="flat", bd=0, padx=8, pady=2, cursor="hand2", bg=a2w.GUI_BG,
                                fg=a2w.GUI_FG, activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG, width=24, anchor="w")
@@ -538,9 +539,9 @@ def install(c):
                                                                    "le posent pour toi. La video de fond et le logo anime gardent leur cadence."),
                     ("overlay_master", "Overlay", 0, 100, 5, 100.0, "%", 100, "Presence de l'overlay (logo, texte, contour, halo) : 100 % = normal, 0 % = invisible, "
                                                                               "les effets du fond continuent."),
-                    ("bg_master", "Fond", 0, 100, 5, 100.0, "%", 100, "Luminosite du fond (video, spectre ou motif) : 100 % = normal, 0 % = fond noir, "
+                    ("bg_master", ui_name("ui.background"), 0, 100, 5, 100.0, "%", 100, "Luminosite du fond (video, spectre ou motif) : 100 % = normal, 0 % = fond noir, "
                                                                       "il ne reste que le logo."),
-                    ("hue_master", "Teinte", 0, 360, 5, 1.0, "\u00b0", 0, "Teinte globale : fait tourner les couleurs de toute l'image (fond et logo). "
+                    ("hue_master", ui_name("fx.hue"), 0, 360, 5, 1.0, "\u00b0", 0, "Teinte globale : fait tourner les couleurs de toute l'image (fond et logo). "
                                                                           "0 = couleurs d'origine, 180 = couleurs opposees."),
                     ("fx_master", "Effets", 0, 200, 5, 100.0, "%", 100, "Master des effets : multiplie l'intensite de TOUS les effets (deformations, "
                                                                         "halo, fonte, cellules, noise). 0 % = plus aucun effet, 100 % = normal."))):
@@ -574,7 +575,7 @@ def install(c):
                                                                   "(source Texte seulement). La panique (X) le coupe.",
                    row=6, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
 
-            lock = button(f, "Verrou", toggle_scene_lock, row=5, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+            lock = button(f, ui_name("ui.lock"), toggle_scene_lock, row=5, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
             vj_ui["lock"] = lock
             update_lock_button()
             Tooltip(lock, "Verrou de scene : gele la scene courante. Le VJ se met en pause et ni les touches de scene, F1..F9, la fleche "
@@ -585,7 +586,7 @@ def install(c):
         # ---- Live : strobe, verrou, montee / drop
         def fill_1(f) -> None:
             params["strobe_mode"] = "manual"              # plus de choix de mode : le bouton fait un eclair, « Strobe auto » decide seul
-            radios(f, "strobe_kind", (("Strobe", "strobe"), ("Foudre", "foudre")), row=0, span=6, on_change=lambda: sync_kind(),
+            radios(f, "strobe_kind", (("Strobe", "strobe"), (ui_name("fx.lightning"), "foudre")), row=0, span=6, on_change=lambda: sync_kind(),
                    tip="Ce que fait le strobe : des eclairs blancs (Strobe) ou un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie "
                        "d'un kick a l'autre et s'eteint sans kick (Foudre). Le bouton, Strobe auto, la Montee et le Drop suivent le mode choisi.")
             sb = button(f, strobe_text(), row=1, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))
@@ -611,7 +612,7 @@ def install(c):
             slider(f, (6, 0), "drop_amount", "Drop", 0, 150, 5, 100.0, "%", 100,
                    "Force de l'impact du Drop (0 % = aucun effet, 100 % = normal, jusqu'a 150 %). Double-clic sur le nom : retour a 100 %.")
             sinfo = tk.Label(f, text="strobe auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
-            dark = slider(f, (4, 0), "strobe_dark", "Sombre", 5, 100, 5, 15.0, "%", 100,
+            dark = slider(f, (4, 0), "strobe_dark", ui_name("fx.dark"), 5, 100, 5, 15.0, "%", 100,
                           "Les eclairs ne blanchissent que les parties SOMBRES de l'image : seuil de luminosite (100 % = toute l'image, plus bas = seulement ce qui est plus "
                           "sombre que ce seuil, les parties claires ne bougent pas). S'applique a tous les eclairs : le bouton, ceux de la montee et le strobe auto "
                           "(dont l'accent discret de groove est deja limite a 50 %). Defaut 15 %. Double-clic sur le nom : retour a 15 %. Sans objet en mode Foudre.")
@@ -673,7 +674,7 @@ def install(c):
             led.grid(row=1, column=2, sticky="w", padx=6)
             Tooltip(led, "Voyant : s'allume a chaque kick detecte.")
             sil = tk.IntVar(value=int(float(params["auto_phase"]) >= 0.5))
-            cb = tk.Checkbutton(top, text="Phases auto", variable=sil, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
+            cb = tk.Checkbutton(top, text=ui_name("ui.auto_phases"), variable=sil, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
                                 activebackground=a2w.GUI_PANEL_BG, command=lambda: params.__setitem__("auto_phase", float(sil.get())))
             cb.grid(row=1, column=0, columnspan=2, sticky="w", padx=6)
             vars_["auto_phase"] = sil
@@ -717,7 +718,7 @@ def install(c):
             outer.pack(in_=f, side="top", fill="both", expand=True)
             outer.lift()
 
-        new_tab("Son", fill_2, scroll=False)  # #326 : la zone defilante de l'onglet est celle de `tab_sync` (haut + entree audio + synchro), comme Affichage
+        new_tab(ui_name("tab.sound"), fill_2, scroll=False)  # #326 : la zone defilante de l'onglet est celle de `tab_sync` (haut + entree audio + synchro), comme Affichage
         # ---- Composition : symetries et deformations
         def sub_frame(f, row: int) -> tk.Frame:
             """Un bloc d une page a deux sections : meme grille de colonnes que l onglet."""
@@ -740,7 +741,7 @@ def install(c):
                    "Nid d'abeille : taille des cellules. Nuage de clones : nombre de copies (petit = beaucoup, grand = peu).")
             toggle(f, "comp_logo_free", "Logo hors symetrie", "Le fond se plie, le logo reste intact (la pixelisation, la deformation et le drop le touchent toujours). "
                                                               "La panique (X) la decoche.", row=5, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
-            toggle(f, "comp_auto", "Symetrie auto", "Le type de symetrie change tout seul, a la mesure ou sur un drop, choisi selon la phase du morceau "
+            toggle(f, "comp_auto", "Symmetry auto", "Le type de symetrie change tout seul, a la mesure ou sur un drop, choisi selon la phase du morceau "
                                                     "(calme = miroirs, groove = quadrants et pavages, montee = rosace qui s'ouvre, pic = kaleidoscope serre), "
                                                     "avec un fondu. La symetrie choisie plus haut sert de depart. La panique (X) la coupe.",
                    row=6, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
@@ -749,23 +750,23 @@ def install(c):
                    row=6, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
             slider(f, (7, 0), "comp_auto_bars", "Mesures", 1, 16, 1, 1.0, "", 4, "Symetrie auto : nombre de mesures (4 temps) entre deux changements. Un drop change tout de suite.")
             slider(f, (7, 3), "comp_fade", "Fondu", 0.2, 4.0, 0.1, 1.0, " s", 1.5, "Symetrie auto : duree du fondu entre deux types, en secondes.", dec=1)
-            slider(f, (1, 3), "comp_pix", "Pixel", 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
-            slider(f, (2, 3), "comp_trail", "Trainee", 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
-            slider(f, (3, 0), "comp_warp", "Deform", 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
+            slider(f, (1, 3), "comp_pix", ui_name("fx.pixelate"), 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
+            slider(f, (2, 3), "comp_trail", ui_name("fx.trails"), 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
+            slider(f, (3, 0), "comp_warp", ui_name("fx.warp"), 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
 
 
         # ---- Auto : cycle de teinte, respiration
         def fill_4(f) -> None:
             f = sub_frame(f, 1)
-            slider(f, 0, "hue_cycle", "Cycle teinte", -90, 90, 1, 1.0, "\u00b0/s", 0, "La teinte tourne toute seule, en degres par seconde (0 = fixe, negatif = sens inverse).")
-            slider(f, 4, "hue_spectrum", "Teinte audio", 0, 100, 1, 100.0, "%", 0, "La teinte suit la musique : les graves gardent les couleurs chaudes d'origine, les aigus les tirent vers le froid (0 = aucun effet).")
-            slider(f, 1, "breath_overlay", "Resp. overlay", 0, 100, 1, 100.0, "%", 0, "Respiration de l'overlay : sa presence oscille doucement (0 = aucune).")
-            slider(f, 2, "breath_bg", "Resp. fond", 0, 100, 1, 100.0, "%", 0, "Respiration du fond, en opposition de phase avec l'overlay (0 = aucune).")
+            slider(f, 0, "hue_cycle", ui_name("fx.hue_cycle"), -90, 90, 1, 1.0, "\u00b0/s", 0, "La teinte tourne toute seule, en degres par seconde (0 = fixe, negatif = sens inverse).")
+            slider(f, 4, "hue_spectrum", ui_name("fx.audio_hue"), 0, 100, 1, 100.0, "%", 0, "La teinte suit la musique : les graves gardent les couleurs chaudes d'origine, les aigus les tirent vers le froid (0 = aucun effet).")
+            slider(f, 1, "breath_overlay", ui_name("fx.breath_overlay"), 0, 100, 1, 100.0, "%", 0, "Respiration de l'overlay : sa presence oscille doucement (0 = aucune).")
+            slider(f, 2, "breath_bg", ui_name("fx.breath_bg"), 0, 100, 1, 100.0, "%", 0, "Respiration du fond, en opposition de phase avec l'overlay (0 = aucune).")
             slider(f, 3, "breath_period", "Periode", 2, 30, 1, 1.0, " s", 8, "Periode de la respiration, en secondes.")
             slider(f, (4, 3), "breath_beats", "Temps", 0, 64, 1, 1.0, "", 0,
                    "Periode de la respiration lente (« Periode » ci-dessus) en TEMPS de la pulsation : un cycle dure ce nombre de temps de la musique (16 = quatre mesures), quel que soit le BPM. 0 = la periode en secondes ci-dessus. "
                    "Demande une pulsation calee ou libre.")
-            slider(f, (4, 0), "breath_pulse", "Pulsation", 0, 100, 1, 100.0, "%", 0,
+            slider(f, (4, 0), "breath_pulse", ui_name("fx.pulse"), 0, 100, 1, 100.0, "%", 0,
                    "Respiration sur la pulsation : la presence de l'overlay, la luminosite du fond et sa derive suivent le temps (creux entre deux temps, sommet sur le temps) et le corps des basses. "
                    "Courbe douce, pas un clignotement. Demande une pulsation calee (voyant de l'onglet Affichage) ; sinon elle suit seulement les basses. 0 = aucune.")
             slider(f, 5, "trans_time", "Transition", 0, 3, 0.1, 1.0, " s", 0.8, "Duree de la transition quand la scene change (VJ, touche, tirage) : l'ancienne image se fond dans la nouvelle. "
@@ -773,14 +774,14 @@ def install(c):
             radios(f, "trans_kind", (("Fondu enchaine", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
                    tip="Style de la transition : fondu enchaine, ou zoom (l'ancienne image fonce vers l'ecran en separant ses couleurs).")
             # Teinte au rythme (#302) : la teinte de toute l'image saute d'un coup sur la grille du temps
-            toggle(f, "hue_beat_on", "Teinte au rythme", "La teinte de toute l'image (fond et logo) change d'un coup a chaque top de la grille du temps (« Temps 1 » : "
+            toggle(f, "hue_beat_on", ui_name("fx.beat_hue"), "La teinte de toute l'image (fond et logo) change d'un coup a chaque top de la grille du temps (« Temps 1 » : "
                                                          "pose a la main ou automatique). Sans grille, la teinte reste ou elle est. La panique (X) la coupe.",
                    row=5, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 0))
             radios(f, "hue_beat_every", (("Temps", "beat"), ("1/2 mesure", "half"), ("Mesure", "bar")), row=5, col=2, span=4,
                    tip="Rythme du changement : a chaque temps, tous les 2 temps (1/2 mesure : temps 1 et 3) ou tous les 4 temps (mesure : temps 1).")
             step_w = slider(f, (7, 0), "hue_beat_step", "Pas", 0, 360, 5, 1.0, "°", 60, "Mode pas fixe : degres de teinte ajoutes a chaque top.")
-            a_w = slider(f, (7, 3), "hue_beat_a", "Teinte A", 0, 360, 5, 1.0, "°", 0, "Mode aller-retour : premiere teinte (degres).")
-            b_w = slider(f, (8, 3), "hue_beat_b", "Teinte B", 0, 360, 5, 1.0, "°", 180, "Mode aller-retour : seconde teinte (degres).")
+            a_w = slider(f, (7, 3), "hue_beat_a", ui_name("fx.hue_a"), 0, 360, 5, 1.0, "°", 0, "Mode aller-retour : premiere teinte (degres).")
+            b_w = slider(f, (8, 3), "hue_beat_b", ui_name("fx.hue_b"), 0, 360, 5, 1.0, "°", 180, "Mode aller-retour : seconde teinte (degres).")
 
             def grey_beat_sliders() -> None:
                 pingpong = str(params.get("hue_beat_mode", "step")) == "pingpong"
@@ -854,7 +855,7 @@ def install(c):
             refresh_history()
             Tooltip(lb, "Les dernieres scenes jouees (la plus recente en haut). Double-clic : la rejouer. Retour arriere dans la fenetre de rendu = scene precedente.")
 
-        new_tab("Rappel", lambda f: (fill_5(f), fill_6(f)))
+        new_tab(ui_name("tab.recall"), lambda f: (fill_5(f), fill_6(f)))
 
         # ---- Affichage et analyse (contenu construit une fois avec la fenetre, pose ici)
         def fill_7(f) -> None:
@@ -862,7 +863,7 @@ def install(c):
             outer.pack(in_=f, side="top", fill="both", expand=True)
             outer.lift()
 
-        new_tab("Affichage", fill_7, scroll=False)
+        new_tab(ui_name("tab.display"), fill_7, scroll=False)
 
         # ---- Enregistrement video + audio : bouton, format, cadence, encodeur, delai audio, dossier, voyant (issue #140). Onglet a part : l'onglet Affichage est deja le
         # plus haut, et c'est lui qui donne sa hauteur au panneau etendu.
@@ -1134,7 +1135,7 @@ def install(c):
         """Une ligne lisible de l'etat du spectacle : scene, VJ (lecture, pause, verrou), BPM, projection."""
         scene = getattr(s, "active_scene", None) or "aucune scene"
         if getattr(s, "scene_lock", False):
-            vj_txt = "VERROUILLE"
+            vj_txt = "LOCKED"
         elif vj["running"]:
             vj_txt = f"VJ en marche (suivante : {vj_remaining_text()})"
         else:
@@ -1209,10 +1210,10 @@ def install(c):
         sb.bind("<ButtonRelease-1>", lambda e: (gl.strobe_release(params), sb.configure(text=strobe_text())), add="+")
         btn(build_text(), start_build, 1, 1, key="build", icon="up")
         btn("Drop", do_drop, 1, 2, key="drop", icon="down")
-        btn("Verrou", toggle_scene_lock, 2, 0, key="lock", icon="lock")
+        btn(ui_name("ui.lock"), toggle_scene_lock, 2, 0, key="lock", icon="lock")
         btn("Tap tempo", do_tap, 2, 1, key="tap", icon="tap")
         btn("?", help_window, 2, 2, key="help")
-        btn("PANIQUE", do_panic, 3, 0, span=3, bg="#d92b2b", fg="#ffffff", key="panic", icon="alert")
+        btn(ui_name("ui.panic_caps"), do_panic, 3, 0, span=3, bg="#d92b2b", fg="#ffffff", key="panic", icon="alert")
         status = tk.Label(win, text="", anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, font=("Segoe UI", 11), wraplength=520, justify="left")
         status.grid(row=4, column=0, columnspan=3, sticky="ew", padx=8, pady=(6, 0))
         meter = tk.Canvas(win, height=26, bg=a2w.GUI_PANEL_BG, highlightthickness=0)
@@ -1238,7 +1239,7 @@ def install(c):
             on = bool(vj["running"])
             w["play"].configure(text="\u25a0 VJ" if on else "\u25b6 VJ", bg=SCENE_COLOR if on else a2w.GUI_BG, fg=BANNER_FG if on else a2w.GUI_FG)
             locked = bool(getattr(s, "scene_lock", False))
-            w["lock"].configure(text="Verrou \u25cf" if locked else "Verrou", bg=SCENE_COLOR if locked else a2w.GUI_BG,
+            w["lock"].configure(text="Lock \u25cf" if locked else ui_name("ui.lock"), bg=SCENE_COLOR if locked else a2w.GUI_BG,
                                 fg=BANNER_FG if locked else a2w.GUI_FG)
             w["build"].configure(text=build_text())
             w["strobe"].configure(text=strobe_text())

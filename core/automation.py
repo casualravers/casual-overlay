@@ -9,6 +9,7 @@ import random
 
 from core.barclock import cycle_phase, gate_value
 from core.controls import effective_tempo
+from core.labels import label as ui_name
 
 MIN_PERIOD_S = 0.3              # periode de courbe la plus courte (curseur « Vitesse » de l'editeur)
 
@@ -28,7 +29,7 @@ AUTOMATION_POINTS = 12       # meme valeur que AUTOMATE_CURVE_POINTS d'audio2wav
 # rien deplacer (teinte, angle, carreaux, intensites d'effets); position, taille et opacite du
 # logo sont proposees mais coupees (une marque ne doit pas se promener sans qu'on l'ait voulu).
 AUTOMATION_SPECS: dict[str, tuple] = {
-    "bg_hue":           ("Teinte", 0.0, 1.0, "sinus", 79, True),
+    "bg_hue":           (ui_name("fx.hue"), 0.0, 1.0, "sinus", 79, True),
     "bg_angle":         ("Angle du degrade", 0.0, 360.0, "sinus", 53, True),
     "bg_speed":         ("Vitesse", 0.0, 4.0, "sinus", 37, True),
     "bg_tile":          ("Taille des carreaux", 20.0, 300.0, "sinus", 29, True),
@@ -55,7 +56,7 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "logo_scale":       ("Taille (image)", 0.05, 0.95, "sinus", 13, False),
     "text_scale":       ("Taille du texte", 0.03, 0.6, "sinus", 13, False),
     "logo_opacity":     ("Opacite", 0.0, 1.0, "sinus", 19, False),
-    "logo_pulse":       ("Pulsation", 0.0, 0.5, "sinus", 21, True),
+    "logo_pulse":       (ui_name("fx.pulse"), 0.0, 0.5, "sinus", 21, True),
     "logo_glow":        ("Contour lumineux", 0.0, 3.0, "sinus", 11, True),
     "logo_glow_radius": ("Rayon du contour", 0.0, 3.0, "sinus", 17, True),
     # Halo holographique (#247) : coupes par defaut (un look existant ne bouge pas tout seul)

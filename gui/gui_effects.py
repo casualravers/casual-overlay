@@ -9,6 +9,7 @@ import audio2wave_gl as gl
 import tkinter as tk
 from core import audio_layers
 from core import routing as rt
+from core.labels import label as ui_name
 
 
 def install(c):
@@ -97,7 +98,7 @@ def install(c):
         "Sensibilite des frappes des aigus (charleys, claps), utilisees par la source Frappes. Plus haut = plus de frappes detectees."))
     fx_on_vars: list[tk.IntVar] = []
     fx_int_vars: list[tk.DoubleVar] = []
-    fx_labels = ("Wobble", "Onde de choc", "Aberration chromatique", "Glitch", "Logo (pulse/contour)")
+    fx_labels = ("Wobble", ui_name("fx.ripple"), ui_name("fx.chroma"), "Glitch", "Logo (pulse/contour)")
     routing = getattr(c, "routing", None)                 # routage audio par effet (#198) : pastille de source a cote de chaque effet
     ROUTE_OF_FX = ("wobble", "ripple", "chroma", "glitch")   # ordre des interrupteurs fx_on (different de audio_layers.EFFECTS)
 
@@ -191,12 +192,12 @@ def install(c):
     on_link()
 
     # ---- colonne A : HALO HOLOGRAPHIQUE autour du logo (non audioreactif par defaut)
-    add_separator(zone_aura, "Halo holographique (logo)")
+    add_separator(zone_aura, "Holo halo (logo)")
     holo_var = tk.IntVar(value=int(float(params["holo_on"]) >= 0.5))
     bind_param("holo_on", holo_var, float)
     holo_row = tk.Frame(tab_aura)
     holo_row.grid(row=zone_aura.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    holo_check = tk.Checkbutton(holo_row, text="Halo holographique", variable=holo_var)
+    holo_check = tk.Checkbutton(holo_row, text=ui_name("fx.holo_halo"), variable=holo_var)
     holo_check.pack(side="left")
     holo_box = tk.Frame(tab_aura)            # les reglages tiennent dans l'onglet: plus besoin de les replier
     holo_box.grid(row=zone_aura.next_row(), column=0, columnspan=3, sticky="nw")
@@ -242,12 +243,12 @@ def install(c):
         routing.pill_after(cz, "lg_holo", padx=ROW_PADX, pady=ROW_PADY)
 
     # ---- FONTE ACIDE du logo (onglet a cote de l'aura) : dissolution sur place puis reformation, en boucle
-    add_separator(zone_melt, "Fonte acide (logo)")
+    add_separator(zone_melt, "Acid melt (logo)")
     melt_var = tk.IntVar(value=int(float(params["melt_on"]) >= 0.5))
     bind_param("melt_on", melt_var, float)
     melt_row = tk.Frame(tab_melt)
     melt_row.grid(row=zone_melt.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    melt_check = tk.Checkbutton(melt_row, text="Fonte acide", variable=melt_var)
+    melt_check = tk.Checkbutton(melt_row, text=ui_name("fx.acid_melt"), variable=melt_var)
     melt_check.pack(side="left")
     Tooltip(melt_check, "Le logo (image, texte ou video) se dissout sur place, ronge par un acide : des trous "
                         "grandissent, leur lisiere brille, puis il se reforme, en boucle. Coupee par defaut, "
@@ -270,12 +271,12 @@ def install(c):
         routing.pill_after(zone_melt, "lg_melt", padx=ROW_PADX, pady=ROW_PADY)
 
     # ---- CELLULES du logo (Voronoi + metaballes, cell shading)
-    add_separator(zone_cell, "Cellules organiques (logo)")
+    add_separator(zone_cell, "Organic cells (logo)")
     cell_var = tk.IntVar(value=int(float(params["cell_on"]) >= 0.5))
     bind_param("cell_on", cell_var, float)
     cell_row = tk.Frame(tab_cell)
     cell_row.grid(row=zone_cell.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    cell_check = tk.Checkbutton(cell_row, text="Cellules", variable=cell_var)
+    cell_check = tk.Checkbutton(cell_row, text=ui_name("fx.cells"), variable=cell_var)
     cell_check.pack(side="left")
     Tooltip(cell_check, "Le logo (image, texte ou video) se DECOMPOSE en cellules organiques (Voronoi) : "
                         "il garde sa forme mais est fait de bulles qui glissent, se retrecissent et "

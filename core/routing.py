@@ -14,6 +14,7 @@ import math
 from collections import namedtuple
 
 from core import audio_layers as al
+from core.labels import label as ui_name
 
 INHERIT = "herite"
 ROUTE_SOURCES = (INHERIT, *al.SOURCES)
@@ -26,33 +27,33 @@ NONE = "rien"            # source « Rien » : aucune reaction (defaut des ligne
 Route = namedtuple("Route", "id zone layer label kind default", defaults=(INHERIT,))
 
 ROUTES: tuple[Route, ...] = (
-    Route("bg_wobble", "fond", "bg", "Ondulation", "fx"),
-    Route("bg_ripple", "fond", "bg", "Onde de choc", "fx"),        # comme la couche = au 1er temps de la mesure ; une source (kick...) = a chacune de ses attaques
+    Route("bg_wobble", "fond", "bg", ui_name("fx.wobble"), "fx"),
+    Route("bg_ripple", "fond", "bg", ui_name("fx.ripple"), "fx"),        # comme la couche = au 1er temps de la mesure ; une source (kick...) = a chacune de ses attaques
     Route("bg_glitch", "fond", "bg", "Glitch", "fx"),
-    Route("bg_chroma", "fond", "bg", "Aberration", "fx"),
+    Route("bg_chroma", "fond", "bg", ui_name("fx.chroma"), "fx"),
     Route("bg_flash", "fond", "bg", "Flash du motif", "vec"),
     Route("bg_scroll", "fond", "bg", "Defilement et damier", "vec"),
     Route("bg_sparkle", "fond", "bg", "Scintillement du motif", "vec"),
-    Route("lg_wobble", "logo", "logo", "Ondulation", "fx"),
-    Route("lg_ripple", "logo", "logo", "Onde de choc", "fx"),
+    Route("lg_wobble", "logo", "logo", ui_name("fx.wobble"), "fx"),
+    Route("lg_ripple", "logo", "logo", ui_name("fx.ripple"), "fx"),
     Route("lg_glitch", "logo", "logo", "Glitch", "fx"),
-    Route("lg_chroma", "logo", "logo", "Aberration", "fx"),
-    Route("lg_pulse", "logo", "logo", "Pulsation", "vec"),
+    Route("lg_chroma", "logo", "logo", ui_name("fx.chroma"), "fx"),
+    Route("lg_pulse", "logo", "logo", ui_name("fx.pulse"), "vec"),
     Route("lg_jitter", "logo", "logo", "Tremblement", "vec"),
     Route("lg_glow", "logo", "logo", "Contour lumineux", "vec"),
-    Route("lg_holo", "logo", "logo", "Halo holographique", "vec"),
+    Route("lg_holo", "logo", "logo", ui_name("fx.holo_halo"), "vec"),
     Route("lg_holo_intensity", "logo", "logo", "Halo : intensite", "vec", NONE),    # un reglage du halo = sa ligne (#247), « Rien » par defaut (#259)
     Route("lg_holo_reach", "logo", "logo", "Halo : portee", "vec", NONE),
     Route("lg_holo_warp", "logo", "logo", "Halo : deformation", "vec", NONE),
     Route("lg_holo_dust", "logo", "logo", "Halo : poussiere", "vec", NONE),
     Route("lg_holo_speed", "logo", "logo", "Halo : vitesse", "vec", NONE),
     Route("lg_holo_wobble", "logo", "logo", "Halo : irregularite des anneaux", "vec", NONE),       # (#256)
-    Route("lg_melt", "logo", "logo", "Fonte acide", "vec"),
-    Route("lg_cells", "logo", "logo", "Cellules", "vec"),
+    Route("lg_melt", "logo", "logo", ui_name("fx.acid_melt"), "vec"),
+    Route("lg_cells", "logo", "logo", ui_name("fx.cells"), "vec"),
     Route("breath", "global", None, "Respiration (pulsation)", "vec"),      # sans couche : lisent le son entier (state), pas une couche
-    Route("hue", "global", None, "Teinte spectrale", "vec"),
+    Route("hue", "global", None, "Spectral hue", "vec"),
     Route("strobe", "global", None, "Strobe", "info"),
-    Route("foudre", "global", None, "Foudre", "info"),
+    Route("foudre", "global", None, ui_name("fx.lightning"), "info"),
     Route("noise", "global", None, "Noise", "info"),
 )
 BY_ID = {r.id: r for r in ROUTES}

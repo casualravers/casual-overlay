@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tkinter as tk
 import types
+from core.labels import label as ui_name
 
 COLUMNS_MAX = 4
 POLL_MS = 250
@@ -65,7 +66,7 @@ def install(c):
             tk.Label(w["scenes"], text="Aucune scene dans ce set", font=BIG, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(row=0, column=0, pady=40)
         w["title"].configure(text=f"SET  {scene_book.active_set_name()}")
         lock = bool(getattr(s, "scene_lock", False))
-        w["lock"].configure(text="Verrou ●" if lock else "Verrou", bg=SCENE_COLOR if lock else a2w.GUI_BG, fg=BANNER_FG if lock else a2w.GUI_FG)
+        w["lock"].configure(text="Lock ●" if lock else ui_name("ui.lock"), bg=SCENE_COLOR if lock else a2w.GUI_BG, fg=BANNER_FG if lock else a2w.GUI_FG)
         playing = bool(c.vj["running"])
         w["vj"].configure(text="■ VJ" if playing else "▶ VJ", bg=SCENE_COLOR if playing else a2w.GUI_BG, fg=BANNER_FG if playing else a2w.GUI_FG)
 
@@ -103,7 +104,7 @@ def install(c):
             state["win"].lift()
             return
         win = state["win"] = tk.Toplevel(root)
-        win.title("Mode scene")
+        win.title(ui_name("ui.stage_mode"))
         win.configure(bg=a2w.GUI_PANEL_BG)
         w = state["widgets"] = {}
         top = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
@@ -117,7 +118,7 @@ def install(c):
 
         masters = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
         masters.pack(fill="x", padx=10)
-        for col, (key, label) in enumerate((("overlay_master", "Overlay"), ("bg_master", "Fond"))):
+        for col, (key, label) in enumerate((("overlay_master", "Overlay"), ("bg_master", ui_name("ui.background")))):
             box = tk.Frame(masters, bg=a2w.GUI_PANEL_BG)
             box.grid(row=0, column=col, sticky="ew", padx=6)
             masters.columnconfigure(col, weight=1, uniform="m")
@@ -143,8 +144,8 @@ def install(c):
         big("◀ Retour", c.back_scene, 0)
         w["vj"] = big("▶ VJ", c.vj_toggle, 1)
         big("Suivante ▶▶", c.vj_advance, 2)
-        w["lock"] = big("Verrou", c.toggle_scene_lock, 3)
-        big("PANIQUE", c.do_panic, 4, bg=RED, fg="#ffffff")
+        w["lock"] = big(ui_name("ui.lock"), c.toggle_scene_lock, 3)
+        big(ui_name("ui.panic_caps"), c.do_panic, 4, bg=RED, fg="#ffffff")
         for evt, fn in (("<Escape>", close), ("<F11>", toggle_fullscreen), ("<space>", lambda e: c.vj_toggle()), ("x", lambda e: c.do_panic()),
                         ("X", lambda e: c.do_panic())):
             win.bind(evt, fn)

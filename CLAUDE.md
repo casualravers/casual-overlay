@@ -57,6 +57,7 @@ core/            Python pur, stdlib seulement (aucune fenetre, aucun GL, aucun n
   randomizer     Full Randomizer (banques d'assets, tirages)
   schedule       planning de la soiree (heure -> texte du logo)
   palette        classement de la palette de commandes (Ctrl+K)
+  labels         noms affiches de l'interface, en anglais technique : table unique des libelles (#269)
   doodles        doodles du site : config, liste du bucket, fichiers vus, validation, position, cycle de vie, mur (voir docs/fonctions/medias-externes.md)
 engine/          moteur sans rendu GL (importe core/ et les dependances facultatives, jamais la GUI ni la facade) :
   deps           numpy / glfw / moderngl / sounddevice / Pillow importes une fois (`None` si absents, `MISSING`)

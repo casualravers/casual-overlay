@@ -14,3 +14,4 @@ Regle : aucun import du moteur, de la GUI, de Tk, numpy, GL, PIL ni audio2wave (
 - `fuzz.py` (tirage reproductible de jeux de reglages depuis la table, #195) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `params.py` (presets overlay / fond, `PresetBook`, `menu_layout`), `response.py` (reponse en puissance d'un curseur, #260) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
 - `doodles.py`, `qrcode.py`, `recording.py`, `remote_auth.py`, `remote_fx.py` (pads d'effets et lancement sur le 1 de la telecommande, #180), `remote_state.py`, `setpack.py`, `spout.py` (sortie Spout, #316) : [docs/fonctions/medias-externes.md](../docs/fonctions/medias-externes.md)
+- `labels.py` (noms affiches de l'interface en anglais, table unique, #269) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)

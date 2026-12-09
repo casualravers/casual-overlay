@@ -343,3 +343,12 @@ automations de courbes, ses info-bulles, son theme et toute evolution future de 
   la barre : en fenetre etroite (960 px : bouton a x = 1218) les autres boutons le repoussaient hors de la fenetre et la bibliotheque ne se repliait plus. Il est maintenant
   pose en premier (`build_selbar`, premier arrive = premier servi : meme regle que les boutons du VJ dans la barre des scenes) ; test `gui_lib_btn_steps`. Les autres
   portions a pouvoir replier ne sont pas definies (a decider avec l'utilisateur).
+
+## Noms affiches en anglais (#269, `core/labels.py`)
+
+- **Les NOMS de l'interface** (onglets, curseurs, boutons, titres, noms d'effets des voyants) sont en anglais technique : Wobble, Ripple, Chroma, Trails, Warp, Pixelate, Symmetry, Hue cycle, Pulse, Lightning, Lock, Panic, Routing, Sound / Look / Recall / Display, Background, Build-up, Acid melt, Cells, Logo aura, Holo halo, Stage mode, Brain, Coral (ex-Labyrinthe), Noise field (ex-Stochastique). **Les infobulles et les messages restent en francais** (traduction complete reportee).
+- Table unique : `core/labels.py` (`RENAMED` : cle, nom affiche, anciens noms ; `label(cle)`). Dans les modules : `from core.labels import label as ui_name` puis `ui_name("fx.wobble")`. **Un nouveau nom affiche = une ligne dans `RENAMED`**, jamais une chaine ecrite en dur.
+- **Ne change pas** : cles de reglages (`holo_wobble`, `sto_*`), valeurs enregistrees (`labyrinthe`, `stochastique`, `foudre` : seules leurs etiquettes changent), scenes / presets sauves.
+- Test : `check_labels_pure` (cles uniques, cle inconnue = `KeyError`, aucun ancien nom francais comme libelle entier dans `gui/` et les textes de `core/`). Les icones (`icons.py`) sont cherchees par le texte du libelle en minuscules : renommer un libelle = renommer sa cle d'icone.
+- La palette Ctrl+K garde des mots-cles francais (`panique`, `verrou`, `montee`) : on retrouve une commande avec l'ancien mot.
+- Non verifie (a l'oeil, projecteur) : largeur reelle de chaque mot anglais. « Planche » et « Ambiance » n'apparaissent pas dans l'interface : non renommes. Les mots courants (Scene, Set, Overlay, Rec, Live, Look, Masters) sont inchanges.
