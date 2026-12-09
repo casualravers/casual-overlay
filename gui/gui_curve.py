@@ -17,8 +17,11 @@ import tkinter as tk
 
 import skin
 import theme as T
-from core.automation import CURVE_VERSION
+from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, _merge_bars
 
+BARS_CHOICES = (("1/4", 0.25), ("1/2", 0.5), ("1", 1.0), ("2", 2.0), ("4", 4.0), ("8", 8.0), ("16", 16.0), ("32", 32.0))   # longueurs de tour proposees (#266)
+GATE_PHRASES_UI = GATE_PHRASES
+GATE_LAST_LABELS = dict(zip(GATE_LASTS, ("le dernier temps", "la derniere mesure", "les 2 dernieres mesures", "les 4 dernieres mesures")))
 CANVAS_W, CANVAS_H = 560, 260
 PAD_L, PAD_R, PAD_T, PAD_B = 84, 16, 14, 14      # marges du trace dans le canevas (graduations a gauche)
 HANDLE_R = 5                                     # rayon d'une poignee (6 au survol / pendant le glisser)
@@ -142,7 +145,10 @@ class CurveWindow:
         self.Tooltip(self._button(tools, "Plein 0-100 %", lambda: self.set_points(stretch_points(state["points"]))),
                      "Etire la courbe pour qu'elle aille du minimum (0 %) au maximum (100 %) du curseur, en gardant sa forme.")
 
-        speed = self._row(body, "VITESSE", (12, 0))
+        speed_parent = body
+        if "unit" in state:                                     # courbe de l'overlay / du fond : Secondes | Mesures (#266) ; les autres restent en secondes
+            speed_parent = self._build_unit(body)
+        speed = self._row(speed_parent, "VITESSE", (12, 0))
         self.Tooltip(speed.winfo_children()[0], "Vers la droite = plus rapide (cycle court), vers la gauche = plus lent (cycle long). "
                                                 "Le chiffre est la duree d'un cycle complet.")
         self.speed_pos = tk.DoubleVar(value=live.period_to_pos(state["period"].get()))
@@ -182,6 +188,135 @@ class CurveWindow:
         b.pack(side=side, padx=(0, 4) if side == "left" else 0)
         self.buttons[text] = b
         return b
+
+    # ---- unite : secondes ou mesures (#266). Les deux jeux de reglages sont superposes dans le meme cadre (le plus haut est montre) : changer d'unite ne decale rien
+    def _build_unit(self, body) -> tk.Frame:
+        """Ligne MODE + cadre superpose ; rend le cadre « secondes » (la ligne VITESSE y est posee par l'appelant). Les reglages « mesures » sont dans `self.bar_frame`."""
+        state, bg = self.state, T.PANEL
+        mode = self._row(body, "MODE", (12, 0))
+        self.unit_buttons = {}
+        for text, value in (("Secondes", "s"), ("Mesures", "bars")):
+            rb = tk.Radiobutton(mode, text=text, value=value, variable=state["unit"], command=self._unit_changed, bg=bg, fg=T.FG, activebackground=bg,
+                                selectcolor=T.TROUGH)
+            rb.pack(side="left", padx=(0, 10))
+            self.unit_buttons[value] = rb
+        self.Tooltip(self.unit_buttons["bars"], "La courbe fait un tour en N mesures de la musique (4 temps), calee sur le « 1 » de la grille Temps 1 quand elle existe, "
+                                                "et suit le BPM quand il change. En secondes, la duree du tour ne depend pas de la musique.")
+        stack = tk.Frame(body, bg=bg)
+        stack.pack(fill="x")
+        stack.columnconfigure(0, weight=1)
+        self.sec_frame = tk.Frame(stack, bg=bg)
+        self.bar_frame = tk.Frame(stack, bg=bg)
+        self.sec_frame.grid(row=0, column=0, sticky="nsew")
+        self.bar_frame.grid(row=0, column=0, sticky="nsew")
+        self._build_bars(self.bar_frame)
+        self.clock_label = tk.Label(self.bar_frame, text="", bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left")
+        self.clock_label.pack(fill="x", pady=(10, 0))
+        self._unit_changed()
+        return self.sec_frame
+
+    def _build_bars(self, frame) -> None:
+        state, bg = self.state, T.PANEL
+        length = self._row(frame, "TOUR", (12, 0))
+        self.bars_text = tk.StringVar(value=self._bars_str(state["bars"].get()))
+        self.bar_choices = {}
+        for label, value in BARS_CHOICES:
+            self.bar_choices[label] = self._button(length, label, lambda v=value: self._set_bars(v), padx=5)
+        entry = tk.Entry(length, textvariable=self.bars_text, width=5, justify="center")
+        entry.pack(side="left", padx=(6, 2))
+        entry.bind("<Return>", lambda _e: self._entry_bars())
+        entry.bind("<FocusOut>", lambda _e: self._entry_bars())
+        tk.Label(length, text="mesures", bg=bg, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
+        self.bars_entry = entry
+        self.Tooltip(entry, "Nombre de mesures d'un tour de courbe (de 1/4 a 32). 4 temps par mesure.")
+        shift = self._row(frame, "DECALAGE", (8, 0))
+        self.offset_scale = tk.Scale(shift, from_=0, to=3.75, resolution=0.25, orient="horizontal", variable=state["offset"], length=SPEED_LEN, showvalue=True)
+        self.offset_scale.pack(side="left")
+        tk.Label(shift, text=" temps", bg=bg, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
+        self.Tooltip(self.offset_scale, "Decale la courbe sur le temps : 0 = elle part sur le « 1 », 2 = au 3e temps de la mesure...")
+        gate = self._row(frame, "CRENEAU", (8, 0))
+        self.gate_phrase = tk.StringVar(value="8 mesures")
+        self.gate_last = tk.StringVar(value=GATE_LAST_LABELS[2.0])
+        tk.OptionMenu(gate, self.gate_phrase, *(f"{p} mesures" for p in GATE_PHRASES_UI)).pack(side="left")
+        tk.Label(gate, text=" bas, haut sur ", bg=bg, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left")
+        tk.OptionMenu(gate, self.gate_last, *GATE_LAST_LABELS.values()).pack(side="left")
+        self.Tooltip(self._button(gate, "Appliquer", self.apply_gate, padx=8),
+                     "Remplace la courbe par un creneau net : bas pendant la phrase, haut sur sa fin, cale sur le « 1 ». Dessiner ou changer la forme le retire.")
+        self.gate_info = tk.Label(frame, text="", bg=bg, fg=T.FG, font=T.FONT_SMALL, anchor="w")
+        self.gate_info.pack(fill="x", pady=(4, 0))
+        self._show_gate()
+
+    @staticmethod
+    def _bars_str(bars: float) -> str:
+        return f"{bars:g}".replace(".", ",")
+
+    def _unit_changed(self) -> None:
+        (self.bar_frame if self.state["unit"].get() == "bars" else self.sec_frame).lift()
+
+    def _set_bars(self, value: float) -> None:
+        value = min(max(float(value), 0.25), 32.0)
+        self.state["bars"].set(value)
+        self.bars_text.set(self._bars_str(value))
+        gate = self.state.get("gate")
+        if gate:                                                # le tour d'un creneau est sa phrase : changer le tour retire le creneau
+            self.state["gate"] = None
+            self._show_gate()
+
+    def _entry_bars(self) -> None:
+        try:
+            self._set_bars(float(self.bars_text.get().replace(",", ".")))
+        except ValueError:
+            self.bars_text.set(self._bars_str(self.state["bars"].get()))
+
+    def apply_gate(self) -> None:
+        phrase = int(self.gate_phrase.get().split()[0])
+        last = next(v for v, text in GATE_LAST_LABELS.items() if text == self.gate_last.get())
+        if last >= phrase:
+            self.gate_info.configure(text="La partie haute doit etre plus courte que la phrase.")
+            return
+        self.state["gate"] = {"phrase": phrase, "last": last}
+        self.state["unit"].set("bars")
+        self.state["bars"].set(float(phrase))
+        self.state["offset"].set(0.0)
+        self.bars_text.set(self._bars_str(float(phrase)))
+        self._unit_changed()
+        self._show_gate()
+
+    def sync_unit(self) -> None:
+        """Etat charge ailleurs (scene, preset) : la fenetre ouverte reprend l'unite, le tour et le creneau."""
+        if "unit" not in self.state:
+            return
+        try:
+            self.bars_text.set(self._bars_str(self.state["bars"].get()))
+            self._unit_changed()
+            self._show_gate()
+        except tk.TclError:                                     # fenetre detruite sans passer par close() : rien a rafraichir
+            self.state["_window"] = None
+
+    def _clear_gate(self) -> None:
+        if self.state.get("gate"):
+            self.state["gate"] = None
+            self._show_gate()
+
+    def _show_gate(self) -> None:
+        gate = self.state.get("gate")
+        text = "" if not gate else f"Creneau actif : phrase de {gate['phrase']} mesures, haut sur {GATE_LAST_LABELS[float(gate['last'])]} (la courbe dessinee est ignoree)."
+        try:
+            self.gate_info.configure(text=text)
+        except (tk.TclError, AttributeError):
+            pass
+
+    def _clock_text(self) -> str:
+        reader = self.state.get("clock_reader")
+        info = reader() if reader is not None else None
+        if not info:
+            return "Projection fermee : la courbe attend la musique."
+        mode, bpm = info
+        if mode == "grille":
+            return "Calee sur le « 1 » de la grille (Temps 1)."
+        if mode == "bpm":
+            return f"Suit le BPM ({bpm:g}), sans grille : la duree est juste, le sommet n'est pas cale sur le temps."
+        return f"Tempo perdu : la courbe continue a {bpm:g} BPM, sans s'arreter."
 
     # ---- vitesse (curseur logarithmique d'audio2wave, garde en phase avec state["period"] dans les deux sens)
     def _pos_changed(self, *_a) -> None:
@@ -266,6 +401,7 @@ class CurveWindow:
             for j in range(i0 + step, i, step):
                 points[j] = v0 + (v - v0) * (j - i0) / (i - i0)
         points[i] = v
+        self._clear_gate()                                         # dessiner la courbe retire le creneau (#266)
         self.last, self.hot = (i, v), i
         self.redraw()
         self._set_readout(i)
@@ -291,6 +427,8 @@ class CurveWindow:
 
     def set_points(self, points) -> None:
         self.state["points"] = [min(max(float(p), 0.0), 1.0) for p in points]
+        if "unit" in self.state:
+            self._clear_gate()
         self.redraw()
 
     # ---- rafraichissement : valeur actuelle, points changes ailleurs
@@ -299,6 +437,11 @@ class CurveWindow:
             return
         state = self.state
         frac = None
+        if "unit" in state:
+            try:
+                self.clock_label.configure(text=self._clock_text())
+            except (tk.TclError, AttributeError):
+                pass
         if state["enabled"].get():
             try:
                 if self.value_reader is not None:
@@ -363,12 +506,39 @@ def curve_manager_class(live):
 
     class CurveManager(base):
         value_reader = None          # callable(cle) -> valeur actuelle du reglage (params, ecrite par le moteur), pose par gl_gui
+        clock_reader = None          # callable() -> (mode, bpm) de l'horloge musicale du moteur (voyant du mode mesures, #266), pose par gl_gui
+
+        def register(self, holder, attr: str, label: str, lo: float, hi: float) -> None:
+            super().register(holder, attr, label, lo, hi)
+            st = self.state[attr]
+            st["unit"], st["bars"], st["offset"], st["gate"] = tk.StringVar(value="s"), tk.DoubleVar(value=4.0), tk.DoubleVar(value=0.0), None
+            st["clock_reader"] = lambda: self.clock_reader() if self.clock_reader is not None else None
 
         def capture(self) -> dict:
             out = super().capture()
-            for entry in out.values():
+            for attr, entry in out.items():
                 entry["v"] = CURVE_VERSION          # points sur toute la plage du curseur (jamais reconvertis a la lecture)
+                st = self.state[attr]
+                entry["unit"], entry["bars"], entry["offset"] = st["unit"].get(), float(st["bars"].get()), float(st["offset"].get())
+                if st["gate"]:
+                    entry["gate"] = dict(st["gate"])
             return out
+
+        def apply(self, data: dict) -> None:
+            super().apply(data)
+            for attr, entry in data.items():
+                st = self.state.get(attr)
+                if st is None or not isinstance(entry, dict):
+                    continue
+                clean: dict = {}
+                _merge_bars(clean, entry)             # une entree sans ces champs (ancienne scene, preset) = secondes, comme avant
+                st["unit"].set(clean.get("unit", "s"))
+                st["bars"].set(clean.get("bars", 4.0))
+                st["offset"].set(clean.get("offset", 0.0))
+                st["gate"] = clean.get("gate")
+                window = st.get("_window")
+                if window is not None:
+                    window.sync_unit()
 
         def redraw(self, attr: str) -> None:
             window = self.state[attr].get("_window")

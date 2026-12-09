@@ -886,6 +886,50 @@ def check_gui() -> None:
                 out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 240, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
             except Exception as exc_:
                 out["curve_editor"] = repr(exc_)
+            # #266 : mode « mesures » de la fenetre courbe (unite, tour, decalage, creneau, voyant), sauve / relu par capture / apply
+            try:
+                import types as _ty2
+                auto.open_editor("bg_rd_void")
+                root.update()
+                st2 = auto.state["bg_rd_void"]
+                cw2 = st2["_window"]
+                cw2.unit_buttons["bars"].invoke()
+                cw2.bar_choices["8"].invoke()
+                cw2.offset_scale.set(1.5)
+                got = auto.capture()["bg_rd_void"]
+                m_unit = (got.get("unit"), got.get("bars"), got.get("offset"), "gate" not in got)
+                cw2.gate_phrase.set("8 mesures")
+                cw2.gate_last.set("les 2 dernieres mesures")
+                cw2.apply_gate()
+                got = auto.capture()["bg_rd_void"]
+                m_gate = (got.get("gate"), got.get("unit"), got.get("bars"), got.get("offset"))
+                c["sync_automation_now"]()
+                m_sync = (params["_automation"]["bg_rd_void"].get("gate"), params["_automation"]["bg_rd_void"].get("unit"))
+                cw2.on_drag(_ty2.SimpleNamespace(x=gc_.PAD_L + 30, y=gc_.PAD_T + 30))                 # dessiner retire le creneau
+                cw2.on_release()
+                m_clear = (st2["gate"] is None, "gate" not in auto.capture()["bg_rd_void"])
+                cw2.bars_text.set("99")
+                cw2._entry_bars()
+                m_entry = float(st2["bars"].get())
+                cw2.bars_text.set("abc")
+                cw2._entry_bars()
+                m_entry2 = (float(st2["bars"].get()), cw2.bars_text.get())
+                texts = []
+                for info in (None, ("grille", 128.0), ("bpm", 127.5), ("perdu", 120.0)):
+                    s.status["auto_clock"] = info
+                    texts.append(cw2._clock_text())
+                s.status.pop("auto_clock", None)
+                m_clock = (texts[0].startswith("Projection fermee"), texts[1].startswith("Calee"), "127,5" in texts[2].replace(".", ",") or "127.5" in texts[2],
+                           "perdu" in texts[3] and "120" in texts[3])
+                auto.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})              # ancienne scene : secondes
+                m_old = (st2["unit"].get(), st2["gate"], float(st2["bars"].get()), float(st2["offset"].get()))
+                auto.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2, "offset": 1.0,
+                                           "gate": {"phrase": 4, "last": 1.0}}})                          # scene sauvee en mesures, avec la fenetre ouverte
+                m_load = (st2["unit"].get(), st2["bars"].get(), st2["offset"].get(), st2["gate"], cw2.bars_text.get())
+                cw2.buttons["Fermer"].invoke()
+                out["curve_mesures"] = (m_unit, m_gate, m_sync, m_clear, m_entry, m_entry2, m_clock, m_old, m_load)
+            except Exception as exc_:
+                out["curve_mesures"] = repr(exc_)
             c["auto_master_var"].set(0)
             root.after(600, step4b)
 
@@ -1960,6 +2004,14 @@ def check_gui() -> None:
     check(out.get("curve_editor") == (True,) * 9,
           "fenetre de courbe: grande, une seule par reglage, glisser peint la courbe, Inverser, Plein 0-100 %, Actif, graduee en % et en valeur, marque v = 2, Fermer",
           str(out.get("curve_editor")))
+    cm_ = out.get("curve_mesures")
+    gate_ = {"phrase": 8, "last": 2.0}
+    check(isinstance(cm_, tuple) and cm_[0] == ("bars", 8.0, 1.5, True) and cm_[1] == (gate_, "bars", 8.0, 0.0) and cm_[2] == (gate_, "bars"),
+          "fenetre courbe, mode mesures (#266) : unite, tour (1/4 a 32), decalage et creneau de fin de phrase sont ecrits par capture et arrivent dans params", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[3] == (True, True) and cm_[4] == 32.0 and cm_[5] == (32.0, "32") and cm_[6] == (True,) * 4,
+          "fenetre courbe, mode mesures : dessiner retire le creneau, le champ du tour est borne (99 -> 32, texte invalide ignore), le voyant dit grille / BPM / perdu", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[7] == ("s", None, 4.0, 0.0) and cm_[8] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "2"),
+          "fenetre courbe, mode mesures : une ancienne scene (sans champs) revient en secondes, une scene en mesures relue avec la fenetre ouverte", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons")
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
@@ -19565,7 +19617,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure")
 
 
 SUITE = (
@@ -19580,7 +19632,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19818,6 +19870,124 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_barclock_pure() -> None:
+    print("Automations sur les mesures (#266) : horloge musicale, phase, creneau (core/barclock.py, core/automation.py)")
+    import copy
+    from core.barclock import BarClock, cycle_phase, gate_value
+    from core import automation as au
+    # sans grille : integration du BPM
+    c = BarClock()
+    c.update(0.0, 120.0, None)
+    for i in range(1, 101):
+        c.update(i * 0.02, 120.0, None)
+    check(abs(c.b - 4.0) < 1e-6 and c.mode == "bpm", "horloge : 120 BPM sans grille = 2 temps par seconde (4 temps en 2 s)", str(c.b))
+    # le BPM change : pas de saut, la vitesse suit
+    c = BarClock()
+    c.update(0.0, 120.0, None)
+    c.update(1.0, 120.0, None)
+    before = c.b
+    c.update(1.02, 150.0, None)
+    check(abs((c.b - before) - 0.02 * 150.0 / 60.0) < 1e-9, "horloge : le BPM change = la vitesse change tout de suite, la position ne saute pas", str(c.b - before))
+    # BPM perdu : continue au dernier BPM (jamais de gel) et le dit ; sans BPM connu : 120
+    c.update(2.0, None, None)
+    c2 = BarClock()
+    c2.update(0.0, None, None)
+    c2.update(1.0, None, None)
+    check(c.mode == "perdu" and c.b > before and abs(c2.b - 2.0) < 1e-9 and c2.mode == "perdu",
+          "horloge : sans BPM elle continue au dernier BPM connu (120 sans) et le voyant dit « perdu »", f"{c.b} {c2.b}")
+    # grille : premiere mesure = elle prend la position de la grille ; ecart faible = rattrapage doux (0,5 temps / s au plus)
+    c = BarClock()
+    c.update(0.0, 120.0, 10.0)
+    check(abs(c.b - 10.0) < 1e-9 and c.mode == "grille", "horloge : premiere mesure avec grille = position de la grille")
+    worst, t = 0.0, 0.0
+    for _ in range(150):
+        t += 0.02
+        pos_grille = 10.0 + t * 2.0 + 0.3                       # la grille est 0,3 temps devant
+        b0 = c.b
+        c.update(t, 120.0, pos_grille)
+        worst = max(worst, abs(c.b - b0 - 0.04))
+    check(worst <= 0.5 * 0.02 + 1e-9 and abs(c.b - (10.0 + t * 2.0 + 0.3)) < 1e-6,
+          "horloge : ecart <= 1 temps = rattrapage doux (au plus 0,5 temps / s en plus), puis calee", f"{worst} {c.b}")
+    # grande erreur : cale franc (drop, appui, reprise) ; saut de phrase entiere (32 temps) = sans effet
+    c.update(t + 0.02, 120.0, c.b + 5.0)
+    check(abs(c.b - (10.0 + t * 2.0 + 0.3 + 5.0 + 0.04)) < 1.0 and c.mode == "grille", "horloge : ecart de plus d'un temps = cale franc", str(c.b))
+    c = BarClock()
+    c.update(0.0, 120.0, 10.0)
+    c.update(0.02, 120.0, 10.04 + 32.0)
+    check(abs(c.b - 10.04) < 1e-6, "horloge : l'ancre de la grille saute d'une phrase de 32 temps (recalage) : la position ne bouge pas", str(c.b))
+    # la grille disparait : on garde le rythme du BPM
+    c.update(0.04, 120.0, None)
+    check(c.mode == "bpm", "horloge : grille perdue = elle suit le BPM (sans ancre)")
+    # phase d'un tour de N mesures
+    check(abs(cycle_phase(0.0, 8) - 0.0) < 1e-9 and abs(cycle_phase(16.0, 8) - 0.5) < 1e-9 and abs(cycle_phase(32.0, 8) - 0.0) < 1e-9,
+          "phase : 1 tour = N mesures de 4 temps, sommet de retour toutes les 4 x N temps")
+    check(abs(cycle_phase(5.0, 2, offset=1.0) - 0.5) < 1e-9, "phase : le decalage (en temps) cale la courbe")
+    check(abs(cycle_phase(0.5, 0.25) - 0.5) < 1e-9 and abs(cycle_phase(0.5, 0.25, bpm=300.0) - 0.5 / 1.5) < 1e-9,
+          "phase : un tour ne descend pas sous 0,3 s (plancher des automations) : a 300 BPM, 1/4 de mesure compte pour 0,375")
+    # creneau : bas pendant la phrase, haut sur les M dernieres mesures, front franc
+    check(gate_value(0.0, 8, 2) == 0.0 and gate_value(0.74, 8, 2) == 0.0 and gate_value(0.80, 8, 2) == 1.0 and gate_value(0.999, 8, 2) == 1.0,
+          "creneau : 2 dernieres mesures sur 8 = bas jusqu'a 75 %, haut apres")
+    check(gate_value(0.74, 16, 0.25) == 0.0 and gate_value(0.99, 16, 0.25) == 1.0 and gate_value(0.953, 16, 0.25) == 0.0,
+          "creneau : le dernier temps d'une phrase de 16 mesures (1/64 du tour) reste un front net, sans rampe de plusieurs temps")
+    # donnees : champs facultatifs valides, anciennes entrees = secondes
+    old = au.merge_automation({"fx_int0": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION}})
+    check(old["fx_int0"].get("unit", "s") == "s" and old["fx_int0"].get("gate") is None, "donnees : une ancienne entree reste en secondes, sans creneau")
+    new = au.merge_automation({"fx_int0": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                           "offset": 1.5, "gate": {"phrase": 8, "last": 2}}})
+    e = new["fx_int0"]
+    check(e["unit"] == "bars" and e["bars"] == 8.0 and e["offset"] == 1.5 and e["gate"] == {"phrase": 8, "last": 2.0}, "donnees : unite, mesures, decalage et creneau relus", str(e))
+    bad = au.merge_automation({"fx_int0": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "temps", "bars": -3,
+                                           "offset": "x", "gate": {"phrase": 7, "last": 9}}})["fx_int0"]
+    check(bad.get("unit", "s") == "s" and bad.get("gate") is None and 0.25 <= bad.get("bars", 4.0) <= 32.0 and 0.0 <= bad.get("offset", 0.0) < 4.0,
+          "donnees : champs invalides = valeurs par defaut (secondes, pas de creneau)", str(bad))
+    # moteur : secondes identiques a avant ; mesures = fonction de l'horloge ; creneau exact
+    base = au.merge_automation(None)
+    base2 = copy.deepcopy(base)
+    p1 = dict(gl.DEFAULT_PARAMS)
+    p1["_automation"] = base
+    p2 = dict(gl.DEFAULT_PARAMS)
+    p2["_automation"] = base2
+    e1, e2 = au.AutomationEngine(), au.AutomationEngine()
+    same = True
+    for i in range(40):
+        e1.step(p1, i * 0.05)
+        e2.step(p2, i * 0.05, clock=None)
+        same = same and all(au.get_param(p1, k) == au.get_param(p2, k) for k in base)
+    check(same, "moteur : en secondes (ou sans horloge), les valeurs sont identiques bit pour bit")
+    key = "fx_int0"
+    spec = au.AUTOMATION_SPECS[key]
+    ramp = [i / 11.0 for i in range(12)]
+    pm = dict(gl.DEFAULT_PARAMS)
+    pm["_automation"] = au.merge_automation({key: {"enabled": True, "points": ramp, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 4, "offset": 0.0}})
+    eng = au.AutomationEngine()
+
+    class Clock:
+        b, bpm, mode = 0.0, 120.0, "grille"
+    clock = Clock()
+    clock.b = 0.0
+    eng.step(pm, 1.0, clock=clock)
+    v0 = au.get_param(pm, key)
+    clock.b = 16.0                                              # un tour de 4 mesures plus tard : meme valeur
+    eng.step(pm, 2.0, clock=clock)
+    v1 = au.get_param(pm, key)
+    clock.b = 8.0
+    eng.step(pm, 3.0, clock=clock)
+    vm = au.get_param(pm, key)
+    expect_mid = spec[1] + (spec[2] - spec[1]) * ramp[6]          # 8 temps sur 16 = mi-cycle = point 6 sur 12
+    check(abs(v0 - v1) < 1e-9 and abs(vm - expect_mid) < 1e-9, "moteur : en mesures, la valeur ne depend que de la position musicale (1 tour = 4 x N temps)", f"{v0} {v1} {vm} {expect_mid}")
+    pg = dict(gl.DEFAULT_PARAMS)
+    pg["_automation"] = au.merge_automation({key: {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                                   "offset": 0.0, "gate": {"phrase": 8, "last": 2}}})
+    eng = au.AutomationEngine()
+    out = []
+    for b in (0.0, 23.9, 24.1, 31.9):
+        clock.b = b
+        eng.step(pg, 1.0 + len(out), clock=clock)
+        out.append(au.get_param(pg, key))
+    check(out[0] == spec[1] and out[1] == spec[1] and out[2] == spec[2] and out[3] == spec[2],
+          "moteur : creneau = bas pendant la phrase, haut sur les 2 dernieres mesures de 8", str(out))
 
 
 def check_gpu_level_pure() -> None:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import random
 
+from core.barclock import cycle_phase, gate_value
 from core.controls import effective_tempo
 
 MIN_PERIOD_S = 0.3              # periode de courbe la plus courte (curseur « Vitesse » de l'editeur)
@@ -150,7 +151,34 @@ def merge_automation(saved) -> dict:
                 merged[key]["period"] = float(entry["period"])
             if "enabled" in entry:
                 merged[key]["enabled"] = bool(entry["enabled"])
+            _merge_bars(merged[key], entry)
     return merged
+
+
+GATE_PHRASES = (4, 8, 16)                   # creneau de fin de phrase (#266) : longueur de la phrase en mesures
+GATE_LASTS = (0.25, 1.0, 2.0, 4.0)          # ... et partie haute : le dernier temps (0,25 mesure) ou les 1 / 2 / 4 dernieres mesures
+
+
+def _num(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def _merge_bars(out: dict, entry: dict) -> None:
+    """Champs facultatifs du mode « mesures » (#266) : `unit` ("s" par defaut, "bars"), `bars` (0,25 a 32), `offset` (temps, 0 a < 4), `gate`
+    ({"phrase", "last"}). Un champ absent ou invalide est ignore : l'entree reste en secondes, comme avant."""
+    if entry.get("unit") in ("s", "bars"):
+        out["unit"] = entry["unit"]
+    bars = _num(entry.get("bars"))
+    if bars is not None and 0.25 <= bars <= 32.0:
+        out["bars"] = bars
+    offset = _num(entry.get("offset"))
+    if offset is not None and 0.0 <= offset < 4.0:
+        out["offset"] = offset
+    gate = entry.get("gate")
+    if isinstance(gate, dict):
+        phrase, last = _num(gate.get("phrase")), _num(gate.get("last"))
+        if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
+            out["gate"] = {"phrase": int(phrase), "last": last}
 
 
 def _list_key(key: str):
@@ -194,7 +222,9 @@ class AutomationEngine:
         self._last: float | None = None
         self._clock = 0.0                  # temps des courbes : avance au rythme du tempo (params["tempo"])
 
-    def step(self, params: dict, now: float) -> None:
+    def step(self, params: dict, now: float, clock=None) -> None:
+        """`clock` (facultatif, voir core/barclock.py : `b` position musicale en temps, `bpm`) : les automations en mesures (`unit == "bars"`) n'en dependent
+        que de lui ; sans horloge (tests, anciens appels) elles restent en secondes. Le chemin en secondes n'est pas modifie."""
         gap = 0.0 if self._last is None else max(now - self._last, 0.0)
         self._last = now
         self._clock += gap * effective_tempo(params)
@@ -213,7 +243,16 @@ class AutomationEngine:
             points = entry["points"]
             n = len(points)
             start = self._start.setdefault(key, now)
-            pos = ((now - start) / max(MIN_PERIOD_S, float(entry["period"])) % 1.0) * n
+            if clock is not None and entry.get("unit") == "bars":
+                gate = entry.get("gate")
+                bars = float(gate["phrase"]) if gate else float(entry.get("bars", 4.0))
+                phase = cycle_phase(clock.b, bars, float(entry.get("offset", 0.0)), getattr(clock, "bpm", None))
+                if gate:
+                    set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"])))
+                    continue
+                pos = phase * n
+            else:
+                pos = ((now - start) / max(MIN_PERIOD_S, float(entry["period"])) % 1.0) * n
             i0 = int(pos) % n
             frac = pos - int(pos)
             v = points[i0] + (points[(i0 + 1) % n] - points[i0]) * frac

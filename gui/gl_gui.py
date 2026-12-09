@@ -1230,6 +1230,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     import gui_curve                                  # fenetre de courbe propre a casual-overlay (plus grande, graduee, de 0 a 100 % du curseur)
     automation = gui_curve.curve_manager_class(live)(root, Tooltip, a2w.GUI_PANEL_BG, a2w.GUI_MUTED_FG, OVERLAY_COLOR)
     automation.value_reader = lambda key: gl.get_param(params, key)
+    automation.clock_reader = lambda: s.status.get("auto_clock")      # horloge musicale du moteur (#266)
     auto_vars: dict[str, tk.Variable] = {}
 
     def add_auto(z: Zone, r: int, key: str, var: tk.Variable) -> None:
@@ -2774,7 +2775,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                        "move_entry": move_entry_now, "move_to": move_entry_to, "apply_auto": lambda name: (vj_auto.__setitem__("on", True), apply_scene_core(name), vj_auto.__setitem__("on", False)), "undo": lambda: undo_now(), "redo": lambda: redo_now(), "panel_ops": panel_ops, "strip": lambda: proj_ui.get("strip"), "media_current": media_from_current, "media_clear": media_clear},
             "fx_int_vars": fx_int_vars, "text_widget_sync": sync_widgets, "master_var": master_var, "bg_var": bg_var, "diag_report": diagnostic_report, "diag_btn": diag_btn, "bug_btn": gui_audio_ctl.bug_btn, "bug_report": gui_audio_ctl.bug_report, "pulse_label": pulse_label, "status_label": status_label, "alert_label": gui_audio_ctl.alert_label, "set_status": set_status, "update_meter": update_meter, "lead_label": gui_audio_ctl.lead_label, "lead_mode": gui_audio_ctl.lead_mode, "lead_var": gui_audio_ctl.lead_var, "pattern_box": pattern_box, "sto_box": sto_box, "rd_box": rd_box, "vj_ui": vj_ui, "synced": synced,"bgvid_box": bgvid_box, "bgv_var": bgv_var, "drop_bg_video": drop_bg_video,
             "bg_color1_var": bg_color1_var, "bg_color2_var": bg_color2_var,
-            "automation": automation, "auto_master_var": auto_master_var, "auto_vars": auto_vars,
+            "automation": automation, "sync_automation_now": sync_automation_now, "auto_master_var": auto_master_var, "auto_vars": auto_vars,
             "source_var": source_var, "text_widget": text_widget, "apply_text": apply_text,
             "palette": palette_ctl, "stage": stage_ctl, "remote": remote_ctl, "sched_tick": gui_logo_ctl.sched_tick, "sched_var": gui_logo_ctl.sched_var, "sched_text": gui_logo_ctl.sched_text, "apply_sched": gui_logo_ctl.apply_sched,
             "image_box": image_box, "text_box": text_box, "font_var": font_var, "brain": brain_panel,
