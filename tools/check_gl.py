@@ -15353,6 +15353,85 @@ def check_rd_symmetry() -> None:
           f"{corr(qd, qd[::-1, :]):.3f} / {corr(qd, qd[:, ::-1]):.3f}")
 
 
+def check_rd_plant_atlas() -> None:
+    """Plantage (#321), atlas de tuiles muries : calcule par tranches, une tuile par forme (couvertures differentes), cache disque ecrit forme par forme,
+    recharge sans calcul, reprise d'une preparation interrompue, cle changee / fichier illisible / mauvaise taille ignores, resultat deterministe."""
+    print("Plantage : atlas de tuiles muries (rendu)")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    import tempfile
+    from core import plant as pl
+    from engine import plant as pm
+    tmp = Path(tempfile.mkdtemp(prefix="plant_atlas_"))
+    keep = (pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path, pl.VERSION)
+    pl.TILE, pl.PLANT_STEPS = 64, 1500                                               # tuile de test : quelques centaines d'images de preparation
+    path = {"p": tmp / "a.npz"}
+    pm.atlas_cache_path = lambda: path["p"]
+    try:
+        r = gl.Renderer(ctx, (640, 360), None)
+        n = len(pl.STOPS)
+
+        def fresh():
+            return pm.PlantAtlas(ctx, r.vbo, r.shader_dir)
+
+        def finish(at, limit=3000):
+            calls = 0
+            while not at.ready and not at.failed and calls < limit:
+                at.advance(pl.STEPS_PER_FRAME)
+                calls += 1
+            return calls
+        at = fresh()
+        check(not at.ready and at.texture is None and at.progress == 0.0 and not at.load_cache(),
+              "atlas du plantage: au depart ni pret, ni texture, ni cache")
+        at.advance(0)
+        check(at.tex == [] and at.stop == 0, "atlas du plantage: 0 pas = rien n'est alloue")
+        at.advance(pl.STEPS_PER_FRAME)
+        check(0.0 < at.progress < 0.01 and not at.ready and at.steps == pl.STEPS_PER_FRAME,
+              "atlas du plantage: la preparation avance par tranches (pas de calcul d'un bloc)", f"{at.progress:.4f}")
+        calls = 1 + finish(at)
+        want = -(-pl.total_steps() // pl.STEPS_PER_FRAME)
+        check(at.ready and not at.failed and abs(at.progress - 1.0) < 1e-9 and calls == want and at.tex == [] and not at.from_cache,
+              "atlas du plantage: pret apres le nombre de tranches prevu, etat de calcul libere", f"{calls} / {want}")
+        atlas = at.read()
+        cov = [float((atlas[:, i * pl.TILE:(i + 1) * pl.TILE, 1] > 0.2).mean()) for i in range(n)]
+        check(atlas.shape == (pl.TILE, pl.TILE * n, 2) and all(0.01 < c < 0.9 for c in cov) and max(cov) - min(cov) > 0.03
+              and float(atlas[..., 0].min()) >= 0.0 and float(atlas[..., 1].max()) <= 1.0,
+              "atlas du plantage: une tuile par forme, motif present dans chacune, couvertures differentes d'une forme a l'autre",
+              " ".join(f"{c:.2f}" for c in cov))
+        with np.load(path["p"], allow_pickle=False) as z:
+            saved = (int(z["done"]), str(z["key"]) == pl.plant_key(), z["strip"].shape)
+        check(saved == (n, True, (pl.TILE, pl.TILE * n, 2)), "atlas du plantage: cache disque ecrit (cle, 5 formes)", str(saved))
+        again = fresh()
+        check(again.load_cache() and again.ready and again.from_cache and again.tex == [] and float(np.abs(again.read() - atlas).max()) == 0.0,
+              "atlas du plantage: le cache se recharge sans aucun calcul, valeurs identiques")
+        # reprise : une preparation interrompue apres deux formes repart de la troisieme
+        path["p"] = tmp / "b.npz"
+        part = fresh()
+        part.advance(2 * pl.PLANT_STEPS)
+        part2 = fresh()
+        check(not part2.load_cache() and part2.stop == 2 and not part2.ready and abs(part2.progress - 2.0 / n) < 1e-9,
+              "atlas du plantage: une preparation interrompue est reprise a la forme suivante", f"{part2.stop} {part2.progress:.2f}")
+        finish(part2)
+        check(part2.ready and float(np.abs(part2.read() - atlas).max()) == 0.0,
+              "atlas du plantage: reprise puis fin = meme atlas que d'une traite (graine fixe, deterministe)")
+        # caches ignores
+        pl.VERSION = keep[3] + 1
+        check(not fresh().load_cache(), "atlas du plantage: une cle differente (version du calcul) invalide le cache")
+        pl.VERSION = keep[3]
+        pl.TILE = 32
+        check(not fresh().load_cache(), "atlas du plantage: un cache d'une autre taille de tuile est ignore")
+        pl.TILE = 64
+        path["p"].write_bytes(b"pas un npz")
+        check(not fresh().load_cache(), "atlas du plantage: un cache illisible est ignore, sans erreur")
+    finally:
+        pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path, pl.VERSION = keep
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_bg_labyrinthe() -> None:
     print("Fond genere : palette labyrinthe (reaction-diffusion en trois couches)")
     try:
@@ -16191,7 +16270,7 @@ def check_plant_pure() -> None:
         done, calls = done + n, calls + 1
     check(total == len(pl.STOPS) * pl.PLANT_STEPS and done == total and pl.plant_batch(total, total, False) == 0
           and pl.plant_batch(0, total, True) == pl.STEPS_PER_FRAME // 2 and pl.plant_batch(total - 3, total, False) == 3 and pl.plant_batch(0, total, True) >= 1,
-          "plantage: la preparation de l'atlas se fait par tranches (24 pas par image, moitie si le GPU est charge, jamais plus que le reste)",
+          "plantage: la preparation de l'atlas se fait par tranches (STEPS_PER_FRAME pas par image, moitie si le GPU est charge, jamais plus que le reste)",
           f"{total} pas en {calls} images")
     spd = gl.params_schema.BY_KEY["bg_rd_instant"]
     check(spd.default == 0.0 and spd.lo == 0.0 and spd.hi == 1.0 and spd.scope == "bg" and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0
@@ -19210,7 +19289,7 @@ PURES = ("check_reader", "check_programmes_partages", "check_features", "check_f
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
-    "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
+    "check_rd_plant_atlas", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
@@ -19232,7 +19311,7 @@ ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui val
 # check_recording_render 197, check_rd_cover 98, check_kaleidoscope_frame 65, check_native_modes 42, check_drop_render 41, check_holo 32 ; le reste, moins de 30 chacune.
 GROUPE_PAR_DEFAUT = "reste"
 GROUPES = {
-    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_bg_labyrinthe"),
+    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_bg_labyrinthe"),
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels

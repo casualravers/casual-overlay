@@ -14,8 +14,8 @@ from core import reaction
 
 STOPS = (0.0, 0.5, 1.0, 1.5, 2.0)    # formes de l'atlas (axe 0..2 de `reaction.shape_feed_kill` : points, lignes, taches)
 TILE = 512                            # cote d'une tuile, en cellules (periodique)
-PLANT_STEPS = 3000                    # pas de Gray-Scott pour murir une tuile (a mesurer : la couverture se stabilise)
-STEPS_PER_FRAME = 24                  # pas de preparation par image (la moitie si le GPU est charge)
+PLANT_STEPS = 2000                    # pas de Gray-Scott pour murir une tuile : mesure (512 x 512, 5 formes) : la couverture de V > 0,2 ne bouge plus apres ~1500 pas (points : ~2000)
+STEPS_PER_FRAME = 12                  # pas de preparation par image (la moitie si le GPU est charge) : ~1 ms a 512 x 512 ici, ~3 ms sur un GPU faible ; l'atlas entier en ~14 s
 SEED_BLOCK = 24                       # un germe par bloc de N x N cellules
 SEED_RADIUS = 2                       # rayon d'un germe, en cellules
 SEED = 11                             # graine fixe : l'atlas est le meme a chaque calcul (il est mis en cache)
