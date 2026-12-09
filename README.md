@@ -46,9 +46,9 @@ py -3.12 -m venv .venv
 ## Lancement
 
 **Double-clic sur [start.bat](start.bat)** : ouvre **la fenetre de reglages seule** (choisis l'entree audio, prepare tes scenes).
-Le bouton **Demarrer la projection** (en haut a gauche) ouvre la fenetre video : **en fenetre**, sur un autre ecran que les reglages s'il y en a un
+Le bouton **▶ Projeter** (en haut a gauche) ouvre la fenetre video : **en fenetre**, sur un autre ecran que les reglages s'il y en a un
 (la case *Plein ecran* demarre decochee ; --fullscreen ou F pour passer en plein ecran).
-Echap dans la projection la ferme sans fermer les reglages, le meme bouton (*Arreter la projection*) aussi, et on la rouvre quand on
+Echap dans la projection la ferme sans fermer les reglages, le meme bouton (*■ Arreter*) aussi, et on la rouvre quand on
 veut. Si le projecteur est branche apres le lancement, F (ou la case *Plein ecran*) le trouve a ce moment-la ; le plein ecran
 demande par la case ou par un preset est **refuse sur l'ecran des reglages** (sauf `--fullscreen`). `start.bat --projeter` ouvre aussi
 la projection tout de suite. Il accepte les memes options que le script, par exemple
@@ -95,7 +95,7 @@ se batte pas avec toi. Dans la fenetre de rendu : **Espace** = lecture / pause, 
 au moins 2 scenes dans le set. Un changement de mode (Live, Snap, Ridge) prend environ une seconde : le flash le masque en partie.
 **Une scene ne change ni l'entree audio (elle reste celle qui est active), ni le plein ecran / la taille de la fenetre de
 rendu**, et quand le VJ tourne la fenetre de reglages garde sa taille meme si une scene change de mode.
-**Full Randomizer** : un 3e ordre du VJ (*reglages VJ*, ou *Etendre* > *ordre*), qui **fabrique une scene au hasard a chaque
+**Full Randomizer** : un 3e ordre du VJ (menu *≡* de la barre, ou *Etendre* > *ordre*), qui **fabrique une scene au hasard a chaque
 changement** au lieu de lire le set (il marche meme avec un set vide). Le panneau etendu affiche alors ses reglages, propres a chaque
 set. **Deux banques d'assets, chacune avec autant de dossiers que tu veux** : la banque **FOND** (des videos plein cadre, qui servent
 de fond) et la banque **OVERLAY** (images png / jpg / bmp, animations et videos, qui servent de logo). **C'est le dossier qui
@@ -139,7 +139,7 @@ un moment, puis reviennent d'un coup) : *Montee / drop auto* lance la montee sur
 **Textes en rotation** (onglet *Logo*, source Texte) : sous le texte principal, la zone « Textes suivants » (un par ligne). Les textes se succedent en boucle toutes les N mesures (menu « Changer toutes les », 4 par defaut) avec un fondu court ; sans kick, le changement se fait quand meme au temps. Le Full Randomizer accepte aussi plusieurs textes dans son champ « texte », separes par `|` : chaque tirage en choisit un.
 
 **Foudre** (interrupteur **Strobe / Foudre** de l'onglet *Live*) : une alternative subtile au strobe. Sur chaque kick, un reseau de lumiere vivant, comme un systeme nerveux ou des racines, grandit depuis le centre : de nouvelles routes poussent et se rejoignent en boucles, les principales se consolident et portent des ramifications de plus en plus fines, les anciennes s'effacent, et un pouls court le long des routes du centre vers la peripherie a chaque kick. Le plafond d'energie suit la phase du morceau, les basses le font respirer, les aigus font scintiller les fines branches, le silence le retracte en quelques secondes. Le bouton Strobe maintenu le tient au maximum, la Montee releve son plafond, le Drop declenche une grande decharge, la PANIQUE le vide. Reglages : Intensite, Portee, Couleur du halo (coeur toujours blanc) ; jamais de flash plein ecran.
-**Bouton *Etendre*** (a droite de la barre) : un panneau sous la barre montre le set en detail, et la fenetre grandit de sa
+**Menu *≡* > *Etendre le panneau*** (a droite de la barre) : un panneau sous la barre montre le set en detail, et la fenetre grandit de sa
 hauteur (elle reprend sa taille quand on *Reduit*). Une ligne par entree : sa scene (clic = la charger), son **media lie avec
 sa vignette** (image, premiere image d'une video ; pour un texte, le texte ; en rouge si le fichier est introuvable), la
 **duree propre** a l'entree dans le VJ (ou celle du set), une case **VJ** (decochee : le VJ la saute, mais elle reste

@@ -711,7 +711,7 @@ def install(c):
             outer.pack(in_=f, side="top", fill="both", expand=True, pady=(6, 0))
             outer.lift()
 
-        new_tab("Son", fill_2, scroll=False)
+        new_tab("Son", fill_2)               # #326 : zone defilante pour TOUT l'onglet (le haut n'avait pas d'ascenseur : coupe quand la liste est reduite) ; la zone de l'entree audio / synchro y est posee, elle ne defile plus que seule quand elle tient (sa hauteur = son contenu)
         # ---- Composition : symetries et deformations
         def sub_frame(f, row: int) -> tk.Frame:
             """Un bloc d une page a deux sections : meme grille de colonnes que l onglet."""
@@ -1287,9 +1287,6 @@ def install(c):
             params["strobe_why"] = why
             fire_drop()                                      # meme impact que le bouton Drop
             rhythm_ui["t_drop"] = time.monotonic()
-            scene_msg.set("DROP detecte")
-        elif not auto:
-            scene_msg.set("Drop detecte")
         rhythm_ui["auto_build"] = False
         if vj["running"] and scene_book.vj().get("on_drop"):
             vj_advance()                                     # le changement de scene a son propre flash
@@ -1383,7 +1380,7 @@ def install(c):
                 text = "\u25cf " + (f"{det:.0f} BPM" if det else "-- BPM")
                 state = getattr(r, "state", "idle")
                 if state != "idle":
-                    text += "  cassure" if state == "break" else "  MONTEE"
+                    text += " \u25bc" if state == "break" else " \u25b2"          # cassure / montee en un symbole (#327 : la barre manque de place)
                 if lbl.cget("text") != text:
                     lbl.configure(text=text)
                 color = SCENE_COLOR if on else (a2w.GUI_FG if det else a2w.GUI_MUTED_FG)       # BPM fiable = texte clair, sinon grise

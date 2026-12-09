@@ -44,7 +44,6 @@ from tkinter import colorchooser, ttk
 
 import audio2wave_gl as gl
 from core import response
-from engine import diagnostics
 from engine import window as window_engine
 import skin
 import theme
@@ -72,6 +71,7 @@ from core import explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
 
 STATS = uistats.Stats(log=sessionlog.event)           # duree des operations de l'interface et gels du fil Tk (rapport : menu « reglages VJ »)
+MSG_SHOW_MS = 6000                # un message de scene (bandeau sous la barre) reste affiche ce temps (#324)
 REFRESH_MS = 500
 METER_MS = 60
 METER_REC_S = 0.15                     # pendant un REC le vu-metre et le suivi des curseurs automatises passent a ~7 Hz : le fil Tk partage son verrou avec le rendu et la capture du son
@@ -1657,12 +1657,39 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     # rendu). Une scene = (fond audio2wave OU motif genere) + overlay, voir scenes.py.
     scene_book = scenes.SceneBook(lambda: scenes.SCENES_PATH)
     scene_msg = tk.StringVar(value="")
-    # Messages (scene appliquee, media, VJ...) : une ligne a part sous la barre, de hauteur constante ; sur la barre ils volaient la place des touches
-    scene_msg_label = tk.Label(scene_top, textvariable=scene_msg, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left")
-    scene_msg_label.pack(fill="x", padx=10, pady=(0, 2), after=scene_bar)
-    if not getattr(s, "diag_shown", False):       # une fois : ce que le diagnostic de demarrage a signale
-        s.diag_shown = True
-        scene_msg.set(diagnostics.summary_line(getattr(getattr(s, "args", None), "diag_checks", None) or []))
+    # Messages (scene appliquee, media, VJ...) : plus de ligne reservee sous la barre (#324 : elle prenait de la hauteur pour rien). Un message s'affiche en
+    # bandeau POSE par-dessus le haut de ce qui est sous la barre (`place` : rien ne se decale), disparait seul au bout de MSG_SHOW_MS, ou d'un clic dessus.
+    # `scene_msg` (la variable) garde le dernier texte : la telecommande et le VJ le relisent.
+    scene_msg_label = tk.Label(scene_top, textvariable=scene_msg, bg=a2w.GUI_BG, fg=a2w.GUI_FG, anchor="w", justify="left", padx=8, pady=2, cursor="hand2")
+    msg_toast = {"after": None}
+
+    def hide_scene_msg(_e=None) -> None:
+        if msg_toast["after"] is not None:
+            try:
+                scene_msg_label.after_cancel(msg_toast["after"])
+            except tk.TclError:
+                pass
+            msg_toast["after"] = None
+        try:
+            scene_msg_label.place_forget()
+        except tk.TclError:
+            pass
+
+    def show_scene_msg(*_args) -> None:
+        if not scene_msg.get():
+            hide_scene_msg()
+            return
+        try:
+            scene_msg_label.place(in_=scene_top, x=10, y=scene_bar.winfo_y() + scene_bar.winfo_height(), relwidth=1.0, width=-20)
+            scene_msg_label.lift()
+            if msg_toast["after"] is not None:
+                scene_msg_label.after_cancel(msg_toast["after"])
+            msg_toast["after"] = scene_msg_label.after(MSG_SHOW_MS, hide_scene_msg)
+        except tk.TclError:
+            pass
+
+    scene_msg_label.bind("<Button-1>", hide_scene_msg)
+    scene_msg.trace_add("write", show_scene_msg)
     scene_state = {"adding": False}
     scene_entry_var = tk.StringVar(value="")
 
@@ -2352,7 +2379,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     panel_ops = gui_panel_ctl.ops
 
     def proj_text() -> str:
-        return "Arreter la projection" if projection is not None and projection.running() else "Demarrer la projection"
+        return "■ Arreter" if projection is not None and projection.running() else "▶ Projeter"          # courts : la barre des scenes manque de place en demi-ecran (#327)
 
     def toggle_projection() -> None:
         if projection is None:
@@ -2732,7 +2759,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,
             "save_overlay_preset": save_overlay_preset, "update_overlay_preset": update_overlay_preset,
             "overlay_store": overlay_store, "preset_msg": preset_msg, "overlay_menu": overlay_menu,
-            "overlay_presets": overlay_presets, "bg_presets": bg_presets, "scene_book": scene_book, "scene_bar": scene_bar,
+            "overlay_presets": overlay_presets, "bg_presets": bg_presets, "scene_book": scene_book, "scene_bar": scene_bar, "scene_msg_label": scene_msg_label, "scene_top": scene_top,
             "vj": {"master_box": master_box, "back": back_scene, "build": start_build, "drop": do_drop, "memories": master_book, "state": vj, "rhythm_step": rhythm_step, "toggle": vj_toggle, "advance": vj_advance, "lock": toggle_scene_lock, "apply": apply_entry, "tick": vj_tick, "remaining": vj_remaining, "remaining_text": vj_remaining_text, "arm": vj_arm, "panic": do_panic, "tap": do_tap, "one": do_one, "status": status_text, "console": console_window, "help": help_window, "autosave": autosave_tick},
             "random": {"draw": random_draw, "draw_now": random_draw_now, "keep": random_keep, "save": random_save, "check": random_keep_check, "bank": random_bank,
                        "option": set_random_option, "state": rnd},

@@ -26,7 +26,7 @@ import icons
 import theme as T
 
 SS = 4                                  # sur-echantillonnage du dessin
-PRIMARY = {"Sauvegarder", "Enregistrer", "Demarrer la projection"}      # textes des boutons a l'accent (les autres sont neutres)
+PRIMARY = {"Sauvegarder", "Enregistrer", "▶ Projeter"}      # textes des boutons a l'accent (les autres sont neutres)
 BTN_MARGIN = (3, 1)                      # transparent autour d'un bouton : jamais colle a son voisin
 GAP = 6                                  # espace image / texte des radios et cases
 ICON_PX = 14                             # taille des icones des boutons, des titres, des onglets et des cases

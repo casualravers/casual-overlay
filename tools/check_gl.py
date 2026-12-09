@@ -1227,6 +1227,8 @@ def check_gui() -> None:
                     gui_clips_steps(c, s, out)
                     gui_spout_steps(c, s, out)
                     gui_gpu_steps(c, s, out)
+                    gui_msg_steps(c, s, out)
+                    gui_bar_etroite_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
                     import traceback
@@ -1637,8 +1639,8 @@ def check_gui() -> None:
     check(hs[0] == hs[1], "onglet Affichage: un voyant de pulsation ou un statut tres long ne change pas la hauteur de l'onglet (rien ne decale)", str(hs))
     print(f"  (information) hauteur voulue de l'onglet Affichage : {hs[0][0]} px")
     ms = (out.get("macro_scroll") or ({}, 0))[0]
-    check(ms.get("Masters") == (True, True, True) and ms.get("Affichage") == (True, True, True) and ms.get("grand") is True,
-          "reglages macro (GUI): liste reduite par la poignee = ascenseur vertical dans l'onglet (Masters, Affichage), la molette le fait defiler ; agrandie, plus d'ascenseur",
+    check(ms.get("Masters") == (True, True, True) and ms.get("Son") == (True, True, True) and ms.get("Affichage") == (True, True, True) and ms.get("grand") is True,
+          "reglages macro (GUI): liste reduite par la poignee = ascenseur vertical dans l'onglet (Masters, Son (#326), Affichage), la molette le fait defiler ; agrandie, plus d'ascenseur",
           str(out.get("macro_scroll")))
     check(out.get("zoom") == (True, True, True, True),
           "fenetre agrandie (defaut): ouvrir / fermer le panneau etendu et glisser la poignee la laissent agrandie, a la meme taille", str(out.get("zoom")))
@@ -1667,6 +1669,14 @@ def check_gui() -> None:
     hs = sg.get("heights") or {}
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
+    b3 = out.get("bar327") or {}
+    check(b3.get("strip", 0) >= 300 and b3.get("no_scenes_title") and b3.get("one_row") and b3.get("menu") and b3.get("menu_extend") and b3.get("menu_vj") and b3.get("no_old"),
+          "barre des scenes (#327) : a 960 px la bande des touches garde au moins 300 px, plus de titre « SCENES », une seule ligne, menu « ≡ » (Etendre / Reduire + reglages VJ)",
+          str(b3))
+    mg = out.get("msg_gui") or {}
+    check(mg.get("hidden0") and mg.get("shown") and mg.get("no_shift") and mg.get("cleared") and mg.get("clicked") and mg.get("auto") and mg.get("no_drop_msg"),
+          "messages de scene (#324) : plus de ligne reservee ; un message est un bandeau pose sous la barre (rien ne se decale), disparait seul ou d'un clic ; plus de « Drop detecte »",
+          str(mg))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -1871,8 +1881,8 @@ def check_gui() -> None:
           "Snap / Ridge: images remises au puits (start_headless + frame_sink), aucun ffplay lance, capture lancee par audio2wave",
           f"{len(POPEN_LOG)} commandes : {sorted({Path(str(c[0])).stem for c in POPEN_LOG})}")
     pj = out.get("proj", {})
-    check(pj.get("text0") == "Demarrer la projection" and pj.get("text1") == "Arreter la projection"
-          and pj.get("text2") == "Demarrer la projection" and pj.get("started") == 1 and pj.get("stopped") == 1,
+    check(pj.get("text0") == "▶ Projeter" and pj.get("text1") == "■ Arreter"
+          and pj.get("text2") == "▶ Projeter" and pj.get("started") == 1 and pj.get("stopped") == 1,
           "GUI: le bouton ouvre puis ferme la projection (et change de libelle)", str(pj))
     check(pj.get("queued") is False and pj.get("closed_queue") is True and "projection" in pj.get("closed_msg", ""),
           "GUI: une commande part au rendu quand la projection est ouverte, sinon rien ne s'empile et un message le dit", str(pj))
@@ -8638,7 +8648,8 @@ def gui_expand_steps(c, s, out) -> None:
     panel = sc["panel"]
     out["x_open"] = (h1 > h0 + 150, panel.winfo_ismapped(),
                      sum(1 for w in walk_(panel) if w.winfo_class() == "Button" and w.cget("text") == "Retirer"),
-                     any(w.winfo_class() == "Button" and w.cget("text") == "\u25b4 Reduire" for w in walk_(c["scene_bar"])))
+                     any(w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("\u2261") and w.nametowidget(str(w.cget("menu"))).entrycget(0, "label").startswith("Reduire")
+                         for w in walk_(c["scene_bar"])))        # le menu \u00ab \u2261 \u00bb de la barre (#327) : sa premiere entree devient \u00ab Reduire le panneau \u00bb
     # « Affichage et analyse » est un onglet de l'espace de controle global (partie VJ), plus une section de l'overlay ni du LIVE
     c["aff_toggle"](True)
     t_end = time.monotonic() + 0.6
@@ -9970,6 +9981,77 @@ def gui_rec_steps(c, s, out) -> None:
     root.update()
 
 
+def gui_bar_etroite_steps(c, s, out) -> None:
+    """Barre des scenes a l'etroit (#327) : a 960 px de large (demi-ecran) la bande des touches de scene garde au moins 300 px, sans le titre « SCENES »,
+    sur une seule ligne (hauteur de la barre inchangee), et le menu « ≡ » porte Etendre / Reduire et les reglages VJ."""
+    root, bar = c["root"], c["scene_bar"]
+    h0 = bar.winfo_height()
+    w_old, h_old = root.winfo_width(), root.winfo_height()
+    root.geometry(f"960x{h_old}")
+    for _ in range(4):
+        root.update()
+        time.sleep(0.05)
+    kids = list(bar.winfo_children())
+    strip = next((w for w in kids if w.winfo_class() == "Canvas"), None)
+    texts = [str(w.cget("text")) for w in kids if w.winfo_class() in ("Label", "Button", "Menubutton")]
+    menu_btn = next((w for w in kids if w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("≡")), None)
+    entries = []
+    if menu_btn is not None:
+        m = root.nametowidget(str(menu_btn.cget("menu")))
+        entries = [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) in ("command", "radiobutton", "checkbutton", "cascade")]
+    out["bar327"] = {"width": root.winfo_width(), "strip": strip.winfo_width() if strip is not None else 0, "no_scenes_title": "SCENES" not in texts,
+                     "one_row": bar.winfo_height() == h0, "menu": menu_btn is not None,
+                     "menu_extend": any(e.startswith(("Etendre", "Reduire")) for e in entries), "menu_vj": any("Console VJ" in e for e in entries),
+                     "no_old": not any(t.startswith(("reglages VJ", "Demarrer la projection", "Arreter la projection")) for t in texts) and "▾ Etendre" not in texts,
+                     "proj": next((t for t in texts if "Projeter" in t or "Arreter" in t), None)}
+    root.geometry(f"{w_old}x{h_old}")
+    for _ in range(3):
+        root.update()
+        time.sleep(0.05)
+
+
+def gui_msg_steps(c, s, out) -> None:
+    """Messages de scene (#324) : plus de ligne reservee sous la barre ; un message s'affiche en bandeau pose par-dessus (rien ne se decale), disparait seul
+    ou d'un clic, et les messages « Drop detecte » ne sont plus emis."""
+    import gl_gui as gg_
+    root, top, bar, lbl = c["root"], c["scene_top"], c["scene_bar"], c["scene_msg_label"]
+    msg = c["scenes"]["msg"]
+    msg.set("")
+    root.update()
+    geo0 = (root.winfo_height(), top.winfo_reqheight(), bar.winfo_y(), bar.winfo_height())
+    hidden0 = not lbl.winfo_ismapped() and not lbl.winfo_manager() == "pack"
+    msg.set("Scene 'test' appliquee")
+    root.update()
+    geo1 = (root.winfo_height(), top.winfo_reqheight(), bar.winfo_y(), bar.winfo_height())
+    shown = lbl.winfo_ismapped() and lbl.winfo_manager() == "place" and lbl.winfo_y() == bar.winfo_y() + bar.winfo_height()
+    msg.set("")
+    root.update()
+    cleared = not lbl.winfo_ismapped()
+    msg.set("encore")
+    root.update()
+    lbl.event_generate("<Button-1>")
+    root.update()
+    clicked = not lbl.winfo_ismapped() and msg.get() == "encore"
+    saved_ms = gg_.MSG_SHOW_MS
+    gg_.MSG_SHOW_MS = 60
+    try:
+        msg.set("bref")
+        root.update()
+        up = lbl.winfo_ismapped()
+        deadline = time.monotonic() + 3.0
+        while lbl.winfo_ismapped() and time.monotonic() < deadline:
+            root.update()
+            time.sleep(0.02)
+        auto = up and not lbl.winfo_ismapped()
+    finally:
+        gg_.MSG_SHOW_MS = saved_ms
+    msg.set("")
+    root.update()
+    src = Path(gg_.__file__).parent.joinpath("gui_vj.py").read_text(encoding="utf-8")
+    out["msg_gui"] = {"hidden0": hidden0, "shown": shown, "no_shift": geo0 == geo1, "cleared": cleared, "clicked": clicked, "auto": auto,
+                      "no_drop_msg": "Drop detecte" not in src and "DROP detecte" not in src, "geo": (geo0, geo1)}
+
+
 def gui_gpu_steps(c, s, out) -> None:
     """Barre des scenes : voyant du budget GPU (#318) : gris sans niveau, vert / orange / rouge selon `status["gpu_level"]`, largeur fixe."""
     root = c["root"]
@@ -10165,12 +10247,19 @@ def gui_macro_scroll_steps(c, s, out) -> None:
     res = {}
     grip = next(w for w in _walk_all(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "\u22ef")
     body_h = None
-    for name in ("Masters", "Affichage"):
+    for name in ("Masters", "Son", "Affichage"):
         nb.select([t_ for t_ in nb.tabs() if nb.tab(t_, "text") == name][0])
         root.update()
         root.update()
         f = nb.nametowidget(nb.select())
-        outer = next((w for w in _walk_all(f) if hasattr(w, "_scroll")), None)
+        if name == "Son":
+            # #326 : l'onglet Son defile EN ENTIER (une zone defilante enfant de l'onglet) ; la zone de l'entree audio / synchro est posee dedans, elle n'est pas la seule
+            outer = next((w for w in f.winfo_children() if hasattr(w, "_scroll")), None)
+            if outer is None:
+                res[name] = (False, False, False)
+                continue
+        else:
+            outer = next((w for w in _walk_all(f) if hasattr(w, "_scroll")), None)
         if outer is None:                                   # Affichage : sa zone defilante est posee dans l'onglet (enfant de la barre)
             outer = c["aff_frame"]
         if body_h is None:
@@ -19035,7 +19124,8 @@ FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandi
 # (serveur d'integration continue en 1024 x 768) elles ne veulent rien dire, on les ecarte en le disant.
 SCREEN_MIN = (1500, 900)
 SCREEN_DEPENDENT = ("fenetre large", "fenetre moyenne", "retour a une grande fenetre", "fenetre sous 700 px", "le bouton agrandit la fenetre",
-                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set")
+                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set",
+                    "la bande des touches garde au moins 300 px")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
 
 
 def drop_screen_dependent() -> None:

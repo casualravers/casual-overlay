@@ -17,7 +17,7 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   rendent la main). `hide_cursor()` : le curseur n'est masque qu'en plein ecran **hors**
   moniteur principal.
 - **Projection a la demande (`--gui`)** : `start.bat` n'ouvre que la fenetre de reglages ; la fenetre GL (`gl_main`, fil `gl`) part
-  du bouton **Demarrer la projection** (barre des scenes, `toggle_projection`) ou de `--projeter`. `Projection(s)` (audio2wave_gl.py,
+  du bouton **▶ Projeter** (barre des scenes, `toggle_projection`) ou de `--projeter`. `Projection(s)` (audio2wave_gl.py,
   `s.projection`) : `start()` ouvre **en fenetre** sauf `--fullscreen` (`resolve_fullscreen`), jette les commandes empilees projection fermee, lance le fil ; `stop()` positionne `s.proj_stop` (la boucle GL sort,
   `gl_main` ne positionne PAS `finished_event` en mode `--gui` : Echap ferme la projection, pas les reglages) ; rouvrable a volonte
   (glfw reinitialise a chaque ouverture). Un echec (`SystemExit`, exception) est dit dans le statut, la GUI continue. **Une seule fenetre a la fois** : `gl_main` prend `_GL_SLOT` (attend l'ancien au plus 3 s, puis renonce avec « La projection est deja ouverte » au lieu d'ouvrir une 2e fenetre par-dessus la GUI) ; le bouton ignore un second declenchement a moins de 0,6 s (double clic). Fermer les
