@@ -699,12 +699,39 @@ def auto_name(name: str, scene: dict) -> str:
     return name if scene_folder(name)[0] else f"{fond_folder(scene)}{FOLDER_SEP}{name}"
 
 
-def library_tree(library: list[dict], needle: str = "") -> dict:
-    """Bibliotheque rangee : `starred` (noms des scenes favorites), `folders` (dossier -> noms, tries) et `root` (noms sans dossier), triees
-    sans tenir compte de la casse ; avec `needle`, seules les scenes dont le nom le contient. `total` = nombre de scenes avant filtre."""
+def library_kinds(library: list[dict]) -> list[str]:
+    """Types de fond presents dans la bibliotheque (`fond_folder`), tries : les entrees du menu Filtre (#265)."""
+    return sorted({fond_folder(x) for x in library})
+
+
+def _library_keep(x: dict, kind: str, used: set[str]) -> bool:
+    """Une scene passe-t-elle le filtre `kind` : `all`, `star`, `in_set` / `not_in_set` (d'apres `used`, noms en minuscules) ou `fond:<type>`.
+    Un filtre inconnu laisse tout passer."""
+    if kind == "star":
+        return bool(x.get("star"))
+    if kind == "in_set":
+        return x["name"].lower() in used
+    if kind == "not_in_set":
+        return x["name"].lower() not in used
+    if kind.startswith("fond:"):
+        return fond_folder(x) == kind[5:]
+    return True
+
+
+def library_tree(library: list[dict], needle: str = "", kind: str = "all", used: set[str] | None = None, order: str = "name") -> dict:
+    """Bibliotheque rangee : `starred` (noms des scenes favorites), `folders` (dossier -> noms) et `root` (noms sans dossier) ; avec `needle`, seules
+    les scenes dont le nom le contient ; `kind` filtre (voir `_library_keep`, `used` = noms du set actif en minuscules) ; `order` : `name` (sans
+    tenir compte de la casse, defaut), `recent` (ordre de la bibliotheque inverse : la derniere enregistree en tete) ou `type` (type de fond puis nom).
+    Les dossiers restent tries par nom. `total` = nombre de scenes avant filtre (#265)."""
     low = needle.strip().lower()
-    shown = [x for x in library if not low or low in x["name"].lower()]
-    shown.sort(key=lambda x: x["name"].lower())
+    used = used or set()
+    shown = [x for x in library if (not low or low in x["name"].lower()) and _library_keep(x, kind, used)]
+    if order == "recent":
+        shown.reverse()
+    elif order == "type":
+        shown.sort(key=lambda x: (fond_folder(x), x["name"].lower()))
+    else:
+        shown.sort(key=lambda x: x["name"].lower())
     folders: dict[str, list[str]] = {}
     root: list[str] = []
     for x in shown:
