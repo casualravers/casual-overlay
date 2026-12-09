@@ -586,6 +586,13 @@ def install(c):
         bar_ = tk.Frame(parent, bg=a2w.GUI_PANEL_BG)
         var = tk.StringVar(value=sel_text())
         panel_state["sel_var"] = var
+        # Bouton « Bibliotheque ◀ / ▶ » pose EN PREMIER (#327) : en pack le premier arrive est le premier servi ; pose en dernier, les boutons de la barre le repoussaient
+        # hors de la fenetre des que celle-ci etait etroite (demi-ecran) et la bibliotheque ne se repliait plus.
+        lib_btn = tk.Button(bar_, text="Bibliotheque " + ("◀" if getattr(s, "library_open", LIBRARY_DEFAULT) else "▶"), command=toggle_library,
+                            relief="flat", bd=0, padx=8, cursor="hand2", bg=SCENE_COLOR, fg=BANNER_FG, font=BOLD)
+        lib_btn.pack(side="right", padx=8, pady=3)
+        panel_state["lib_btn"] = lib_btn
+        Tooltip(lib_btn, "Ouvre la liste de toutes les scenes a gauche du set : glisse-en une sur la liste pour l'ajouter a l'endroit voulu.")
 
         def mini(text: str, cmd, tip: str) -> tk.Button:
             b = tk.Button(bar_, text=text, command=cmd, relief="flat", bd=0, padx=8, cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG)
@@ -621,11 +628,6 @@ def install(c):
         cp["menu"] = cm
         Tooltip(cp, "Copie les lignes cochees (avec leurs medias) a la fin d'un autre set.")
         mini("Retirer les \u2736", drop_temp, "Supprime toutes les scenes provisoires (\u2736 : tirees par + / +5 et jamais gardees) de la bibliotheque.")
-        lib_btn = tk.Button(bar_, text="Bibliotheque " + ("\u25c0" if getattr(s, "library_open", LIBRARY_DEFAULT) else "\u25b6"), command=toggle_library,
-                            relief="flat", bd=0, padx=8, cursor="hand2", bg=SCENE_COLOR, fg=BANNER_FG, font=BOLD)
-        lib_btn.pack(side="right", padx=8, pady=3)
-        panel_state["lib_btn"] = lib_btn
-        Tooltip(lib_btn, "Ouvre la liste de toutes les scenes a gauche du set : glisse-en une sur la liste pour l'ajouter a l'endroit voulu.")
         return bar_
 
     # ---- apercu des scenes : capture reduite de la projection (fichier dans scenes.PREVIEW_DIR, nom dans scene["preview"])
