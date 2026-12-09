@@ -123,12 +123,15 @@ les basses).
   10000 pas ») ; il faussait aussi le reglage des taches. `bg_rd_shape` interpole (F, K) de **taches (0,0367 ; 0,0649)** a **labyrinthe
   (0,0290 ; 0,0570)** (valeurs classiques ; en RG32F : 238 taches regulieres, aucun contact, motif toujours actif). Etat initial : 40 germes (graine fixe), refait a chaque activation de la palette et a chaque nouveau
   Renderer (ouverture de la projection). Garde-fou : toutes les 2 s, moyenne de V (mipmaps 1 x 1) ; motif eteint = ressemee. Pas par image :
-  600 / s x `bg_speed` x `bg_rd_speed` x (1 + basses), plafond 64 (exces jete ; 24 avant #319), `dt` deja multiplie par le tempo (tempo 0 = fige).
-  **Vitesse du motif** (issue #319 ; spec : `docs/plans/2026-12-08-rd-vitesse-319.md`) : `bg_rd_speed` (0,25 a 8, defaut 1, portee `bg`) multiplie la Vitesse du fond
-  pour le seul labyrinthe ; curseur « Vitesse du motif » sous « Taille du motif ». Le frein reel d'une grille fine est le budget de cellules x pas
+  600 / s x `bg_rd_speed` (#339) x (1 + basses), plafond 64 (exces jete ; 24 avant #319), `dt` deja multiplie par le tempo (tempo 0 = fige).
+  **Vitesse du motif** (issue #319 ; spec : `docs/plans/2026-12-08-rd-vitesse-319.md`) : `bg_rd_speed` (0,25 a 8, defaut 1, portee `bg`) est le **seul** reglage de vitesse
+  du motif du labyrinthe (#339 : avant, il multipliait la Vitesse du fond `bg_speed`, qui reste celle du defilement des degrades ; le moteur, la securite GPU et la ligne
+  du maximum possible ne lisent plus que `bg_rd_speed`). **Migration** : `coerce_params` convertit une scene ou un preset d'avant (palette labyrinthe, `bg_speed`
+  present, pas de `bg_rd_speed`) en posant `bg_rd_speed = bg_speed` (ramene a 0,25..8), la vitesse du motif ne change pas ; un `bg_rd_speed` deja present est
+  respecte (les scenes sauvees entre #319 et #339 avec `bg_speed` different de 1 vont a `bg_rd_speed` seul : non converties, cas rare). Curseur « Vitesse du motif » sous « Taille du motif ». Le frein reel d'une grille fine est le budget de cellules x pas
   (`max_steps`) : `core.reaction.speed_cap(scale, half)` = multiplicateur maximal permis (x6 a l'echelle 1, x6,4 en demi-precision, x1 a 0,3 en demi-precision), affiche
   sous le curseur (« Max possible a cette finesse : x6.4 », « (plafonne) » au-dela, largeur fixe). `step_load(scale, half, speed)` suit les pas reels : la securite GPU
-  (`core.safety.background_cost`) compte `bg_speed x bg_rd_speed` (avant, 10 pas fixes). Scenes avec `bg_speed` > 2,4 : un peu plus vite qu'avant (plafond 24 -> 64).
+  (`core.safety.background_cost`) compte `bg_rd_speed` (avant, 10 pas fixes). Scenes avec `bg_speed` > 2,4 : un peu plus vite qu'avant (plafond 24 -> 64).
   **Mesures** (banc d'essai jetable, AMD Radeon integre, RG16F, 2 pas) : 0,25 ms a 768 x 432, 0,60 ms a 1280 x 720 (~0,05 / 0,12 / 0,30 ms le pas a 384 x 216 / 768 x 432 /
   1280 x 720) ; fusionner deux pas en une passe est PLUS lent (x0,8), l'arrondi stochastique ne coute rien ; laplacien en 4 lectures bilineaires x1,2 a x1,4 (#322) ; « petit motif
   ET expansion tres rapide » = motif deja forme plante dans les zones nouvelles (#321). Rendu (`scene.frag`,

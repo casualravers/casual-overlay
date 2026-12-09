@@ -49,7 +49,7 @@ def background_cost(values: dict, render_size: tuple[int, int] | None = None) ->
                  or values.get("bg_rd_dens", "none") != "none")
         zones = BG_RD_ZONE_COST_MS if zoned else 0.0
         from core import reaction                      # une grille fine coute plus : 0,4 de fixe (lectures du rendu) + 0,6 x la charge de la simulation
-        speed = float(values.get("bg_speed", 1.0) or 0.0) * float(values.get("bg_rd_speed", 1.0) or 1.0)      # vitesse effective du motif (#319) : les pas suivent la vitesse
+        speed = float(values.get("bg_rd_speed", 1.0) or 1.0)      # vitesse du motif (#319, seul reglage depuis #339) : les pas suivent la vitesse
         load = reaction.step_load(float(values.get("bg_rd_scale", 1.0) or 1.0), half=values.get("bg_rd_sym", "none") == "none", speed=speed)      # sans symetrie : etat en demi-precision (#225)
         from core import plant                         # colonisation instantanee (#321) : une passe de plus par image a la taille de la grille (independante du rendu)
         planting = plant.PLANT_COST_MS if float(values.get("bg_rd_instant", 0.0) or 0.0) > 0.0 else 0.0

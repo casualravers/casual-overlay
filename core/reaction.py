@@ -352,7 +352,7 @@ def step_load(scale: float, half: bool = False, speed: float = 1.0) -> float:
     """Charge GPU de la simulation a 60 images/s rapportee a l'echelle 1 en RG32F (10 pas sur 384 x 216) : 1 a l'echelle 1, ~4 a 0,5, ~5 a 0,3
     (les pas par image sont plafonnes par MAX_CELL_STEPS). `half` : etat en demi-precision, un pas compte HALF_STEP_COST et le plafond est
     MAX_CELL_STEPS_HALF (10 pas a 0,3 : un peu plus de charge qu'en RG32F, mais le motif fin va a pleine vitesse). `speed` : vitesse effective
-    du motif (`bg_speed` x `bg_rd_speed`, 1 = 10 pas par image a 60 i/s) : les pas suivent la vitesse, plafonnes comme la simulation (#319)."""
+    du motif (`bg_rd_speed`, seul reglage depuis #339, 1 =10 pas par image a 60 i/s) : les pas suivent la vitesse, plafonnes comme la simulation (#319)."""
     w, h = grid_size(scale)
     steps = min(10.0 * max(float(speed), 0.0), max_steps(w * h, half))
     return steps * w * h * (HALF_STEP_COST if half else 1.0) / (10.0 * BASE_GRID[0] * BASE_GRID[1])

@@ -16807,7 +16807,7 @@ def check_reaction_pure() -> None:
           "pas par image: 600 par seconde, reste garde, vitesse 0 = fige", str((n, acc)))
     n, acc = rc.steps_for(0.0, 0.1, 4.0, 1.0)
     check(n == 64 and rc.MAX_STEPS == 64 and 0 <= acc < 1, "pas par image: plafonnes a 64 (#319), l'exces est jete", str((n, acc)))
-    # Vitesse du motif (#319) : la vitesse effective = bg_speed x bg_rd_speed ; le plafond de cellules reste le seul frein des grilles fines
+    # Vitesse du motif (#319, #339 : bg_rd_speed seul) : le plafond de cellules reste le seul frein des grilles fines
     check(rc.steps_for(0.0, 1 / 60, 4.0, 0.0, 384 * 216)[0] == 40 and rc.steps_for(0.0, 1 / 60, 6.0, 0.0, 384 * 216)[0] == 60
           and rc.steps_for(0.0, 1 / 60, 6.0, 0.0, 384 * 216, half=True)[0] == 60 and rc.steps_for(0.0, 1 / 60, 8.0, 0.0, 384 * 216, half=True)[0] == 64,
           "vitesse du motif: 40 pas a x4, plafonnee a 60 en RG32F (budget de cellules) et a 64 en demi-precision", "")
@@ -19100,9 +19100,18 @@ def check_safeguards() -> None:
     spd = gl.params_schema.BY_KEY["bg_rd_speed"]
     check(sf.background_cost(dict(lab, bg_rd_speed=4.0), full) > 2.0 * sf.background_cost(lab, full)
           and sf.background_cost(dict(lab, bg_rd_speed=0.25), full) < sf.background_cost(lab, full)
-          and abs(sf.background_cost(dict(lab, bg_speed=2.0, bg_rd_speed=2.0), full) - sf.background_cost(dict(lab, bg_speed=4.0), full)) < 1e-9
+          and abs(sf.background_cost(dict(lab, bg_speed=2.0, bg_rd_speed=2.0), full) - sf.background_cost(dict(lab, bg_rd_speed=2.0), full)) < 1e-9
+          and abs(sf.background_cost(dict(lab, bg_speed=0.0), full) - sf.background_cost(lab, full)) < 1e-9
           and sf.background_cost(dict(lab, bg_rd_speed=8.0), full) <= sf.background_cost(dict(lab, bg_rd_speed=50.0), full) + 1e-9,
-          "securite GPU: la vitesse du motif compte (x4 = plus du double), bg_speed et bg_rd_speed se multiplient, le cout est plafonne comme la simulation")
+          "securite GPU: la vitesse du motif compte (x4 = plus du double), la Vitesse du fond n'y entre plus (un seul reglage, #339), le cout est plafonne comme la simulation")
+    # #339 : un seul reglage de vitesse pour le motif. Une scene d'avant (sans bg_rd_speed) garde la vitesse qu'elle avait : celle de bg_speed
+    old_lab = gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.5})
+    check(old_lab["bg_rd_speed"] == 0.5 and gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 3.0})["bg_rd_speed"] == 3.0
+          and gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.0})["bg_rd_speed"] == 0.25,
+          "vitesse du motif (#339): une scene d'avant (sans bg_rd_speed) reprend la Vitesse du fond qu'elle avait, ramenee a la plage du motif", str(old_lab["bg_rd_speed"]))
+    check(gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.5, "bg_rd_speed": 2.0})["bg_rd_speed"] == 2.0
+          and gl.coerce_params({"bg_palette": "duo", "bg_speed": 0.5})["bg_rd_speed"] == 1.0 and gl.coerce_params({"bg_speed": 0.5})["bg_rd_speed"] == 1.0,
+          "vitesse du motif (#339): un reglage deja present est respecte ; hors labyrinthe, rien n'est converti")
     check(spd.default == 1.0 and spd.lo == 0.25 and spd.hi == 8.0 and spd.scope == "bg"
           and gl.coerce_params({"bg_rd_speed": 99.0})["bg_rd_speed"] == 8.0 and gl.coerce_params({"bg_rd_speed": -1.0})["bg_rd_speed"] == 0.25
           and gl.DEFAULT_PARAMS["bg_rd_speed"] == 1.0,

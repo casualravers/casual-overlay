@@ -280,7 +280,7 @@ TABLE: tuple[Param, ...] = (
     _p("bg_sto_front_origin", "center", choices=("center", "side"), scope="bg", doc="Palette stochastique : origine du front organique (centre ou cote)."),
     _p("bg_rd_shape", 0.6, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : 0 = taches qui se repoussent, 1 = lignes sinueuses (labyrinthe)."),
     _p("bg_rd_scale", 1.0, 0.3, 2.0, scope="bg", doc="Palette labyrinthe : taille du motif (plus grand = lignes et taches plus epaisses)."),
-    _p("bg_rd_speed", 1.0, 0.25, 8.0, scope="bg", doc="Palette labyrinthe : vitesse du motif, multiplicateur de la Vitesse du fond (le maximum utile depend de la finesse du motif)."),
+    _p("bg_rd_speed", 1.0, 0.25, 8.0, scope="bg", doc="Palette labyrinthe : vitesse du motif (seul reglage de vitesse du motif, la Vitesse du fond n'y entre plus ; le maximum utile depend de la finesse du motif)."),
     _p("bg_rd_instant", 0.0, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : colonisation instantanee (#321), 0 = les zones qui s'ouvrent repoussent par diffusion, 1 = elles apparaissent deja formees (motif mur plante)."),
     _p("bg_rd_offset", 0.012, 0.0, 0.05, scope="bg", doc="Palette labyrinthe : ecart entre les trois couches colorees (fraction de la hauteur)."),
     _p("bg_rd_color1", "#ff4a2a", scope="bg", doc="Palette labyrinthe : couleur de la couche 1."),
