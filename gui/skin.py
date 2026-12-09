@@ -33,8 +33,8 @@ ICON_PX = 14                             # taille des icones des boutons, des ti
 # Boutons dont l'icone suffit : le libelle disparait de l'image (le widget le garde) et devient l'info-bulle.
 ICON_ONLY = {"supprimer", "mettre a jour", "restaurer", "actualiser", "sauvegarder", "dupliquer la derniere", "tirer maintenant",
              "rescanner", "centrer", "aucun", "aucune", "plein ecran", "renommer", "retirer"}
-ICON_TOGGLES = {"image", "texte", "video", "audio2wave", "fond genere", "halo holographique", "fonte acide", "cellules",
-                "recuperer les medias", "automations actives", "phases auto"}      # cases et radios qui recoivent une icone
+ICON_TOGGLES = {"image", "texte", "video", "audio2wave", "generated background", "holo halo", "acid melt", "cells",
+                "recuperer les medias", "automations actives", "auto phases"}      # cases et radios qui recoivent une icone
 _pil_cache: dict = {}
 _installed = False
 

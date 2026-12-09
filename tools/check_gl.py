@@ -14641,7 +14641,7 @@ def check_icons() -> None:
             if img.size != (size, size) or img.getbbox() is None:
                 bad.append((name, size))
     check(not bad, f"icones: les {len(icons.ICONS)} icones se dessinent a toutes les tailles, jamais vides", str(bad[:3]))
-    check(icons.for_text("Sauvegarder") == "save" and icons.for_text("  PANIQUE ") == "alert" and icons.for_text("▶ VJ") is None
+    check(icons.for_text("Sauvegarder") == "save" and icons.for_text("  PANIC ") == "alert" and icons.for_text("▶ VJ") is None
           and icons.for_text("1  Devil Kinky") is None and icons.for_text("") is None, "icones: libelle -> icone (casse ignoree, glyphe existant et noms libres sans icone)")
     try:
         root = tk.Tk()
@@ -19844,7 +19844,7 @@ def check_menu_titres() -> None:
         skin.section_title(menu, ui_name("fx.mirrors"))
         menu.add_radiobutton(label=ui_name("fx.mirror_l"))
         title = {key: menu.entrycget(0, key) for key in ("label", "state", "font", "background", "activebackground")}
-        check(title["label"] == "MIROIRS" and str(title["background"]) == theme.LIVE
+        check(title["label"] == "MIRRORS" and str(title["background"]) == theme.LIVE
               and str(title["activebackground"]) == theme.LIVE and "bold" not in str(title["font"]),
               "titre de section : en majuscules, sur le fond de survol (accent), sans gras", str(title))
         check(str(title["state"]) == "normal" and str(menu.entrycget(0, "foreground")) == hover_fg and str(menu.entrycget(1, "state")) == "normal",
