@@ -15432,6 +15432,115 @@ def check_rd_plant_atlas() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_rd_plant() -> None:
+    """Plantage d'un motif forme (#321), rendu : reglage 0 = simulation identique (aucun atlas, aucune carte), mur plante dans une zone qui s'ouvre
+    (la couverture monte en 2 images, pas par diffusion), cellules deja vivantes peu touchees, masque fixe = rien de plante, atlas pas pret = rien,
+    symetrie conservee."""
+    print("Plantage : zones qui s'ouvrent (rendu)")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    import tempfile
+    from core import plant as pl
+    from engine import plant as pm
+    tmp = Path(tempfile.mkdtemp(prefix="plant_render_"))
+    keep = (pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path)
+    pl.TILE, pl.PLANT_STEPS = 64, 1500                                               # atlas de test : petit, calcule d'un coup
+    pm.atlas_cache_path = lambda: tmp / "atlas.npz"
+    try:
+        size = (640, 360)
+        fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+        quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+        base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", bg_palette="labyrinthe", bg_rd_color1="#ff0000", bg_rd_color2="#00ff00",
+                    bg_rd_color3="#0000ff", bg_rd_ground="#000000", bg_react=0.0, bg_hue=0.0, fx_on=[0] * 5, holo_on=0.0, auto_master=0.0,
+                    bg_rd_smooth=0.0, bg_rd_free=0.0, bg_rd_mask="circles", bg_rd_mask_count=3.0, bg_rd_mask_drift=0.0, bg_rd_mask_soft=0.1,
+                    bg_rd_mask_size=0.3, bg_speed=1.0)
+        r0 = gl.Renderer(ctx, size, None)
+        full_atlas = pm.PlantAtlas(ctx, r0.vbo, r0.shader_dir)
+        full_atlas.advance(pl.total_steps())
+        check(full_atlas.ready, "plantage (rendu): atlas de test pret", str(full_atlas.progress))
+
+        def renderer(instant, ready=True):
+            rr = gl.Renderer(ctx, size, None)
+            if instant > 0.0:
+                if ready:
+                    rr.plant_atlas = full_atlas
+                else:
+                    rr.plant_atlas = pm.PlantAtlas(ctx, rr.vbo, rr.shader_dir)          # jamais avance au-dela de quelques pas : pas pret
+            return rr
+
+        def run(rr, frames, instant, t0=0.0, **kw):
+            p = dict(base, bg_rd_instant=instant, **kw)
+            for i in range(frames):
+                rr.draw(fbo, size, quiet, p, t0 + 0.05 * i)
+            return t0 + 0.05 * frames
+        # 1. reglage 0 : aucune structure du plantage
+        a = renderer(0.0)
+        run(a, 30, 0.0)
+        check(a.plant_atlas is None and a.rd.gone_tex == [] and a.plant_progress is None and a.rd._gone_frames == 0,
+              "plantage (rendu): reglage 0 = aucun atlas, aucune carte `gone`, aucune passe")
+        v_ref = a.rd.read_v()
+        # 2. masque fixe, plantage a 1 : rien ne s'ouvre, donc rien n'est plante (etat identique a 0)
+        b = renderer(1.0)
+        run(b, 30, 1.0)
+        check(np.array_equal(b.rd.read_v(), v_ref) and b.rd._gone_frames >= 2,
+              "plantage (rendu): masque fixe = aucune zone ne s'ouvre, l'etat est strictement celui du reglage 0")
+        # 3. atlas pas pret : meme chose, meme quand le masque change
+        c = renderer(1.0, ready=False)
+        run(c, 30, 1.0)
+        run(c, 3, 1.0, t0=1.5, bg_rd_mask_size=0.8)
+        d0 = renderer(0.0)
+        run(d0, 30, 0.0)
+        run(d0, 3, 0.0, t0=1.5, bg_rd_mask_size=0.8)
+        check(not c.plant_atlas.ready and 0.0 < (c.plant_progress or 0.0) < 0.5 and np.array_equal(c.rd.read_v(), d0.rd.read_v()),
+              "plantage (rendu): atlas pas encore pret = aucun effet (et l'avancement est publie)", str(c.plant_progress))
+        # 4. une zone qui s'ouvre : le masque passe de 0,3 a 0,8 de l'image vivante
+        e1, e0 = renderer(1.0), renderer(0.0)
+        for rr, inst in ((e1, 1.0), (e0, 0.0)):
+            run(rr, 40, inst)
+        before = e1.rd.read_v()
+        check(np.array_equal(before, e0.rd.read_v()), "plantage (rendu): avant l'ouverture, plantage a 1 et a 0 donnent le meme etat")
+        for rr, inst in ((e1, 1.0), (e0, 0.0)):
+            run(rr, 2, inst, t0=2.0, bg_rd_mask_size=0.8)
+        v1, v0 = e1.rd.read_v(), e0.rd.read_v()
+        empty = before < 0.01                                                        # cellules vides avant l'ouverture
+        cover = lambda v, m: float((v[m] > 0.2).mean())
+        g1, g0 = cover(v1, empty) - cover(before, empty), cover(v0, empty) - cover(before, empty)
+        check(g1 > 0.10 and g1 > 8 * max(g0, 0.002),
+              "plantage (rendu): une zone qui s'ouvre apparait deja formee en 2 images (couverture), sans plantage elle reste presque vide",
+              f"gain {g1:.3f} (plante) contre {g0:.3f}")
+        alive = before > 0.1
+        core = alive.copy()
+        for dy in range(-3, 4, 3):
+            for dx in range(-3, 4, 3):
+                core &= np.roll(alive, (dy, dx), axis=(0, 1))                          # loin du front : vivantes entourees de vivantes
+        alive = core
+        d_alive = float(np.abs(v1 - v0)[alive].mean())
+        d_empty = float(np.abs(v1 - v0)[empty].mean())
+        check(d_alive < 0.6 * d_empty, "plantage (rendu): les cellules deja vivantes sont peu touchees (la difference est dans la zone ouverte)",
+              f"{d_alive:.4f} contre {d_empty:.4f}")
+        # 5. un reglage partiel plante moins
+        h = renderer(0.4)
+        run(h, 40, 0.4)
+        run(h, 2, 0.4, t0=2.0, bg_rd_mask_size=0.8)
+        m0, mh, m1 = float(v0[empty].mean()), float(h.rd.read_v()[empty].mean()), float(v1[empty].mean())
+        check(m0 < mh < m1, "plantage (rendu): un reglage partiel (0,4) plante moins que 1 (V moyen de la zone ouverte)",
+              f"{m0:.4f} < {mh:.4f} < {m1:.4f}")
+        # 6. symetrie : miroir gauche-droite conserve (liberte 0)
+        s1 = renderer(1.0)
+        run(s1, 40, 1.0, bg_rd_sym="mirror_lr")
+        run(s1, 2, 1.0, t0=2.0, bg_rd_sym="mirror_lr", bg_rd_mask_size=0.8)
+        vs = s1.rd.read_v()
+        asym = float(np.abs(vs - vs[:, ::-1]).mean())
+        check(asym < 0.02 and float(vs.mean()) > 0.01, "plantage (rendu): avec un miroir, la zone plantee reste symetrique", f"asymetrie {asym:.4f}, V moyen {float(vs.mean()):.3f}")
+    finally:
+        pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path = keep
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_bg_labyrinthe() -> None:
     print("Fond genere : palette labyrinthe (reaction-diffusion en trois couches)")
     try:
@@ -19289,7 +19398,7 @@ PURES = ("check_reader", "check_programmes_partages", "check_features", "check_f
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
-    "check_rd_plant_atlas", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
+    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
@@ -19311,7 +19420,7 @@ ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui val
 # check_recording_render 197, check_rd_cover 98, check_kaleidoscope_frame 65, check_native_modes 42, check_drop_render 41, check_holo 32 ; le reste, moins de 30 chacune.
 GROUPE_PAR_DEFAUT = "reste"
 GROUPES = {
-    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_bg_labyrinthe"),
+    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe"),
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
