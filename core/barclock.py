@@ -58,6 +58,15 @@ def cycle_phase(b: float, bars: float, offset: float = 0.0, bpm: float | None = 
     return ((b - offset) / (BEATS_PER_BAR * n)) % 1.0
 
 
+def gate_since(b: float, phrase: float, last: float, offset: float = 0.0, bpm: float = DEFAULT_BPM) -> float:
+    """Secondes depuis le front montant du creneau (#337) : le debut de la partie haute, `last` mesures avant la fin de la phrase de `phrase` mesures.
+    Sert a l'onde de choc programmee sur un creneau : elle part UNE fois, a ce front, au lieu de suivre chaque temps du son."""
+    cycle = BEATS_PER_BAR * float(phrase)
+    start = BEATS_PER_BAR * (float(phrase) - float(last))
+    beats = ((float(b) - float(offset)) - start) % cycle
+    return beats * 60.0 / max(float(bpm), 1.0)
+
+
 def gate_value(phase: float, phrase: float, last: float) -> float:
     """Creneau de fin de phrase : 0 pendant la phrase de `phrase` mesures, 1 sur ses `last` dernieres mesures (0,25 = le dernier temps). Front net :
     rampe de GATE_EDGE_BEATS seulement."""

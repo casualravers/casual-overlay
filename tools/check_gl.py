@@ -11727,6 +11727,21 @@ def check_routage_rendu() -> None:
     check(changed(render(dict(mids, high=1.0, mid=0.0), rt_bg_wobble="aigus", fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], src_bg="auto"),
                   render(dict(mids, mid=0.0), fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], src_bg="auto", rt_bg_wobble="rien")) > 2000,
           "routage: ondulation sur les aigus = elle ondule aux aigus")
+    # #337 : onde de choc programmee sur un creneau = un seul depart au front du creneau, quel que soit le son (kicks, routage)
+    rip = dict(fx_on=[0, 1, 0, 0, 1], fx_int=[1, 2.0, 1, 1, 1])
+    kicks = dict(bass_only, bass=0.0, beat=1.0, since_beat=0.1, beats=1)
+    r.ripple_gate = {}
+    quiet = render(**rip)
+    no_fx = render(kicks, fx_on=[0, 0, 0, 0, 1], fx_int=rip["fx_int"])                   # memes kicks, sans onde de choc : ce que le son seul change hors onde
+    sound_ripple = render(kicks, rt_bg_ripple="kicks", **rip)
+    r.ripple_gate = {"fx_int1": 0.3}
+    wave = render(**rip)
+    r.ripple_gate = {"fx_int1": 5.0}
+    late = render(kicks, rt_bg_ripple="kicks", **rip)
+    r.ripple_gate = {}
+    check(changed(sound_ripple, no_fx) > 500 and changed(wave, quiet) > 500 and changed(late, no_fx) == 0,
+          "onde de choc a creneau (#337): une onde au front du creneau (meme sans son) ; ensuite plus rien, meme si les kicks et le routage la demandent",
+          f"{changed(sound_ripple, no_fx)} {changed(wave, quiet)} {changed(late, no_fx)}")
 
 
 def check_audio_layers() -> None:
@@ -20016,6 +20031,28 @@ def check_barclock_pure() -> None:
         out.append(au.get_param(pg, key))
     check(out[0] == spec[1] and out[1] == spec[1] and out[2] == spec[2] and out[3] == spec[2],
           "moteur : creneau = bas pendant la phrase, haut sur les 2 dernieres mesures de 8", str(out))
+    # #337 : l'onde de choc programmee sur un creneau part UNE fois, au front du creneau (pas a chaque temps) : secondes depuis ce front
+    from core.barclock import gate_since
+    check(abs(gate_since(24.0, 8, 2) - 0.0) < 1e-9 and abs(gate_since(26.0, 8, 2, bpm=120.0) - 1.0) < 1e-9 and abs(gate_since(31.0, 8, 2, bpm=120.0) - 3.5) < 1e-9,
+          "creneau (#337) : secondes depuis le front montant (2 dernieres mesures de 8 = temps 24 ; a 120 BPM un temps = 0,5 s)")
+    check(abs(gate_since(1.0, 8, 2, bpm=120.0) - 4.5) < 1e-9 and abs(gate_since(0.0, 8, 2, bpm=120.0) - 4.0) < 1e-9,
+          "creneau (#337) : apres le front d'un tour, le compte continue au tour suivant (le front est a la fin de la phrase, pas au 1)")
+    check(abs(gate_since(25.0, 8, 2, offset=1.0, bpm=60.0) - 0.0) < 1e-9, "creneau (#337) : le decalage de la courbe decale aussi le front")
+    check(gate_since(26.0, 8, 1.0, bpm=120.0) == 15.0 and gate_since(28.0, 8, 1.0, bpm=120.0) == 0.0, "creneau (#337) : une seule mesure haute sur 8 = front au temps 28")
+    ge = au.AutomationEngine()
+    pgx = dict(gl.DEFAULT_PARAMS)
+    pgx["_automation"] = au.merge_automation({"fx_int1": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                                          "offset": 0.0, "gate": {"phrase": 8, "last": 1.0}},
+                                              "fx_int0": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                                          "offset": 0.0, "gate": {"phrase": 8, "last": 1.0}}})
+    clock.b = 29.0
+    ge.step(pgx, 1.0, clock=clock)
+    check(set(ge.gate_since) == {"fx_int1"},
+          "moteur (#337) : seules les automations du creneau sur l'onde de choc publient leur front (pas l'ondulation)", str(ge.gate_since))
+    check(abs(ge.gate_since["fx_int1"] - 0.5) < 1e-9, "moteur (#337) : `gate_since` = secondes depuis le front du creneau", str(ge.gate_since))
+    pgx["_automation"]["fx_int1"]["gate"] = None
+    ge.step(pgx, 2.0, clock=clock)
+    check("fx_int1" not in ge.gate_since, "moteur (#337) : sans creneau (courbe dessinee), l'onde de choc redevient celle du son", str(ge.gate_since))
 
 
 def check_gpu_level_pure() -> None:

@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 import random
 
-from core.barclock import cycle_phase, gate_value
+from core.barclock import cycle_phase, gate_since, gate_value
 from core.controls import effective_tempo
 from core.labels import label as ui_name
 
@@ -156,7 +156,8 @@ def merge_automation(saved) -> dict:
     return merged
 
 
-GATE_PHRASES = (4, 8, 16)                   # creneau de fin de phrase (#266) : longueur de la phrase en mesures
+RIPPLE_KEYS = ("fx_int1", "fxl_int1")       # intensites de l'onde de choc (fond, logo) : un creneau dessus la declenche au front (#337)
+GATE_PHRASES = (4, 8, 16)                  # creneau de fin de phrase (#266) : longueur de la phrase en mesures
 GATE_LASTS = (0.25, 1.0, 2.0, 4.0)          # ... et partie haute : le dernier temps (0,25 mesure) ou les 1 / 2 / 4 dernieres mesures
 
 
@@ -222,10 +223,12 @@ class AutomationEngine:
         self._start: dict[str, float] = {}
         self._last: float | None = None
         self._clock = 0.0                  # temps des courbes : avance au rythme du tempo (params["tempo"])
+        self.gate_since: dict[str, float] = {}      # #337 : secondes depuis le front du creneau, par automation de l'onde de choc a creneau (fx_int1, fxl_int1)
 
     def step(self, params: dict, now: float, clock=None) -> None:
         """`clock` (facultatif, voir core/barclock.py : `b` position musicale en temps, `bpm`) : les automations en mesures (`unit == "bars"`) n'en dependent
         que de lui ; sans horloge (tests, anciens appels) elles restent en secondes. Le chemin en secondes n'est pas modifie."""
+        self.gate_since = {}
         gap = 0.0 if self._last is None else max(now - self._last, 0.0)
         self._last = now
         self._clock += gap * effective_tempo(params)
@@ -250,6 +253,8 @@ class AutomationEngine:
                 phase = cycle_phase(clock.b, bars, float(entry.get("offset", 0.0)), getattr(clock, "bpm", None))
                 if gate:
                     set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"])))
+                    if key in RIPPLE_KEYS:                # onde de choc programmee (#337) : elle part au front du creneau, une seule fois
+                        self.gate_since[key] = gate_since(clock.b, bars, float(gate["last"]), float(entry.get("offset", 0.0)), getattr(clock, "bpm", None) or 120.0)
                     continue
                 pos = phase * n
             else:
