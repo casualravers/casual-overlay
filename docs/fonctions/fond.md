@@ -134,6 +134,14 @@ les basses).
   `labyrinth_pattern`, palette 4, texture unite 6) : V lu trois fois a 120 degres d'ecart (`bg_rd_offset`), seuil 0,25 anti-crenele, couches
   `bg_rd_color1/2/3` sur `bg_rd_ground`, puis `bg_hue`. **Son** (x `bg_react`) : basses = forme + 0,4 (vers les lignes) et vitesse, chaque kick seme
   3 germes (`kick_seeds`), l'enveloppe du kick ouvre l'ecart (x 2,5) via `core.reaction.gap_open` : zone morte sous 0,3, ouverture en ~0,05 s et fermeture en ~0,12 s (#312 : l'ouverture etait immediate, chaque kick, vrai ou faux, decalait les trois couches d'un coup en une image : le labyrinthe sautait et gresillait ; maintenant au plus 0,28 d'ouverture par image a 60 i/s, pic ~0,65 a 0,75 soit un ecart x2 ; sans la zone morte, l'ecart suivait chaque fremissement de l'enveloppe : vibration constante des liseres quand `bg_rd_offset` > 0). Un kick tombe pendant une division : deux blobs colles un instant (normal).
+  **Colonisation instantanee** (issue #321 ; spec et plan : `docs/plans/2026-12-09-rd-plantage-321*.md`) : `bg_rd_instant` (0 a 1, defaut 0 = rien de change ni de calcule, portee `bg`).
+  Une zone qui s'ouvre (`gone` passe sous 0,5 : masque ou Vide qui derive) recoit un motif deja forme au lieu de se remplir depuis ses bords : `state = mix(state, tuile, bg_rd_instant)`
+  (`gl_shaders/rd_plant.frag`, passe dans `ReactionDiffusion._plant`). Les cellules vivantes ne sont pas touchees. Tuiles : atlas de 5 motifs murs periodiques
+  (`core/plant.py` : `TILE` 512 x 512, formes 0 / 0,5 / 1 / 1,5 / 2, `PLANT_STEPS` 2000, `STEPS_PER_FRAME` 12), calcules par tranches avec `rd_step.frag` (`engine/plant.py`
+  `PlantAtlas`, jamais en un bloc) puis gardes sur disque (`rd_plant_atlas.npz` a cote de `gl_params.json`, cle `plant_key()`, reprise partielle) ; la tuile est lue aux
+  coordonnees repliees de la cellule + un decalage qui derive lentement. Tant que l'atlas n'est pas pret : aucun effet ; ligne « Tuiles en preparation : 40 % » sous le curseur
+  (`s.status["rd_plant"]`). `gone` = 3e cible de rendu (RGBA32F, seulement quand le plantage est demande). Cout : `core.plant.PLANT_COST_MS` dans la securite GPU quand le reglage > 0.
+  **Limites** : un masque coupe d'un coup ne plante pas tout l'ecran (le motif repart des bords) ; seules les zones (masque / Vide) plantent, pas les graines des kicks.
   **Cout** : +0,6 ms a 1280 x 720 ; `core.safety.BG_RD_COST_MS` = 1,0. Bloc `rd_box` dans « Fond genere ». Le Full Randomizer la tire une fois sur
   cinq. `check_gl.py` : `check_reaction_pure` (pur), `check_reaction_sim` (vivant a trois formes, taches separees et regulieres, lignes, germes,
   echelle, garde-fou), `check_bg_labyrinthe` (pixels : couches, teinte, taille de fenetre, tempo, son, reaction 0, changement de palette).

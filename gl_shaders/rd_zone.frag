@@ -46,6 +46,7 @@ uniform float u_dens_salt;
 in vec2 v_uv;
 layout(location = 0) out vec4 f_color;                      // (F, K)
 layout(location = 1) out float f_ds;                        // facteur de diffusion (#160)
+layout(location = 2) out vec4 f_gone;                       // (gone, forme / 2, coordonnees repliees) : lu par rd_plant.frag (#321) ; ignore sans 3e attachement
 
 float zhash(vec2 c) {                                       // hachage sans sin
     vec3 p3 = fract(vec3(c.xyx) * 0.1031);
@@ -168,4 +169,5 @@ void main() {
     }
     f_color = vec4(fk, 0.0, 1.0);
     f_ds = ds;
+    f_gone = vec4(gone, s * 0.5, fold(v_uv));
 }

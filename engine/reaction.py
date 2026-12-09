@@ -7,10 +7,19 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import NamedTuple
 
+from core import plant as pl
 from core import reaction as rc
 from engine.deps import moderngl, np
 from engine.programs import make_program
+
+
+class PlantArgs(NamedTuple):
+    """Plantage d'un motif forme (#321) pour une image : texture de l'atlas, part plantee (`bg_rd_instant`), decalage de lecture (`core.plant.plant_offset`)."""
+    atlas: object
+    amount: float
+    offset: tuple
 
 
 class ReactionDiffusion:
@@ -31,6 +40,13 @@ class ReactionDiffusion:
                        "void main() { vec2 s = texture(u_state, v_uv).rg; vec2 d = texture(u_shown, v_uv).rg; o = vec4(mix(d, s, u_alpha), 0.0, 1.0); }\n")
         self.smooth_prog = make_program(ctx, vert, smooth_frag)   # affichage lisse (issue #189) : rattrape l'etat
         self.smooth_vao = ctx.vertex_array(self.smooth_prog, [(vbo, "2f", "in_pos")])
+        self._vbo, self._shader_dir = vbo, shader_dir
+        self.plant_prog = self.plant_vao = None                 # passe de plantage (#321) : compilee a la premiere demande
+        self.gone_tex: list = []                                # cartes `gone` (3e sortie de la passe de zones), ping-pong : creees a la premiere demande de plantage
+        self.gone_fbo: list = []                                # un framebuffer par carte (zone_tex, ds_tex, gone[i])
+        self._gone_i = 0                                        # carte ecrite a la derniere passe de zones
+        self._gone_frames = 0                                   # passes de zones consecutives avec plantage demande (>= 2 : l'image d'avant existe)
+        self._gone_failed = False                               # allocation impossible : le plantage reste coupe
         self.disp_tex: list = []                              # affichage lisse, ping-pong (meme format que l'etat) ; vide = pas de lissage
         self.disp_fbo: list = []
         self.disp_cur = 0
@@ -103,6 +119,9 @@ class ReactionDiffusion:
         for obj in (*self.disp_fbo, *self.disp_tex):            # l'affichage lisse suit la grille : reallouee au prochain lissage
             obj.release()
         self.disp_tex, self.disp_fbo, self._disp_ok = [], [], False
+        for obj in (*self.gone_fbo, *self.gone_tex):            # cartes `gone` du plantage (#321) : suivent la grille, recreees a la prochaine demande
+            obj.release()
+        self.gone_tex, self.gone_fbo, self._gone_frames, self._gone_failed = [], [], 0, False
         self.tex, self.fbo = [], []
         self.zone_tex = self.zone_fbo = self.ds_tex = None
         # RG32F : U et V. RG16F : W = 1 - U et V (issue #225) : en RG16F un increment F x (1 - U) plus petit que le demi-ulp pres de 1 etait perdu et le
@@ -173,6 +192,7 @@ class ReactionDiffusion:
             if self.tex and (self.dtype == "f2") != self.half:
                 self._alloc(self.size)
         self.seed = seed
+        self._gone_frames = 0                              # plantage (#321) : l'etat repart, la carte de l'image d'avant ne dit plus rien
         w, h = self.size
         zone = zone or rc.Zone()
         count = rc.base_seed_count(zone.sym, zone.branches) if zone.sym in rc.SYM_MODES[1:] else rc.SEED_COUNT
@@ -204,10 +224,56 @@ class ReactionDiffusion:
         """V en float32, forme (h, w), haut en premier."""
         return self._read()[1]
 
-    def step(self, n: int, shape: float, seeds=(), zone: rc.Zone | None = None, bud: bool = False) -> list:
+    def _ensure_gone(self) -> bool:
+        """Cree (une fois par grille) les deux cartes `gone` et leurs framebuffers, et compile la passe de plantage. Faux si c'est impossible."""
+        if self._gone_failed:
+            return False
+        if self.gone_tex:
+            return True
+        try:
+            if self.plant_prog is None:
+                vert = (self._shader_dir / "quad.vert").read_text(encoding="utf-8")
+                frag = (self._shader_dir / "rd_plant.frag").read_text(encoding="utf-8")
+                self.plant_prog = make_program(self.ctx, vert, frag)
+                self.plant_vao = self.ctx.vertex_array(self.plant_prog, [(self._vbo, "2f", "in_pos")])
+            tex = [self.ctx.texture(self.size, 4, dtype="f4") for _ in range(2)]
+            for t in tex:
+                t.filter = (moderngl.NEAREST, moderngl.NEAREST)
+            self.gone_tex = tex
+            self.gone_fbo = [self.ctx.framebuffer(color_attachments=[self.zone_tex, self.ds_tex, t]) for t in tex]
+        except Exception:
+            for obj in (*self.gone_fbo, *self.gone_tex):
+                obj.release()
+            self.gone_tex, self.gone_fbo, self._gone_failed = [], [], True
+            return False
+        self._gone_i, self._gone_frames = 0, 0
+        return True
+
+    def _plant(self, plant: PlantArgs) -> None:
+        """Plante (#321) : les cellules dont `gone` vient de passer sous le seuil prennent l'etat de la tuile mure de leur forme (`rd_plant.frag`). Une passe
+        sur l'etat courant, ecrite dans l'autre texture (ping-pong normal) ; les autres cellules sont recopiees telles quelles."""
+        prog = self.plant_prog
+        w, h = self.size
+        for name, value in (("u_state", 0), ("u_gone", 3), ("u_gone_prev", 4), ("u_atlas", 5), ("u_grid", (float(w), float(h))),
+                            ("u_offset", (int(plant.offset[0]), int(plant.offset[1]))), ("u_amount", float(min(max(plant.amount, 0.0), 1.0))),
+                            ("u_thr", float(pl.PLANT_THR)), ("u_w", int(self.dtype == "f2")), ("u_tile", int(pl.TILE)), ("u_stops", len(pl.STOPS))):
+            if name in prog:
+                prog[name].value = value
+        dst = 1 - self.cur
+        self.fbo[dst].viewport = (0, 0, w, h)
+        self.fbo[dst].use()
+        self.tex[self.cur].use(0)
+        self.gone_tex[self._gone_i].use(3)
+        self.gone_tex[1 - self._gone_i].use(4)
+        plant.atlas.use(5)
+        self.plant_vao.render(moderngl.TRIANGLE_STRIP)
+        self.cur = dst
+
+    def step(self, n: int, shape: float, seeds=(), zone: rc.Zone | None = None, bud: bool = False, plant: PlantArgs | None = None) -> list:
         """`n` pas Gray-Scott a la forme `shape` (axe 0..2 : points, lignes, taches). Germes : (x, y) ou (x, y, rayon), positions normalisees
         origine haut gauche, poses 4 par pas sur les pas successifs (le shader n'en prend que 4). `zone` : carte de forme qui derive et
-        symetrie (None = forme uniforme). `bud` (#187) : un germe ne prend que s'il touche de la matiere (sinon il est jete).
+        symetrie (None = forme uniforme). `bud` (#187) : un germe ne prend que s'il touche de la matiere (sinon il est jete). `plant` (#321) :
+        plantage d'un motif forme dans les zones qui s'ouvrent (None = comme avant : aucune passe, aucune lecture de plus).
         Rend les germes qui n'ont pas pu etre poses (moins de pas que de paquets de 4)."""
         if n <= 0 or not self.tex:
             return list(seeds)
@@ -236,11 +302,25 @@ class ReactionDiffusion:
                                 *rc.mask_uniforms(mask), *rc.dens_uniforms(zone.dens if dens_on else rc.Dens())):
                 if name in zp:
                     zp[name].value = value
-            self.zone_fbo.viewport = (0, 0, w, h)
-            self.zone_fbo.use()
+            planting = plant is not None and plant.amount > 0.0 and self._ensure_gone()
+            if planting:                                   # plantage (#321) : la passe ecrit aussi `gone` (3e sortie), en ping-pong ; sinon la passe d'origine, rien de plus
+                gi = 1 - self._gone_i
+                zfbo = self.gone_fbo[gi]
+            else:
+                zfbo = self.zone_fbo
+                self._gone_frames = 0
+            zfbo.viewport = (0, 0, w, h)
+            zfbo.use()
             self.zone_vao.render(moderngl.TRIANGLE_STRIP)
             self.zone_tex.use(1)
             self.ds_tex.use(2)
+            if planting:
+                self._gone_i = gi
+                self._gone_frames += 1
+                if self._gone_frames >= 2:                 # la carte de l'image d'avant existe : les cellules qui viennent de s'ouvrir sont plantees
+                    self._plant(plant)
+        else:
+            self._gone_frames = 0
         free_noise = rc.FREE_NOISE if self.dtype == "f4" else 0.0          # en 16 bits un increment de 1e-3 serait perdu
         for name, value in (("u_zoned", int(zoned)), ("u_zone", 1), ("u_ds", 2), ("u_ds_on", int(dens_on)), ("u_sym", sym), ("u_free", float(zone.free)),
                             ("u_free_noise", free_noise), ("u_bud", int(bool(bud))), ("u_bud_level", rc.BUD_LEVEL),

@@ -39,7 +39,9 @@ from engine.textfill import TextPattern
 from core import explain as core_explain
 from engine.deps import PIL_Image, PIL_ImageDraw, PIL_ImageFont, moderngl, np
 from engine.programs import make_program
-from engine.reaction import ReactionDiffusion
+from core import plant as core_plant
+from engine.plant import PlantAtlas
+from engine.reaction import PlantArgs, ReactionDiffusion
 from engine.video import LogoVideo
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "gl_shaders"
@@ -409,6 +411,8 @@ class Renderer:
         self._rd_mask_t = 0.0                      # temps de derive du masque d'expansion (#178, integre de la meme facon ; publie dans s.status["rd_mask_t"])
         self._rd_dens_t = 0.0                      # temps de derive de la densite variable (#160, integre de la meme facon)
         self.rd_note = ""                          # message de la palette labyrinthe pour l'interface (s.status["rd"])
+        self.plant_atlas: PlantAtlas | None = None  # atlas du plantage (#321), cree quand bg_rd_instant passe au-dessus de 0
+        self.plant_progress: float | None = None   # avancement 0..1 de sa preparation (None : rien a dire ; publie dans s.status["rd_plant"])
         self._rd_beats: int | None = None          # compteur de kicks deja semes
         self._rd_pending: list = []                # germes des kicks en attente d'un pas (motif fige : tempo ou vitesse a 0)
         self._rd_active = False                    # palette active a l'image precedente
@@ -1085,6 +1089,27 @@ class Renderer:
         return reaction.Dens(mode=str(p["bg_rd_dens"]), amount=float(p["bg_rd_dens_amount"]), reach=float(p["bg_rd_dens_reach"]),
                              count=float(p["bg_rd_dens_count"]), t=self._rd_dens_t)
 
+    def _plant_args(self, p: dict, t: float) -> "PlantArgs | None":
+        """Plantage d'un motif forme (#321) : prepare l'atlas par petites tranches (cache disque sinon) quand `bg_rd_instant` est au-dessus de 0 ;
+        rend les arguments du plantage une fois l'atlas pret, None sinon (reglage 0, atlas pas pret ou impossible : la simulation reste celle d'avant,
+        et l'atlas n'est meme pas cree a 0)."""
+        instant = float(p.get("bg_rd_instant", 0.0) or 0.0)
+        if instant <= 0.0:
+            self.plant_progress = None
+            return None
+        at = self.plant_atlas
+        if at is None:
+            at = self.plant_atlas = PlantAtlas(self.ctx, self.vbo, self.shader_dir)
+            at.load_cache()
+        if not at.ready and not at.failed:
+            at.advance(core_plant.plant_batch(at.stop * core_plant.PLANT_STEPS + at.steps, core_plant.total_steps(),
+                                              bool(self.perf is not None and self.perf.active)))
+        if at.ready:
+            self.plant_progress = None
+            return PlantArgs(at.texture, min(instant, 1.0), core_plant.plant_offset(t))
+        self.plant_progress = None if at.failed else at.progress
+        return None
+
     def _rd_mask(self, p: dict) -> "reaction.Mask":
         """Masque d'expansion (#178) selon les reglages et le temps de derive integre."""
         return reaction.Mask(shape=str(p["bg_rd_mask"]), count=float(p["bg_rd_mask_count"]), size=float(p["bg_rd_mask_size"]),
@@ -1138,7 +1163,9 @@ class Renderer:
                 self._rd_mask_t += dt * reaction.MASK_SPEED * float(p["bg_rd_mask_drift"])
                 self._rd_dens_t += dt * reaction.DENS_SPEED * float(p["bg_rd_dens_drift"])
                 zone = zone._replace(t=self._rd_zone_t, mask=self._rd_mask(p), dens=self._rd_dens(p))
-                self._rd_pending = self.rd.step(n, min(max(float(p["bg_rd_shape"]) + 0.4 * bass, 0.0), 1.0), self._rd_pending, zone, bud)
+                self._rd_pending = self.rd.step(n, min(max(float(p["bg_rd_shape"]) + 0.4 * bass, 0.0), 1.0), self._rd_pending, zone, bud, self._plant_args(p, t))
+            else:
+                self._plant_args(p, t)                 # l'atlas se prepare meme quand le motif est fige (tempo 0), pour etre pret au redemarrage
             self.rd.watch(t, zone)
             self.rd_note = "" if self.rd.dtype == "f4" or sym == "none" else "Liberte sans effet : etat de la simulation en 16 bits"
             smooth = float(p.get("bg_rd_smooth", 0.0))

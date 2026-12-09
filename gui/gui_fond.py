@@ -251,6 +251,16 @@ def install(c):
     param_slider(rz, "Angle du masque", "bg_rd_mask_angle", 0.0, 360.0, 5.0, "Rotation de la disposition (degres).")
     param_slider(rz, "Douceur du masque", "bg_rd_mask_soft", 0.0, 1.0, 0.05, "Bords nets (0) ou tres progressifs (1) : le motif s'amincit avant de disparaitre.")
     param_slider(rz, "Derive du masque", "bg_rd_mask_drift", 0.0, 2.0, 0.05, "Vitesse de deplacement des zones (lente : le motif doit pouvoir les suivre).")
+    param_slider(rz, "Colonisation instantanee", "bg_rd_instant", 0.0, 1.0, 0.05,
+                 "Une zone qui s'ouvre (masque ou Vide qui derive) apparait deja formee au lieu de se remplir depuis ses bords : le motif suit un masque rapide sans attendre. 0 = desactive (aucun calcul de plus). La premiere fois, les motifs murs se preparent en tache de fond (quelques secondes a une minute) puis restent sur disque.")
+    rd_plant_note = tk.Label(rd_box, text="", anchor="w", width=40)             # largeur fixe : le texte change sans rien decaler (#321)
+    rd_plant_note.grid(row=rz.next_row(), column=rz.ctrl_col, sticky="w", padx=ROW_PADX)
+
+    def refresh_plant_note(progress) -> None:
+        """Ligne sous « Colonisation instantanee » : avancement de la preparation des tuiles (vide quand rien a dire)."""
+        text = "" if progress is None or float(progress) >= 1.0 else f"Tuiles en preparation : {int(float(progress) * 100)} %"
+        if rd_plant_note.cget("text") != text:
+            rd_plant_note.configure(text=text)
     mask_state = {"key": None, "image": None, "at": 0.0}
 
     def refresh_mask_preview(t: float, force: bool = False) -> None:
@@ -374,4 +384,4 @@ def install(c):
     tab_fond.update_idletasks()
 
     import types
-    return types.SimpleNamespace(refresh_mask_preview=refresh_mask_preview, apply_bgv=apply_bgv, bg_color1_var=bg_color1_var, bg_color2_var=bg_color2_var, bg_presets=bg_presets, bg_var=bg_var, bgv_status=bgv_status, bgv_var=bgv_var, bgvid_box=bgvid_box, load_overlay_preset=load_overlay_preset, pattern_box=pattern_box, rd_box=rd_box, save_overlay_preset=save_overlay_preset, sto_box=sto_box, update_overlay_preset=update_overlay_preset)
+    return types.SimpleNamespace(refresh_plant_note=refresh_plant_note, refresh_mask_preview=refresh_mask_preview, apply_bgv=apply_bgv, bg_color1_var=bg_color1_var, bg_color2_var=bg_color2_var, bg_presets=bg_presets, bg_var=bg_var, bgv_status=bgv_status, bgv_var=bgv_var, bgvid_box=bgvid_box, load_overlay_preset=load_overlay_preset, pattern_box=pattern_box, rd_box=rd_box, save_overlay_preset=save_overlay_preset, sto_box=sto_box, update_overlay_preset=update_overlay_preset)

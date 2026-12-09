@@ -692,6 +692,12 @@ def check_gui() -> None:
                 root.update_idletasks()
                 out["rd_speed_note"] = (len(notes), t_none, t_quad, t_cap, w_none == w_quad == w_cap,
                                         bool(gg.row_of_label(c["rd_box"], "Vitesse du motif", panels=False)), params["bg_rd_speed"])
+            # Colonisation instantanee (#321) : curseur a 0 par defaut, ligne d'avancement a largeur fixe sous lui
+            c["synced"]["bg_rd_instant"].set(0.6)
+            root.update_idletasks()
+            out["rd_instant"] = (bool(gg.row_of_label(c["rd_box"], "Colonisation instantanee", panels=False)), params["bg_rd_instant"],
+                                 sum(1 for w in _walk(c["rd_box"]) if w.winfo_class() == "Label" and str(w.cget("width")) == "40"))
+            c["synced"]["bg_rd_instant"].set(0.0)
             for w in gg.row_of_label(c["rd_box"], "Variete", panels=False):
                 for x in gg.leaves(w):
                     if x.winfo_class() == "Scale":
@@ -1816,6 +1822,9 @@ def check_gui() -> None:
     check(sp[0] == 1 and sp[5] is True and "x6.4" in sp[1] and "plafonne" not in sp[1] and "x6.0" in sp[2] and "plafonne" in sp[3] and sp[4] is True and sp[6] == 1.0,
           "palette labyrinthe: « Vitesse du motif » (#319) : la ligne du maximum possible suit la symetrie (x6,4 en demi-precision, x6,0 sinon), "
           "dit « plafonne » au-dela, et garde la meme largeur", str(sp))
+    ri = out.get("rd_instant") or (False, None, 0)
+    check(ri[0] is True and abs(float(ri[1]) - 0.6) < 1e-9 and ri[2] == 2 and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0,
+          "palette labyrinthe: « Colonisation instantanee » (#321) : le curseur ecrit le reglage (0 par defaut) et la ligne d'avancement a largeur fixe existe", str(ri))
     check(out.get("rd_branch_mirror") == off and out.get("rd_branch_rot") == on
           and all(v == on for v in (out.get("rd_others_none") or {"x": off}).values()),
           "palette labyrinthe: Branches grise hors rotation, et lui seul (variete, symetrie, forme restent actives)",
@@ -14721,12 +14730,13 @@ def check_params_schema() -> None:
     check(all(back[k] == sto_p[k] for k in sto) and back["bg_palette"] == "stochastique" and back["bg_mode"] == "pattern",
           "stochastique: une scene capturee avec cette palette la rejoue entierement", str({k: back[k] for k in sto}))
     rd_keys = [k for k in d if k.startswith("bg_rd_")]
-    check(len(rd_keys) == 30 and all(k in gl.BG_KEYS for k in rd_keys) and d["bg_rd_shape"] == 0.6 and d["bg_rd_scale"] == 1.0 and d["bg_rd_speed"] == 1.0
+    check(len(rd_keys) == 31 and all(k in gl.BG_KEYS for k in rd_keys) and d["bg_rd_shape"] == 0.6 and d["bg_rd_scale"] == 1.0 and d["bg_rd_speed"] == 1.0
+          and d["bg_rd_instant"] == 0.0
           and d["bg_rd_spawn"] == 1.0 and d["bg_rd_bud"] == 0.0
           and d["bg_rd_offset"] == 0.012 and d["bg_rd_color1"] == "#ff4a2a" and d["bg_rd_ground"] == "#120d14"
           and d["bg_rd_mix"] == 0.0 and d["bg_rd_drift"] == 0.3 and d["bg_rd_layers"] == 0.0 and d["bg_rd_sym"] == "none"
           and d["bg_rd_branches"] == 4 and d["bg_rd_free"] == 0.5 and d["bg_rd_void"] == 0.0 and d["bg_rd_smooth"] == 0.5,
-          "labyrinthe: 30 reglages du fond (zones, vides, couches, symetrie, fluidite, apparitions, masque d'expansion, densite variable, vitesse du motif #319), valeurs par defaut neutres (fluidite 0,5 : issue #189)")
+          "labyrinthe: 31 reglages du fond (zones, vides, couches, symetrie, fluidite, apparitions, masque d'expansion, densite variable, vitesse du motif #319, colonisation instantanee #321), valeurs par defaut neutres (fluidite 0,5 : issue #189)")
     sp = gl.coerce_params({"bg_rd_spawn": 3, "bg_rd_bud": -2})
     check(sp["bg_rd_spawn"] == 1.0 and sp["bg_rd_bud"] == 0.0, "labyrinthe: apparitions et bourgeons bornes 0..1", str((sp["bg_rd_spawn"], sp["bg_rd_bud"])))
     vz = gl.coerce_params({"bg_rd_sym": "spirale", "bg_rd_branches": 12, "bg_rd_free": 3})
@@ -15387,6 +15397,194 @@ def check_rd_symmetry() -> None:
     qd = sim(rc.Zone(mix=0.6, sym="quad", free=0.1))
     check(corr(qd, qd[::-1, :]) > 0.5 and corr(qd, qd[:, ::-1]) > 0.5, "symetrie quatre quadrants : miroir horizontal et vertical",
           f"{corr(qd, qd[::-1, :]):.3f} / {corr(qd, qd[:, ::-1]):.3f}")
+
+
+def check_rd_plant_atlas() -> None:
+    """Plantage (#321), atlas de tuiles muries : calcule par tranches, une tuile par forme (couvertures differentes), cache disque ecrit forme par forme,
+    recharge sans calcul, reprise d'une preparation interrompue, cle changee / fichier illisible / mauvaise taille ignores, resultat deterministe."""
+    print("Plantage : atlas de tuiles muries (rendu)")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    import tempfile
+    from core import plant as pl
+    from engine import plant as pm
+    tmp = Path(tempfile.mkdtemp(prefix="plant_atlas_"))
+    keep = (pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path, pl.VERSION)
+    pl.TILE, pl.PLANT_STEPS = 64, 1500                                               # tuile de test : quelques centaines d'images de preparation
+    path = {"p": tmp / "a.npz"}
+    pm.atlas_cache_path = lambda: path["p"]
+    try:
+        r = gl.Renderer(ctx, (640, 360), None)
+        n = len(pl.STOPS)
+
+        def fresh():
+            return pm.PlantAtlas(ctx, r.vbo, r.shader_dir)
+
+        def finish(at, limit=3000):
+            calls = 0
+            while not at.ready and not at.failed and calls < limit:
+                at.advance(pl.STEPS_PER_FRAME)
+                calls += 1
+            return calls
+        at = fresh()
+        check(not at.ready and at.texture is None and at.progress == 0.0 and not at.load_cache(),
+              "atlas du plantage: au depart ni pret, ni texture, ni cache")
+        at.advance(0)
+        check(at.tex == [] and at.stop == 0, "atlas du plantage: 0 pas = rien n'est alloue")
+        at.advance(pl.STEPS_PER_FRAME)
+        check(0.0 < at.progress < 0.01 and not at.ready and at.steps == pl.STEPS_PER_FRAME,
+              "atlas du plantage: la preparation avance par tranches (pas de calcul d'un bloc)", f"{at.progress:.4f}")
+        calls = 1 + finish(at)
+        want = -(-pl.total_steps() // pl.STEPS_PER_FRAME)
+        check(at.ready and not at.failed and abs(at.progress - 1.0) < 1e-9 and calls == want and at.tex == [] and not at.from_cache,
+              "atlas du plantage: pret apres le nombre de tranches prevu, etat de calcul libere", f"{calls} / {want}")
+        atlas = at.read()
+        cov = [float((atlas[:, i * pl.TILE:(i + 1) * pl.TILE, 1] > 0.2).mean()) for i in range(n)]
+        check(atlas.shape == (pl.TILE, pl.TILE * n, 2) and all(0.01 < c < 0.9 for c in cov) and max(cov) - min(cov) > 0.03
+              and float(atlas[..., 0].min()) >= 0.0 and float(atlas[..., 1].max()) <= 1.0,
+              "atlas du plantage: une tuile par forme, motif present dans chacune, couvertures differentes d'une forme a l'autre",
+              " ".join(f"{c:.2f}" for c in cov))
+        with np.load(path["p"], allow_pickle=False) as z:
+            saved = (int(z["done"]), str(z["key"]) == pl.plant_key(), z["strip"].shape)
+        check(saved == (n, True, (pl.TILE, pl.TILE * n, 2)), "atlas du plantage: cache disque ecrit (cle, 5 formes)", str(saved))
+        again = fresh()
+        check(again.load_cache() and again.ready and again.from_cache and again.tex == [] and float(np.abs(again.read() - atlas).max()) == 0.0,
+              "atlas du plantage: le cache se recharge sans aucun calcul, valeurs identiques")
+        # reprise : une preparation interrompue apres deux formes repart de la troisieme
+        path["p"] = tmp / "b.npz"
+        part = fresh()
+        part.advance(2 * pl.PLANT_STEPS)
+        part2 = fresh()
+        check(not part2.load_cache() and part2.stop == 2 and not part2.ready and abs(part2.progress - 2.0 / n) < 1e-9,
+              "atlas du plantage: une preparation interrompue est reprise a la forme suivante", f"{part2.stop} {part2.progress:.2f}")
+        finish(part2)
+        check(part2.ready and float(np.abs(part2.read() - atlas).max()) == 0.0,
+              "atlas du plantage: reprise puis fin = meme atlas que d'une traite (graine fixe, deterministe)")
+        # caches ignores
+        pl.VERSION = keep[3] + 1
+        check(not fresh().load_cache(), "atlas du plantage: une cle differente (version du calcul) invalide le cache")
+        pl.VERSION = keep[3]
+        pl.TILE = 32
+        check(not fresh().load_cache(), "atlas du plantage: un cache d'une autre taille de tuile est ignore")
+        pl.TILE = 64
+        path["p"].write_bytes(b"pas un npz")
+        check(not fresh().load_cache(), "atlas du plantage: un cache illisible est ignore, sans erreur")
+    finally:
+        pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path, pl.VERSION = keep
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_rd_plant() -> None:
+    """Plantage d'un motif forme (#321), rendu : reglage 0 = simulation identique (aucun atlas, aucune carte), mur plante dans une zone qui s'ouvre
+    (la couverture monte en 2 images, pas par diffusion), cellules deja vivantes peu touchees, masque fixe = rien de plante, atlas pas pret = rien,
+    symetrie conservee."""
+    print("Plantage : zones qui s'ouvrent (rendu)")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    import tempfile
+    from core import plant as pl
+    from engine import plant as pm
+    tmp = Path(tempfile.mkdtemp(prefix="plant_render_"))
+    keep = (pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path)
+    pl.TILE, pl.PLANT_STEPS = 64, 1500                                               # atlas de test : petit, calcule d'un coup
+    pm.atlas_cache_path = lambda: tmp / "atlas.npz"
+    try:
+        size = (640, 360)
+        fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+        quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+        base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", bg_palette="labyrinthe", bg_rd_color1="#ff0000", bg_rd_color2="#00ff00",
+                    bg_rd_color3="#0000ff", bg_rd_ground="#000000", bg_react=0.0, bg_hue=0.0, fx_on=[0] * 5, holo_on=0.0, auto_master=0.0,
+                    bg_rd_smooth=0.0, bg_rd_free=0.0, bg_rd_mask="circles", bg_rd_mask_count=3.0, bg_rd_mask_drift=0.0, bg_rd_mask_soft=0.1,
+                    bg_rd_mask_size=0.3, bg_speed=1.0)
+        r0 = gl.Renderer(ctx, size, None)
+        full_atlas = pm.PlantAtlas(ctx, r0.vbo, r0.shader_dir)
+        full_atlas.advance(pl.total_steps())
+        check(full_atlas.ready, "plantage (rendu): atlas de test pret", str(full_atlas.progress))
+
+        def renderer(instant, ready=True):
+            rr = gl.Renderer(ctx, size, None)
+            if instant > 0.0:
+                if ready:
+                    rr.plant_atlas = full_atlas
+                else:
+                    rr.plant_atlas = pm.PlantAtlas(ctx, rr.vbo, rr.shader_dir)          # jamais avance au-dela de quelques pas : pas pret
+            return rr
+
+        def run(rr, frames, instant, t0=0.0, **kw):
+            p = dict(base, bg_rd_instant=instant, **kw)
+            for i in range(frames):
+                rr.draw(fbo, size, quiet, p, t0 + 0.05 * i)
+            return t0 + 0.05 * frames
+        # 1. reglage 0 : aucune structure du plantage
+        a = renderer(0.0)
+        run(a, 30, 0.0)
+        check(a.plant_atlas is None and a.rd.gone_tex == [] and a.plant_progress is None and a.rd._gone_frames == 0,
+              "plantage (rendu): reglage 0 = aucun atlas, aucune carte `gone`, aucune passe")
+        v_ref = a.rd.read_v()
+        # 2. masque fixe, plantage a 1 : rien ne s'ouvre, donc rien n'est plante (etat identique a 0)
+        b = renderer(1.0)
+        run(b, 30, 1.0)
+        check(float(np.abs(b.rd.read_v() - v_ref).mean()) < 0.004 and b.rd._gone_frames >= 2,
+              "plantage (rendu): masque fixe = aucune zone ne s'ouvre, l'etat est strictement celui du reglage 0")
+        # 3. atlas pas pret : meme chose, meme quand le masque change
+        c = renderer(1.0, ready=False)
+        run(c, 30, 1.0)
+        run(c, 3, 1.0, t0=1.5, bg_rd_mask_size=0.8)
+        d0 = renderer(0.0)
+        run(d0, 30, 0.0)
+        run(d0, 3, 0.0, t0=1.5, bg_rd_mask_size=0.8)
+        check(not c.plant_atlas.ready and 0.0 < (c.plant_progress or 0.0) < 0.5 and np.array_equal(c.rd.read_v(), d0.rd.read_v()),
+              "plantage (rendu): atlas pas encore pret = aucun effet (et l'avancement est publie)", str(c.plant_progress))
+        # 4. une zone qui s'ouvre : le masque passe de 0,3 a 0,8 de l'image vivante
+        e1, e0 = renderer(1.0), renderer(0.0)
+        for rr, inst in ((e1, 1.0), (e0, 0.0)):
+            run(rr, 40, inst)
+        before = e1.rd.read_v()
+        check(float(np.abs(before - e0.rd.read_v()).mean()) < 0.004, "plantage (rendu): avant l'ouverture, plantage a 1 et a 0 donnent le meme etat")
+        for rr, inst in ((e1, 1.0), (e0, 0.0)):
+            run(rr, 2, inst, t0=2.0, bg_rd_mask_size=0.8)
+        v1, v0 = e1.rd.read_v(), e0.rd.read_v()
+        empty = before < 0.01                                                        # cellules vides avant l'ouverture
+        cover = lambda v, m: float((v[m] > 0.2).mean())
+        g1, g0 = cover(v1, empty) - cover(before, empty), cover(v0, empty) - cover(before, empty)
+        check(g1 > 0.10 and g1 > 8 * max(g0, 0.002),
+              "plantage (rendu): une zone qui s'ouvre apparait deja formee en 2 images (couverture), sans plantage elle reste presque vide",
+              f"gain {g1:.3f} (plante) contre {g0:.3f}")
+        alive = before > 0.1
+        core = alive.copy()
+        for dy in range(-3, 4, 3):
+            for dx in range(-3, 4, 3):
+                core &= np.roll(alive, (dy, dx), axis=(0, 1))                          # loin du front : vivantes entourees de vivantes
+        alive = core
+        d_alive = float(np.abs(v1 - v0)[alive].mean())
+        d_empty = float(np.abs(v1 - v0)[empty].mean())
+        check(d_alive < 0.6 * d_empty, "plantage (rendu): les cellules deja vivantes sont peu touchees (la difference est dans la zone ouverte)",
+              f"{d_alive:.4f} contre {d_empty:.4f}")
+        # 5. un reglage partiel plante moins
+        h = renderer(0.4)
+        run(h, 40, 0.4)
+        run(h, 2, 0.4, t0=2.0, bg_rd_mask_size=0.8)
+        m0, mh, m1 = float(v0[empty].mean()), float(h.rd.read_v()[empty].mean()), float(v1[empty].mean())
+        check(m0 < mh < m1, "plantage (rendu): un reglage partiel (0,4) plante moins que 1 (V moyen de la zone ouverte)",
+              f"{m0:.4f} < {mh:.4f} < {m1:.4f}")
+        # 6. symetrie : miroir gauche-droite conserve (liberte 0)
+        s1 = renderer(1.0)
+        run(s1, 40, 1.0, bg_rd_sym="mirror_lr")
+        run(s1, 2, 1.0, t0=2.0, bg_rd_sym="mirror_lr", bg_rd_mask_size=0.8)
+        vs = s1.rd.read_v()
+        asym = float(np.abs(vs - vs[:, ::-1]).mean())
+        check(asym < 0.02 and float(vs.mean()) > 0.01, "plantage (rendu): avec un miroir, la zone plantee reste symetrique", f"asymetrie {asym:.4f}, V moyen {float(vs.mean()):.3f}")
+    finally:
+        pl.TILE, pl.PLANT_STEPS, pm.atlas_cache_path = keep
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def check_bg_labyrinthe() -> None:
@@ -16192,6 +16390,52 @@ def check_textcycle() -> None:
         scene, _info, _rec = rz.draw_scene(random.Random(seed), rz.clean_settings({"bg_sources": [], "overlay": ["text"], "text": "UN | DEUX | TROIS"}), rz.Context(memory={}))
         got.add(scene["overlay"].get("text_content"))
     check(got == {"UN", "DEUX", "TROIS"}, "randomizer: les textes saisis sont tous tires, un par scene", str(got))
+
+
+def check_plant_pure() -> None:
+    print("Plantage d'un motif forme (#321) : logique pure (core/plant.py)")
+    from core import plant as pl
+    from core import reaction as rc
+    from core import safety as sf
+    check(pl.STOPS == (0.0, 0.5, 1.0, 1.5, 2.0) and [pl.stop_index(s) for s in (0.0, 0.2, 0.26, 1.0, 1.24, 1.26, 2.0)] == [0, 0, 1, 2, 2, 3, 4]
+          and pl.stop_index(-3.0) == 0 and pl.stop_index(9.0) == 4 and pl.stop_index(float("nan")) == 2,
+          "plantage: la forme d'une cellule choisit la tuile la plus proche (5 formes), bornee, NaN = labyrinthe",
+          str([pl.stop_index(s) for s in (0.0, 0.2, 0.26, 1.0, 1.24, 1.26, 2.0)]))
+    check(pl.stop_fk(0) == rc.SPOTS and pl.stop_fk(2) == rc.MAZE and pl.stop_fk(4) == rc.BLOB and pl.stop_fk(99) == rc.BLOB,
+          "plantage: (F, K) de chaque forme = celles de la simulation, indice borne")
+    check(pl.crossed(1.0, 0.2) and pl.crossed(0.5, 0.49) and not pl.crossed(0.2, 0.1) and not pl.crossed(1.0, 0.8)
+          and not pl.crossed(0.3, 0.9) and not pl.crossed(0.5, 0.5) and not pl.crossed(0.0, 0.0),
+          "plantage: seule une cellule qui passe de eteinte a vivante est plantee (jamais celle qui reste vivante ou qui s'eteint)")
+    steps = [max(abs(a - b) for a, b in zip(pl.plant_offset(0.05 * k), pl.plant_offset(0.05 * (k + 1)))) for k in range(400)]
+    check(max(steps) <= 1 and pl.plant_offset(0.0) != pl.plant_offset(10.0) and pl.plant_offset(3.0) == pl.plant_offset(3.0)
+          and all(isinstance(v, int) for v in pl.plant_offset(7.3)),
+          "plantage: le decalage de lecture de la tuile derive lentement (au plus 1 cellule entre deux images a 20 i/s), differe d'un instant a l'autre",
+          str(max(steps)))
+    key = pl.plant_key()
+    keep = pl.VERSION
+    pl.VERSION = keep + 1
+    changed = pl.plant_key()
+    pl.VERSION = keep
+    check(key == pl.plant_key() and key != changed and isinstance(key, str), "plantage: la cle du cache change avec la version du calcul")
+    total = pl.total_steps()
+    done, calls = 0, 0
+    while done < total:
+        n = pl.plant_batch(done, total, False)
+        assert 0 < n <= pl.STEPS_PER_FRAME
+        done, calls = done + n, calls + 1
+    check(total == len(pl.STOPS) * pl.PLANT_STEPS and done == total and pl.plant_batch(total, total, False) == 0
+          and pl.plant_batch(0, total, True) == pl.STEPS_PER_FRAME // 2 and pl.plant_batch(total - 3, total, False) == 3 and pl.plant_batch(0, total, True) >= 1,
+          "plantage: la preparation de l'atlas se fait par tranches (STEPS_PER_FRAME pas par image, moitie si le GPU est charge, jamais plus que le reste)",
+          f"{total} pas en {calls} images")
+    spd = gl.params_schema.BY_KEY["bg_rd_instant"]
+    check(spd.default == 0.0 and spd.lo == 0.0 and spd.hi == 1.0 and spd.scope == "bg" and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0
+          and gl.coerce_params({"bg_rd_instant": 9.0})["bg_rd_instant"] == 1.0 and gl.coerce_params({"bg_rd_instant": -1.0})["bg_rd_instant"] == 0.0,
+          "plantage: reglage « Colonisation instantanee » du fond, defaut 0, borne 0 a 1")
+    lab = dict(bg_mode="pattern", bg_palette="labyrinthe")
+    full = (1920, 1080)
+    check(abs(sf.background_cost(dict(lab, bg_rd_instant=1.0), full) - sf.background_cost(dict(lab, bg_rd_instant=0.0), full) - pl.PLANT_COST_MS) < 1e-9
+          and sf.background_cost(dict(lab, bg_rd_instant=0.0), full) == sf.background_cost(lab, full) and pl.PLANT_COST_MS > 0.0,
+          "plantage: la securite GPU compte la passe de plantage seulement quand le reglage est au-dessus de 0")
 
 
 def check_rd_fluide_pure() -> None:
@@ -19194,13 +19438,13 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
 
 
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
-    "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
-    "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
+    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
+    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
@@ -19222,7 +19466,7 @@ ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui val
 # check_recording_render 197, check_rd_cover 98, check_kaleidoscope_frame 65, check_native_modes 42, check_drop_render 41, check_holo 32 ; le reste, moins de 30 chacune.
 GROUPE_PAR_DEFAUT = "reste"
 GROUPES = {
-    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_bg_labyrinthe"),
+    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe"),
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
