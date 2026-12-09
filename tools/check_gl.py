@@ -14684,12 +14684,13 @@ def check_params_schema() -> None:
     check(all(back[k] == sto_p[k] for k in sto) and back["bg_palette"] == "stochastique" and back["bg_mode"] == "pattern",
           "stochastique: une scene capturee avec cette palette la rejoue entierement", str({k: back[k] for k in sto}))
     rd_keys = [k for k in d if k.startswith("bg_rd_")]
-    check(len(rd_keys) == 30 and all(k in gl.BG_KEYS for k in rd_keys) and d["bg_rd_shape"] == 0.6 and d["bg_rd_scale"] == 1.0 and d["bg_rd_speed"] == 1.0
+    check(len(rd_keys) == 31 and all(k in gl.BG_KEYS for k in rd_keys) and d["bg_rd_shape"] == 0.6 and d["bg_rd_scale"] == 1.0 and d["bg_rd_speed"] == 1.0
+          and d["bg_rd_instant"] == 0.0
           and d["bg_rd_spawn"] == 1.0 and d["bg_rd_bud"] == 0.0
           and d["bg_rd_offset"] == 0.012 and d["bg_rd_color1"] == "#ff4a2a" and d["bg_rd_ground"] == "#120d14"
           and d["bg_rd_mix"] == 0.0 and d["bg_rd_drift"] == 0.3 and d["bg_rd_layers"] == 0.0 and d["bg_rd_sym"] == "none"
           and d["bg_rd_branches"] == 4 and d["bg_rd_free"] == 0.5 and d["bg_rd_void"] == 0.0 and d["bg_rd_smooth"] == 0.5,
-          "labyrinthe: 30 reglages du fond (zones, vides, couches, symetrie, fluidite, apparitions, masque d'expansion, densite variable, vitesse du motif #319), valeurs par defaut neutres (fluidite 0,5 : issue #189)")
+          "labyrinthe: 31 reglages du fond (zones, vides, couches, symetrie, fluidite, apparitions, masque d'expansion, densite variable, vitesse du motif #319, colonisation instantanee #321), valeurs par defaut neutres (fluidite 0,5 : issue #189)")
     sp = gl.coerce_params({"bg_rd_spawn": 3, "bg_rd_bud": -2})
     check(sp["bg_rd_spawn"] == 1.0 and sp["bg_rd_bud"] == 0.0, "labyrinthe: apparitions et bourgeons bornes 0..1", str((sp["bg_rd_spawn"], sp["bg_rd_bud"])))
     vz = gl.coerce_params({"bg_rd_sym": "spirale", "bg_rd_branches": 12, "bg_rd_free": 3})
@@ -16155,6 +16156,52 @@ def check_textcycle() -> None:
         scene, _info, _rec = rz.draw_scene(random.Random(seed), rz.clean_settings({"bg_sources": [], "overlay": ["text"], "text": "UN | DEUX | TROIS"}), rz.Context(memory={}))
         got.add(scene["overlay"].get("text_content"))
     check(got == {"UN", "DEUX", "TROIS"}, "randomizer: les textes saisis sont tous tires, un par scene", str(got))
+
+
+def check_plant_pure() -> None:
+    print("Plantage d'un motif forme (#321) : logique pure (core/plant.py)")
+    from core import plant as pl
+    from core import reaction as rc
+    from core import safety as sf
+    check(pl.STOPS == (0.0, 0.5, 1.0, 1.5, 2.0) and [pl.stop_index(s) for s in (0.0, 0.2, 0.26, 1.0, 1.24, 1.26, 2.0)] == [0, 0, 1, 2, 2, 3, 4]
+          and pl.stop_index(-3.0) == 0 and pl.stop_index(9.0) == 4 and pl.stop_index(float("nan")) == 2,
+          "plantage: la forme d'une cellule choisit la tuile la plus proche (5 formes), bornee, NaN = labyrinthe",
+          str([pl.stop_index(s) for s in (0.0, 0.2, 0.26, 1.0, 1.24, 1.26, 2.0)]))
+    check(pl.stop_fk(0) == rc.SPOTS and pl.stop_fk(2) == rc.MAZE and pl.stop_fk(4) == rc.BLOB and pl.stop_fk(99) == rc.BLOB,
+          "plantage: (F, K) de chaque forme = celles de la simulation, indice borne")
+    check(pl.crossed(1.0, 0.2) and pl.crossed(0.5, 0.49) and not pl.crossed(0.2, 0.1) and not pl.crossed(1.0, 0.8)
+          and not pl.crossed(0.3, 0.9) and not pl.crossed(0.5, 0.5) and not pl.crossed(0.0, 0.0),
+          "plantage: seule une cellule qui passe de eteinte a vivante est plantee (jamais celle qui reste vivante ou qui s'eteint)")
+    steps = [max(abs(a - b) for a, b in zip(pl.plant_offset(0.05 * k), pl.plant_offset(0.05 * (k + 1)))) for k in range(400)]
+    check(max(steps) <= 1 and pl.plant_offset(0.0) != pl.plant_offset(10.0) and pl.plant_offset(3.0) == pl.plant_offset(3.0)
+          and all(isinstance(v, int) for v in pl.plant_offset(7.3)),
+          "plantage: le decalage de lecture de la tuile derive lentement (au plus 1 cellule entre deux images a 20 i/s), differe d'un instant a l'autre",
+          str(max(steps)))
+    key = pl.plant_key()
+    keep = pl.VERSION
+    pl.VERSION = keep + 1
+    changed = pl.plant_key()
+    pl.VERSION = keep
+    check(key == pl.plant_key() and key != changed and isinstance(key, str), "plantage: la cle du cache change avec la version du calcul")
+    total = pl.total_steps()
+    done, calls = 0, 0
+    while done < total:
+        n = pl.plant_batch(done, total, False)
+        assert 0 < n <= pl.STEPS_PER_FRAME
+        done, calls = done + n, calls + 1
+    check(total == len(pl.STOPS) * pl.PLANT_STEPS and done == total and pl.plant_batch(total, total, False) == 0
+          and pl.plant_batch(0, total, True) == pl.STEPS_PER_FRAME // 2 and pl.plant_batch(total - 3, total, False) == 3 and pl.plant_batch(0, total, True) >= 1,
+          "plantage: la preparation de l'atlas se fait par tranches (24 pas par image, moitie si le GPU est charge, jamais plus que le reste)",
+          f"{total} pas en {calls} images")
+    spd = gl.params_schema.BY_KEY["bg_rd_instant"]
+    check(spd.default == 0.0 and spd.lo == 0.0 and spd.hi == 1.0 and spd.scope == "bg" and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0
+          and gl.coerce_params({"bg_rd_instant": 9.0})["bg_rd_instant"] == 1.0 and gl.coerce_params({"bg_rd_instant": -1.0})["bg_rd_instant"] == 0.0,
+          "plantage: reglage « Colonisation instantanee » du fond, defaut 0, borne 0 a 1")
+    lab = dict(bg_mode="pattern", bg_palette="labyrinthe")
+    full = (1920, 1080)
+    check(abs(sf.background_cost(dict(lab, bg_rd_instant=1.0), full) - sf.background_cost(dict(lab, bg_rd_instant=0.0), full) - pl.PLANT_COST_MS) < 1e-9
+          and sf.background_cost(dict(lab, bg_rd_instant=0.0), full) == sf.background_cost(lab, full) and pl.PLANT_COST_MS > 0.0,
+          "plantage: la securite GPU compte la passe de plantage seulement quand le reglage est au-dessus de 0")
 
 
 def check_rd_fluide_pure() -> None:
@@ -19157,12 +19204,12 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure")
 
 
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
-    "check_reaction_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
+    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
