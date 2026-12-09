@@ -658,8 +658,13 @@ def install(c):
         # ---- Son : detecteur (kick, phases), ce que le son pilote en trois blocs lisibles (#250), entree audio et synchro (cadre persistant `tab_sync`, pose ici)
 
         def fill_2(f) -> None:
-            top = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
-            top.pack(side="top", fill="x")
+            # #326 : UNE seule zone defilante pour tout l'onglet, celle de l'entree audio / synchro (`tab_sync`, enfant de la barre, posee ici). Une zone
+            # imbriquee dans celle de l'onglet debordait : un widget n'est coupe que par son parent Tk, pas par le canvas dans lequel `pack(in_=)` le place.
+            # Le haut de l'onglet est donc construit DANS `tab_sync`, au-dessus des lignes de l'entree audio (decalees d'une rangee).
+            for w_ in tab_sync.grid_slaves():
+                w_.grid_configure(row=int(w_.grid_info()["row"]) + 1)
+            top = tk.Frame(tab_sync, bg=a2w.GUI_PANEL_BG)
+            top.grid(row=0, column=0, columnspan=6, sticky="we")
             top.columnconfigure(1, weight=1)
             top.columnconfigure(4, weight=1)
             slider(top, 0, "sensitivity", "Kick", 0.25, 4.0, 0.05, 1.0, "", 1.0,
@@ -708,10 +713,11 @@ def install(c):
                                              "energie par rapport a la moyenne des passages a kicks (x1,2 ou plus = pic), et gain des mediums + aigus sur 8 s et 20 s "
                                              "(montee quand ca grimpe vite, x1,5 en 8 s ou x1,8 en 20 s).")
             outer = getattr(tab_sync, "_scroll_outer", tab_sync)           # entree audio + synchro : construits avec la fenetre, poses ici
-            outer.pack(in_=f, side="top", fill="both", expand=True, pady=(6, 0))
+            skin.apply(top)                                                   # `top` n'est plus sous `f` : build_current ne l'habille pas
+            outer.pack(in_=f, side="top", fill="both", expand=True)
             outer.lift()
 
-        new_tab("Son", fill_2)               # #326 : zone defilante pour TOUT l'onglet (le haut n'avait pas d'ascenseur : coupe quand la liste est reduite) ; la zone de l'entree audio / synchro y est posee, elle ne defile plus que seule quand elle tient (sa hauteur = son contenu)
+        new_tab("Son", fill_2, scroll=False)  # #326 : la zone defilante de l'onglet est celle de `tab_sync` (haut + entree audio + synchro), comme Affichage
         # ---- Composition : symetries et deformations
         def sub_frame(f, row: int) -> tk.Frame:
             """Un bloc d une page a deux sections : meme grille de colonnes que l onglet."""
