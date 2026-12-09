@@ -10,6 +10,7 @@ import threading
 import time
 from core import gpu_level as core_gpu, gpulog, params as core_params, params_schema, sessionlog
 from core.automation import AutomationEngine, set_fx_link
+from core.barclock import BarClock
 from core import phase as core_phase
 from core.latency import LeadEstimator, effective_lead_ms
 from core.textcycle import TextCycle, text_at, texts_of
@@ -265,6 +266,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
     handle = window.handle
     quit_flag = {"v": False}
     automation = AutomationEngine()
+    bar_clock = BarClock()                      # horloge musicale des automations en mesures (#266) : grille « Temps 1 » > BPM > dernier BPM
 
     def status_line() -> str:
         on = "".join(str(int(v)) for v in params["fx_on"])
@@ -530,7 +532,10 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
             except queue.Empty:
                 break
             renderer.add_doodle(item["rgba"], now)
-        automation.step(params, now)
+        grid_of = getattr(analyzer, "grid_position", None)
+        bar_clock.update(now, getattr(getattr(analyzer, "rhythm", None), "bpm", None), grid_of(time.monotonic()) if grid_of is not None else None)
+        s.status["auto_clock"] = (bar_clock.mode, round(bar_clock.bpm, 1))          # lu par le voyant de la fenetre courbe
+        automation.step(params, now, clock=bar_clock)
         analyzer.extractor.sensitivity = params["sensitivity"]
         analyzer.extractor.hit_sens = float(params.get("hit_sensitivity", 1.0))                 # frappes aigues
         analyzer.phase.calm_react = float(params.get("calm_react", 1.0))                        # reactivite du calme : silence / ambiance (#255)

@@ -605,6 +605,7 @@ class AudioAnalyzer:
         self.pulse_events: dict = {}            # nom de grille -> nombre d'evenements emis (tests, diagnostic)
         self.grid_beat: int | None = None       # numero de temps continu depuis le « 1 » de la grille (None sans grille) : la teinte au rythme (#302)
         self.phrase_pos: int | None = None      # temps de la phrase de 32 (depuis le « 1 » de la grille) du dernier temps de la pulsation, None sans grille
+        self._grid_info: tuple | None = None    # (position de la grille en temps, instant mural, periode du temps) a la derniere analyse : `grid_position` (#266)
         self._seen_drops = 0                    # drops de PhaseTracker deja transmis au Temps 1 auto
         self.lead_s = 0.0                      # Â« Avance Â» en secondes (reglage sync_lead_ms, ecrit par la boucle de rendu) ; 0 = on reagit a la detection
         self.pulse_info: dict = {"state": "absente", "confidence": 0.0, "phase": None, "period_ms": 0.0, "delta_ms": 0.0, "lead_ms": 0.0,
@@ -670,6 +671,7 @@ class AudioAnalyzer:
             grid = self.rhythm.grid
             # numero de temps continu de la grille (teinte au rythme, #302) : change au passage du temps, avec ou sans kick ; l'avance le fait partir en avance
             self.grid_beat = int(math.floor(grid.pos(t_audio + self.lead_s) + GRID_BEAT_EARLY)) if grid.active else None
+            self._grid_info = (grid.pos(t_audio + self.lead_s), time.monotonic(), grid.period) if grid.active else None
             drops0 = self.phase.drops
             self.phase.update(t_audio, levels, beat, self.rhythm.state, self.rhythm.bpm)
             if self.phase.drops != self._seen_drops:          # le kick revient apres un vide : ce kick est le « 1 » d'une phrase (Temps 1 auto)
@@ -777,6 +779,15 @@ class AudioAnalyzer:
                            "period_ms": self.pulse.period * 1000.0, "delta_ms": self.gate.delta_ms, "lead_ms": min(max(self.lead_s, 0.0), 0.6 * self.pulse.period) * 1000.0,
                            "predicting": self.gate.predicting(self.pulse, max(float(self.lead_s), 0.0), allowed), "predicted": self.gate.predicted, "reactive": self.gate.reactive}
         return fire
+
+    def grid_position(self, wall: float) -> float | None:
+        """Position (en temps, fractionnaire) de la grille « Temps 1 » depuis son « 1 » a l'instant mural `wall` ; None sans grille. Sert d'horloge aux automations
+        en mesures (#266) : prolongee depuis la derniere analyse au pas du temps, pour ne pas avancer par a-coups."""
+        info = self._grid_info
+        if info is None:
+            return None
+        pos, at, period = info
+        return pos + min(max(wall - at, 0.0), 0.5) / max(period, 1e-3)
 
     def latest(self) -> dict:
         with self.lock:
