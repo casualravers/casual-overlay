@@ -1650,7 +1650,6 @@ def check_gui() -> None:
     check(bool(hs) and hs.get("Rec", 0) <= max(v for k, v in hs.items() if k != "Rec"),
           "onglet Rec (GUI): la ligne Spout n'agrandit pas le panneau (l'onglet Rec reste au plus aussi haut que le plus haut des autres)", str(hs))
     b3 = out.get("bar327") or {}
-    print(f"  (barre #327 : {b3})")                                  # le detail reste visible dans le journal meme quand la verification est relancee seule
     check(b3.get("strip", 0) >= 300 and b3.get("no_scenes_title") and b3.get("one_row") and b3.get("menu") and b3.get("menu_extend") and b3.get("menu_vj") and b3.get("no_old"),
           "barre des scenes (#327) : a 960 px la bande des touches garde au moins 300 px, plus de titre « SCENES », une seule ligne, menu « ≡ » (Etendre / Reduire + reglages VJ)",
           str(b3))
@@ -19073,7 +19072,8 @@ FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandi
 # (serveur d'integration continue en 1024 x 768) elles ne veulent rien dire, on les ecarte en le disant.
 SCREEN_MIN = (1500, 900)
 SCREEN_DEPENDENT = ("fenetre large", "fenetre moyenne", "retour a une grande fenetre", "fenetre sous 700 px", "le bouton agrandit la fenetre",
-                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set")
+                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set",
+                    "la bande des touches garde au moins 300 px")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
 
 
 def drop_screen_dependent() -> None:
