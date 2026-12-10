@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Verifications hors materiel de audio2wave_gl.py (aucun micro, projecteur ni ffmpeg).
 
     python tools/check_gl.py
@@ -913,7 +913,7 @@ def check_gui() -> None:
                 buttons_["Close"].invoke()
                 root.update()
                 closed_ = st_["editor"] is None and not win_.winfo_exists()
-                out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 240, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
+                out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 190, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
             except Exception as exc_:
                 out["curve_editor"] = repr(exc_)
             # #266 / #349 : gestes « mesures » de la fenetre courbe (Bars loop, Phrase hit, voyant), sauves / relus par capture / apply
@@ -12892,18 +12892,18 @@ def check_curve_gestes() -> None:
         root.update()
         shown = lambda: [g for g, f in win.fields.items() if f.winfo_ismapped()]
         check(win.gesture() == "sec" and shown() == ["sec"], "geste : une courbe neuve s'ouvre en Free loop, seul son champ est visible", f"{win.gesture()} {shown()}")
-        check(set(win.gesture_buttons) == {"sec", "bars", "gate"} and bool(str(win.gesture_text.cget("text")).strip()),
+        check(set(win.gesture_buttons) == {"sec", "bars", "gate", "evt"} and bool(str(win.gesture_text.cget("text")).strip()),
               "geste : trois boutons et une phrase qui dit a quoi sert le geste", str(list(win.gesture_buttons)))
         check(not hasattr(win, "offset_scale") and "Apply" not in win.buttons and not hasattr(win, "apply_gate"),
               "plus de decalage ni de bouton Appliquer dans l'interface", "")
         size0 = (win.win.winfo_reqwidth(), win.win.winfo_reqheight())
         sizes = []
-        for g in ("bars", "gate", "sec"):
+        for g in ("bars", "gate", "evt", "sec"):
             win.set_gesture(g)
             root.update()
             sizes.append((g, shown(), (win.win.winfo_reqwidth(), win.win.winfo_reqheight())))
-        check([s[1] for s in sizes] == [["bars"], ["gate"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
-        check(all(s[2] == size0 for s in sizes), "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas)", str(sizes))
+        check([s[1] for s in sizes] == [["bars"], ["gate"], ["evt"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
+        check(all(s[2] == size0 for s in sizes) and size0[1] <= 700, "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas) et tient sous 700 px de haut", str((size0, sizes)))
         # donnees ecrites
         win.set_gesture("bars")
         win.set_loop(2.0)
@@ -13038,6 +13038,61 @@ def check_curve_gestes() -> None:
         win.set_grid("beat")
         mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2}})
         check(win.grid_mode == "free" and win.grid_var.get() == "free", "mineur : une scene chargee remet la grille en Free", f"{win.grid_mode} {win.grid_var.get()}")
+        # ---- PR 2 de #349 : geste On event, bloc Audio mod
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0}})
+        st["mod"], st["trigger"] = None, None
+        win.set_gesture("evt")
+        root.update()
+        default_trigger = {"src": "kick", "length": 0.5, "retrigger": False}
+        check(win.gesture() == "evt" and shown() == ["evt"] and st["trigger"] == default_trigger and st["gate"] is None and st["unit"].get() == "s",
+              "On event : geste propose, declencheur par defaut Kick / 0,5 s / sans retrigger, secondes, pas de creneau", f"{win.gesture()} {shown()} {st['trigger']}")
+        cap = mgr.capture()["bg_rd_void"]
+        check(cap["trigger"] == default_trigger and "gate" not in cap and au.gesture_of(cap) == "evt", "On event : la capture porte le declencheur", str(cap.get("trigger")))
+        win.set_trigger(src="drop")
+        win.set_trigger(length=2.0)
+        win.set_trigger(retrigger=True)
+        check(st["trigger"] == {"src": "drop", "length": 2.0, "retrigger": True} and win.trigger_var.get() == "drop" and win.length_var.get() == 2.0 and win.retrigger_var.get() == 1,
+              "On event : declencheur, duree et retrigger se reglent (boutons a jour)", str(st["trigger"]))
+        pts_evt = list(st["points"])
+        win.set_gesture("bars")
+        check(st["trigger"] is None and st["points"] == pts_evt and "trigger" not in mgr.capture()["bg_rd_void"], "changer de geste retire le declencheur et garde les points", "")
+        win.set_gesture("evt")
+        check(st["trigger"] == {"src": "drop", "length": 2.0, "retrigger": True}, "revenir a On event retrouve le declencheur choisi", str(st["trigger"]))
+        n_env = 12
+        check(all(gc.CurveWindow.index_at(gc.CurveWindow.x_of(i, n, loop=False), n, loop=False) == i for n in (2, 12, 128) for i in range(n))
+              and abs(gc.CurveWindow.x_of(n_env - 1, n_env, loop=False) - (gc.CANVAS_W - gc.PAD_R)) < 1e-9 and gc.CurveWindow.x_of(0, n_env, loop=False) == gc.PAD_L,
+              "enveloppe : le trace est ouvert (le dernier point au bord droit, le premier au bord gauche), les index se retrouvent", "")
+        win.redraw()
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "trigger": {"src": "snare", "length": 1.0}, "mod": {"src": "aigus", "mode": "add", "depth": 0.25}}})
+        root.update()
+        check(win.gesture() == "evt" and st["trigger"] == {"src": "snare", "length": 1.0, "retrigger": False} and st["mod"] == {"src": "aigus", "mode": "add", "depth": 0.25},
+              "scene : trigger et mod relus (fenetre ouverte : le geste suit)", f"{win.gesture()} {st['trigger']} {st['mod']}")
+        back = mgr.capture()["bg_rd_void"]
+        check(back["trigger"]["src"] == "snare" and back["mod"]["src"] == "aigus", "scene : trigger et mod reecrits par capture", str(back))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})
+        check(st["trigger"] is None and st["mod"] is None and "mod" not in mgr.capture()["bg_rd_void"], "scene sans ces champs : ils sont remis a None (rien ne fuit d'une scene a l'autre)", "")
+        # Audio mod
+        win.set_gesture("sec")
+        win.set_mod(src="basses")
+        check(st["mod"] == {"src": "basses", "mode": "mul", "depth": 0.5} and win.mod_src_var.get() == "basses", "Audio mod : une source l'active (Multiply, profondeur 0,5 par defaut)", str(st["mod"]))
+        win.set_mod(mode="add")
+        win.set_mod(depth=0.8)
+        check(st["mod"] == {"src": "basses", "mode": "add", "depth": 0.8} and mgr.capture()["bg_rd_void"]["mod"]["depth"] == 0.8, "Audio mod : mode et profondeur", str(st["mod"]))
+        win.set_mod(depth=5.0)
+        check(st["mod"]["depth"] == 1.0, "Audio mod : la profondeur est bornee a 1", str(st["mod"]))
+        win.set_mod(src="off")
+        check(st["mod"] is None and "mod" not in mgr.capture()["bg_rd_void"] and win.mod_src_var.get() == "off", "Audio mod : Off = aucune modulation (le champ disparait de la capture)", "")
+        win.set_mod(depth=0.3)
+        check(st["mod"] is None, "Audio mod : regler la profondeur sans source n'active rien", str(st["mod"]))
+        win.set_mod(src="kick")
+        check(st["mod"] == {"src": "kick", "mode": "add", "depth": 0.3}, "Audio mod : la source reprend le mode et la profondeur deja choisis", str(st["mod"]))
+        root.update()
+        check(win.mod_frames["mod"].winfo_ismapped() and not win.mod_frames["note"].winfo_ismapped(), "Audio mod : le bloc est visible hors Phrase hit", "")
+        win.set_gesture("gate")
+        root.update()
+        check(win.mod_frames["note"].winfo_ismapped() and not win.mod_frames["mod"].winfo_ismapped() and st["mod"] is not None,
+              "Audio mod : en Phrase hit une note dit que le creneau n'est pas module (la modulation choisie est gardee)", "")
+        win.set_gesture("sec")
         # ---- 4.4 : curseur de lecture, valeur en direct, voyant
         st["points"] = [0.5] * 12
         win.set_gesture("bars")
@@ -13102,7 +13157,7 @@ def check_curve_gestes() -> None:
                 check(win2.gesture() == "gate" and st2["gate"] == st["gate"] and float(st2["bars"].get()) == float(st["gate"]["phrase"]),
                       "coller un Phrase hit : creneau et tour = phrase", str(st2["gate"]))
                 # bibliotheque
-                check(win.library_names()[:4] == list(cl.factory()), "bibliotheque : les formes d'origine d'abord", str(win.library_names()))
+                check(win.library_names()[:len(cl.factory())] == list(cl.factory()) and len(cl.factory()) == 5, "bibliotheque : les formes d'origine d'abord", str(win.library_names()))
                 win.set_gesture("bars")
                 win.set_loop(2.0)
                 st["points"] = list(mark)
@@ -13123,7 +13178,7 @@ def check_curve_gestes() -> None:
                 win.library_save("Autre")
                 win.rebuild_library_menu()
                 labels = [win.library_menu.entrycget(i, "label") for i in range(win.library_menu.index("end") + 1) if win.library_menu.type(i) in ("command", "cascade")]
-                check(labels[:4] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
+                check(labels[:len(cl.factory())] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
                       "bibliotheque : le menu liste les formes d'origine, les formes de l'utilisateur, Save current... et Delete", str(labels))
                 check({"Copy", "Paste"} <= set(win.buttons), "boutons Copy et Paste presents", str(list(win.buttons)))
                 win2.buttons["Close"].invoke()
@@ -20857,7 +20912,15 @@ def check_curvelib_pure() -> None:
     bad = cl.clean_entry({"points": [0.5] * 12, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 8.0}, "period": -3})
     check("gate" not in bad and "period" not in bad, "entree : un creneau invalide et une periode negative sont ecartes", str(bad))
     shapes = cl.factory()
-    check(len(shapes) >= 4 and all(cl.clean_entry(e) == e for e in shapes.values()), "formes d'origine : chacune passe clean_entry inchangee", str(list(shapes)))
+    check(len(shapes) >= 5 and all(cl.clean_entry(e) == e for e in shapes.values()), "formes d'origine : chacune passe clean_entry inchangee", str(list(shapes)))
+    check(au.gesture_of(shapes["Kick flash"]) == "evt" and shapes["Kick flash"]["trigger"]["src"] == "kick", "formes d'origine : « Kick flash » est un On event sur le kick", str(shapes["Kick flash"]))
+    both = cl.clean_entry({"points": [0.5] * 4, "mod": {"src": "kick", "mode": "add", "depth": 0.4}, "trigger": {"src": "drop", "length": 2.0, "retrigger": True}})
+    check(both["mod"] == {"src": "kick", "mode": "add", "depth": 0.4} and both["trigger"] == {"src": "drop", "length": 2.0, "retrigger": True},
+          "entree : mod et trigger valides sont gardes", str(both))
+    check("mod" not in cl.clean_entry({"points": [0.5] * 4, "mod": {"src": "x"}}) and "trigger" not in cl.clean_entry({"points": [0.5] * 4, "trigger": {"src": "kick"}}),
+          "entree : mod et trigger invalides sont ecartes", "")
+    check("trigger" not in cl.clean_entry({"points": [0.5] * 4, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 2.0}, "trigger": {"src": "kick", "length": 1.0}}),
+          "entree : un creneau et un declencheur ensemble = le creneau gagne", "")
     check(au.gesture_of(shapes["Hit end of 8"]) == "gate" and au.gesture_of(shapes["Rise 8 bars"]) == "bars" and au.gesture_of(shapes["Slow drift"]) == "sec",
           "formes d'origine : le geste de chacune est le bon", "")
     with tempfile.TemporaryDirectory() as tmp:

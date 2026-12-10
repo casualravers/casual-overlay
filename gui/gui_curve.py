@@ -24,6 +24,7 @@ import skin
 import theme as T
 from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, gesture_of, merge_fields, resample_points
 from core import curvelib
+from core.automod import clean_mod, clean_trigger
 from core.barclock import gate_value
 from core.labels import label as ui_name
 
@@ -33,12 +34,19 @@ GESTURE_TEXT = {
     "sec": "Une courbe qui tourne en N secondes, sans lien avec la musique. Pour une derive lente.",
     "bars": "Un tour = N mesures, cale sur le « 1 » de la grille et qui suit le BPM. Pour une pulsation ou une montee.",
     "gate": "Un coup net : bas pendant la phrase, haut sur sa fin. La courbe dessinee n'est pas utilisee ici.",
+    "evt": "L'enveloppe joue une fois par evenement (kick, drop...), puis garde son dernier point.",
 }
+TRIGGER_CHOICES = (("kick", "curve.kick"), ("drop", "curve.drop"), ("build", "curve.build_up"), ("snare", "curve.snare"))
+MOD_SOURCE_CHOICES = (("off", "curve.off"), ("basses", "curve.bass"), ("mediums", "curve.mids"), ("aigus", "curve.highs"), ("kick", "curve.kick"),
+                      ("frappes", "curve.hits"), ("snare", "curve.snare"), ("tout", "curve.all"))
+MOD_MODE_CHOICES = (("mul", "curve.multiply"), ("add", "curve.add"))
+MOD_NOTE = "Phrase hit n'est pas module : un creneau reste net. La modulation choisie est gardee pour les autres gestes."
+LENGTH_CHOICES = (0.25, 0.5, 1.0, 2.0, 4.0)       # durees de l'enveloppe On event (secondes) ; core.automod accepte toute duree de 0,1 a 8 s
 GRID_CHOICES = (("beat", "1 per beat"), ("half", "2 per beat"), ("free", "Free"))   # aimantation des points a la grille des temps (Bars loop)
 POINT_CHOICES = (12, 24, 48)
 HANDLE_MAX = 48                                  # au-dela, seule la poignee survolee est dessinee
 GATE_NOTE = "Phrase hit : rien a dessiner. Regle la phrase et la partie haute ci-dessus ; la zone haute est coloree sur le trace."
-CANVAS_W, CANVAS_H = 560, 260
+CANVAS_W, CANVAS_H = 560, 200
 PAD_L, PAD_R, PAD_T, PAD_B = 84, 16, 14, 14      # marges du trace dans le canevas (graduations a gauche)
 HANDLE_R = 5                                     # rayon d'une poignee (6 au survol / pendant le glisser)
 LIVE_MS = 100                                    # rafraichissement : valeur actuelle, points changes ailleurs
@@ -76,6 +84,10 @@ def grid_marks(gesture: str, bars: float, phrase: int, period: float) -> list[tu
 def entry_of_state(state: dict) -> dict | None:
     """La courbe d'un etat sous la forme d'une entree de bibliotheque (points, periode et, pour l'overlay / le fond, unite, tour, creneau ; jamais enabled ni offset)."""
     raw: dict = {"points": list(state["points"]), "period": float(state["period"].get())}
+    if state.get("mod"):
+        raw["mod"] = dict(state["mod"])
+    if state.get("trigger"):
+        raw["trigger"] = dict(state["trigger"])
     if "unit" in state:
         raw["unit"], raw["bars"] = state["unit"].get(), float(state["bars"].get())
         if state.get("gate"):
@@ -83,13 +95,14 @@ def entry_of_state(state: dict) -> dict | None:
     return curvelib.clean_entry(raw)
 
 
-def apply_entry(state: dict, entry: dict) -> bool:
+def apply_entry(state: dict, entry: dict, hooks: bool = False) -> bool:
     """Pose une entree de bibliotheque sur un etat : la forme ET le geste, sans toucher a `enabled` ni a `offset`. Un etat de panneau d'audio2wave (sans unite)
-    ne recoit que les points (re-echantillonnes a sa longueur) et la periode : ni mesures ni creneau, son moteur ne les joue pas."""
+    ne recoit que les points (re-echantillonnes a sa longueur) et la periode : ni mesures ni creneau, son moteur ne les joue pas ; un declencheur (On event) et
+    une modulation audio seulement si le crochet `value_hook` est pose (`hooks`). Une modulation absente de l'entree laisse celle en place."""
     entry = curvelib.clean_entry(entry)
     if entry is None:
         return False
-    if "unit" not in state and (entry.get("gate") or entry.get("unit") == "bars"):
+    if "unit" not in state and (entry.get("gate") or entry.get("unit") == "bars" or (entry.get("trigger") and not hooks)):
         return False                                             # un panneau ne joue ni mesures ni creneau : rien n'est colle plutot qu'une courbe qui ne fait pas ce qu'elle montre
     if "unit" in state:
         state["points"] = list(entry["points"])
@@ -102,6 +115,10 @@ def apply_entry(state: dict, entry: dict) -> bool:
             state["bars"].set(entry["bars"])
     else:
         state["points"] = resample_points(entry["points"], len(state["points"]))
+    if "unit" in state or hooks:
+        state["trigger"] = dict(entry["trigger"]) if entry.get("trigger") else None
+        if entry.get("mod"):
+            state["mod"] = dict(entry["mod"])
     if "period" in entry:
         state["period"].set(entry["period"])
     return True
@@ -139,8 +156,22 @@ class CurveWindow:
     def __init__(self, root, state: dict, attr: str, live, accent: str, tooltip_cls, value_reader=None) -> None:
         self.root, self.state, self.attr, self.live = root, state, attr, live
         self.accent, self.Tooltip, self.value_reader = accent, tooltip_cls, value_reader
-        self.has_unit = "unit" in state          # courbe de l'overlay / du fond : les trois gestes ; un panneau d'audio2wave : Free loop seulement
+        self.has_unit = "unit" in state          # courbe de l'overlay / du fond : tous les gestes ; un panneau d'audio2wave : Free loop (et On event si le crochet est pose)
+        self.has_hook = getattr(getattr(live, "AutomationManager", None), "value_hook", None) is not None      # le panneau sait jouer On event et la modulation audio
+        self.can_events = self.has_unit or self.has_hook
+        if self.can_events:
+            state.setdefault("trigger", None)
+            state.setdefault("mod", None)
+        self.gestures = tuple(g for g in GESTURES if g == "sec" or (g in ("bars", "gate") and self.has_unit) or (g == "evt" and self.can_events))
         self.memo = {"phrase": 8, "last": 2.0}   # derniere phrase / partie haute choisies : revenir a Phrase hit les retrouve
+        self.memo_trigger = {"src": "kick", "length": 0.5, "retrigger": False}      # dernier declencheur : revenir a On event le retrouve
+        self.memo_mod = {"src": "basses", "mode": "mul", "depth": 0.5}              # derniere modulation choisie (reprise quand on active une source)
+        self._lock = False                       # vrai pendant sync_ui : les curseurs ne rappellent pas leur commande
+        self.trigger_buttons: dict[str, tk.Radiobutton] = {}
+        self.length_buttons: dict[float, tk.Radiobutton] = {}
+        self.mod_src_buttons: dict[str, tk.Radiobutton] = {}
+        self.mod_mode_buttons: dict[str, tk.Radiobutton] = {}
+        self.mod_frames: dict[str, tk.Frame] = {}
         self.hot: int | None = None            # point sous la souris
         self.last: tuple[int, float] | None = None   # dernier point peint pendant un glisser
         self.live_y: float | None = None
@@ -162,8 +193,9 @@ class CurveWindow:
 
     # ---- geometrie du trace
     @staticmethod
-    def x_of(i: int, n: int) -> float:
-        return PAD_L + i * (CANVAS_W - PAD_L - PAD_R) / max(n, 1)
+    def x_of(i: int, n: int, loop: bool = True) -> float:
+        """Position d'un point : a la phase i / n pour une courbe bouclee (le dernier rejoint le premier), de bord a bord pour l'enveloppe ouverte de On event."""
+        return PAD_L + i * (CANVAS_W - PAD_L - PAD_R) / max(n if loop else n - 1, 1)
 
     @staticmethod
     def y_of(v: float) -> float:
@@ -174,22 +206,32 @@ class CurveWindow:
         return min(max(1.0 - (y - PAD_T) / (CANVAS_H - PAD_T - PAD_B), 0.0), 1.0)
 
     @staticmethod
-    def index_at(x: float, n: int) -> int:
-        return max(0, min(n - 1, round((x - PAD_L) * n / (CANVAS_W - PAD_L - PAD_R))))
+    def index_at(x: float, n: int, loop: bool = True) -> int:
+        return max(0, min(n - 1, round((x - PAD_L) * (n if loop else n - 1) / (CANVAS_W - PAD_L - PAD_R))))
+
+    def _loop(self) -> bool:
+        return self.gesture() != "evt"
 
     # ---- geste
     def gesture(self) -> str:
         """Geste de la courbe, deduit de son etat (jamais stocke)."""
         if not self.has_unit:
-            return "sec"
-        return gesture_of({"unit": self.state["unit"].get(), "gate": self.state.get("gate")})
+            return "evt" if self.can_events and self.state.get("trigger") else "sec"
+        return gesture_of({"unit": self.state["unit"].get(), "gate": self.state.get("gate"), "trigger": self.state.get("trigger")})
 
     def set_gesture(self, name: str) -> None:
         """Passe la courbe au geste `name` : ecrit les champs du nouveau geste et retire ceux de l'ancien. `points` et `offset` ne sont jamais touches."""
         state = self.state
-        if not self.has_unit or name not in GESTURES:
+        if name not in self.gestures:
             return
         before = self.gesture()
+        if before == "evt" and state.get("trigger"):
+            self.memo_trigger = dict(state["trigger"])              # le declencheur de On event survit a un passage par un autre geste
+        if self.can_events:
+            state["trigger"] = dict(self.memo_trigger) if name == "evt" else None
+        if not self.has_unit:
+            self.sync_ui()
+            return
         if before == "bars":
             self.memo["bars"] = float(state["bars"].get())          # le tour de Bars loop survit a un passage par Phrase hit
         if name == "gate":
@@ -203,9 +245,50 @@ class CurveWindow:
             if before == "gate" and "bars" in self.memo:
                 state["bars"].set(float(self.memo["bars"]))
             self._apply_grid()
-        else:
+        else:                                                       # Free loop et On event : en secondes, sans creneau
             state["gate"] = None
             state["unit"].set("s")
+        self.sync_ui()
+
+    def set_trigger(self, src: str | None = None, length: float | None = None, retrigger: bool | None = None) -> None:
+        """Declencheur du geste On event : evenement (kick, drop, montee, caisse claire), duree de l'enveloppe, relance en cours de lecture."""
+        trigger = dict(self.memo_trigger)
+        if src is not None:
+            trigger["src"] = src
+        if length is not None:
+            trigger["length"] = float(length)
+        if retrigger is not None:
+            trigger["retrigger"] = bool(retrigger)
+        clean = clean_trigger(trigger)
+        if clean is None:
+            return
+        self.memo_trigger = clean
+        if self.gesture() == "evt":
+            self.state["trigger"] = dict(clean)
+        self.sync_ui()
+
+    def set_mod(self, src: str | None = None, mode: str | None = None, depth: float | None = None) -> None:
+        """Modulation audio : `src = "off"` la coupe ; choisir une source l'active avec le mode et la profondeur deja choisis ; regler le mode ou la profondeur
+        sans source active n'active rien (ils sont retenus pour la prochaine source)."""
+        if not self.can_events:
+            return
+        mod = dict(self.state.get("mod") or self.memo_mod)
+        if src == "off":
+            self.state["mod"] = None
+            self.sync_ui()
+            return
+        if src is not None:
+            mod["src"] = src
+        if mode is not None:
+            mod["mode"] = mode
+        if depth is not None:
+            mod["depth"] = float(depth)
+        clean = clean_mod(mod)
+        if clean is None:
+            return
+        self.memo_mod = clean
+        if self.state.get("mod") is not None or src is not None:
+            self.state["mod"] = dict(clean)
         self.sync_ui()
 
     def set_loop(self, bars: float) -> None:
@@ -302,10 +385,11 @@ class CurveWindow:
         self.buttons: dict[str, tk.Button] = {}
         self.gesture_var = tk.StringVar(value=self.gesture())
         self.gesture_text = tk.Label(body, text="", bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W)
-        if self.has_unit:
+        if len(self.gestures) > 1:
             row = self._row(body, ui_name("curve.gesture").upper(), (12, 0))
-            for g, key in (("sec", "curve.g_sec"), ("bars", "curve.g_bars"), ("gate", "curve.g_gate")):
-                self.gesture_buttons[g] = self._choice(row, ui_name(key), self.gesture_var, g, lambda g=g: self.set_gesture(g))
+            for g, key in (("sec", "curve.g_sec"), ("bars", "curve.g_bars"), ("gate", "curve.g_gate"), ("evt", "curve.g_evt")):
+                if g in self.gestures:
+                    self.gesture_buttons[g] = self._choice(row, ui_name(key), self.gesture_var, g, lambda g=g: self.set_gesture(g))
             self.gesture_text.pack(fill="x", pady=(6, 0))
 
         self.canvas = cv = tk.Canvas(body, width=CANVAS_W, height=CANVAS_H, bg=T.TROUGH, highlightthickness=1,
@@ -323,7 +407,7 @@ class CurveWindow:
         stack = tk.Frame(body, bg=bg)
         stack.pack(fill="x")
         stack.columnconfigure(0, weight=1)
-        for g in (GESTURES if self.has_unit else ("sec",)):
+        for g in self.gestures:
             f = tk.Frame(stack, bg=bg)
             f.grid(row=0, column=0, sticky="nsew")
             self.fields[g] = f
@@ -331,6 +415,8 @@ class CurveWindow:
         if self.has_unit:
             self._build_bars(self.fields["bars"])
             self._build_gate(self.fields["gate"])
+        if "evt" in self.fields:
+            self._build_evt(self.fields["evt"])
         self.field_stack = stack
 
         # outils de dessin (formes, inverser...) ou, en Phrase hit, une note : meme principe de cadre a hauteur fixe
@@ -345,6 +431,18 @@ class CurveWindow:
         tk.Label(self.tools["gate"], text=GATE_NOTE, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W
                  ).pack(fill="x", pady=(12, 0))
         self.tool_stack = tstack
+        if self.can_events:
+            mstack = tk.Frame(body, bg=bg)
+            mstack.pack(fill="x")
+            mstack.columnconfigure(0, weight=1)
+            for name in ("mod", "note"):
+                f = tk.Frame(mstack, bg=bg)
+                f.grid(row=0, column=0, sticky="nsew")
+                self.mod_frames[name] = f
+            self._build_mod(self.mod_frames["mod"])
+            tk.Label(self.mod_frames["note"], text=MOD_NOTE, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W
+                     ).pack(fill="x", pady=(10, 0))
+            self.mod_stack = mstack
         self._build_library(body)
 
         foot = tk.Frame(body, bg=bg)
@@ -368,7 +466,10 @@ class CurveWindow:
     def _freeze_stacks(self) -> None:
         """Fige la hauteur de chaque pile de cadres a celle du plus haut : passer d'un geste a l'autre ne decale plus rien."""
         self.win.update_idletasks()
-        for stack, frames in ((self.field_stack, self.fields), (self.tool_stack, self.tools)):
+        piles = [(self.field_stack, self.fields), (self.tool_stack, self.tools)]
+        if self.can_events:
+            piles.append((self.mod_stack, self.mod_frames))
+        for stack, frames in piles:
             stack.configure(height=max(f.winfo_reqheight() for f in frames.values()))
             stack.grid_propagate(False)
 
@@ -438,6 +539,47 @@ class CurveWindow:
         self.Tooltip(self.phrase_buttons[GATE_PHRASES[0]], "Longueur de la phrase musicale. Le coup tombe a la fin de chaque phrase, cale sur le « 1 ».")
         self._clock_label(frame)
 
+    def _build_evt(self, frame) -> None:
+        """On event : l'evenement qui declenche l'enveloppe, sa duree, et la relance en cours de lecture."""
+        bg = T.PANEL
+        row = self._row(frame, ui_name("curve.trigger").upper(), (12, 0))
+        self.trigger_var = tk.StringVar(value=self.memo_trigger["src"])
+        for src, key in TRIGGER_CHOICES:
+            self.trigger_buttons[src] = self._choice(row, ui_name(key), self.trigger_var, src, lambda s=src: self.set_trigger(src=s))
+        length = self._row(frame, ui_name("curve.length").upper(), (8, 0))
+        self.length_var = tk.DoubleVar(value=self.memo_trigger["length"])
+        for value in LENGTH_CHOICES:
+            self.length_buttons[value] = self._choice(length, f"{value:g} s", self.length_var, value, lambda v=value: self.set_trigger(length=v), padx=6)
+        self.retrigger_var = tk.IntVar(value=int(self.memo_trigger["retrigger"]))
+        retrigger = tk.Checkbutton(length, text=ui_name("curve.retrigger"), variable=self.retrigger_var, command=lambda: self.set_trigger(retrigger=bool(self.retrigger_var.get())),
+                                   bg=bg, fg=T.FG, activebackground=bg, selectcolor=T.TROUGH)
+        retrigger.pack(side="left", padx=(8, 0))
+        self.Tooltip(self.trigger_buttons["kick"], "L'enveloppe dessinee joue une fois quand l'evenement arrive. Entre deux evenements la valeur reste sur le dernier point : "
+                                                   "dessine une enveloppe qui redescend (flash, impact).")
+        self.Tooltip(retrigger, "Coche : un nouvel evenement relance l'enveloppe meme si elle joue encore. Decoche : il est ignore tant qu'elle joue.")
+
+    def _build_mod(self, frame) -> None:
+        """Audio mod : la courbe donne la forme, le niveau d'une source audio l'anime (Multiply : la courbe est le plafond ; Add : le son s'ajoute)."""
+        bg = T.PANEL
+        row = self._row(frame, ui_name("curve.mod").upper(), (12, 0))
+        self.mod_src_var = tk.StringVar(value="off")
+        for src, key in MOD_SOURCE_CHOICES:
+            self.mod_src_buttons[src] = self._choice(row, ui_name(key), self.mod_src_var, src, lambda s=src: self.set_mod(src=s), padx=5)
+        self.Tooltip(self.mod_src_buttons["basses"], "Le niveau de la source audio anime la courbe en direct. Off : aucune modulation.")
+        mode = self._row(frame, ui_name("curve.mode").upper(), (8, 0))
+        self.mod_mode_var = tk.StringVar(value=self.memo_mod["mode"])
+        for key_mode, key in MOD_MODE_CHOICES:
+            self.mod_mode_buttons[key_mode] = self._choice(mode, ui_name(key), self.mod_mode_var, key_mode, lambda m=key_mode: self.set_mod(mode=m))
+        self.Tooltip(self.mod_mode_buttons["mul"], "Multiply : la courbe est le plafond, le son la fait descendre (valeur = courbe x niveau). Add : le son s'ajoute a la courbe.")
+        tk.Label(mode, text=ui_name("curve.depth"), bg=bg, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left", padx=(10, 4))
+        self.mod_depth_var = tk.DoubleVar(value=self.memo_mod["depth"] * 100.0)
+        self.mod_depth = tk.Scale(mode, from_=0, to=100, resolution=1, orient="horizontal", variable=self.mod_depth_var, length=150, showvalue=False,
+                                  command=lambda _v: None if self._lock else self.set_mod(depth=float(self.mod_depth_var.get()) / 100.0))
+        self.mod_depth.pack(side="left")
+        self.mod_depth_text = tk.Label(mode, text="", bg=bg, fg=T.FG, width=5, anchor="w")
+        self.mod_depth_text.pack(side="left", padx=(6, 0))
+        self.Tooltip(self.mod_depth, "Part du son dans la valeur : 0 % = la courbe seule, 100 % = pleine modulation.")
+
     def _clock_label(self, frame) -> None:
         label = tk.Label(frame, text="", bg=T.PANEL, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left")
         label.pack(fill="x", pady=(10, 0))
@@ -480,7 +622,7 @@ class CurveWindow:
         if "period" in entry:                                            # la periode reste dans la plage du curseur d'audio2wave
             entry["period"] = min(max(float(entry["period"]), float(getattr(self.live, "AUTOMATE_PERIOD_MIN_S", 0.3))),
                                   float(getattr(self.live, "AUTOMATE_PERIOD_MAX_S", 400.0)))
-        if not apply_entry(self.state, entry):
+        if not apply_entry(self.state, entry, hooks=self.has_hook):
             return False
         self.grid_mode = "free"
         self.hot = None
@@ -571,14 +713,33 @@ class CurveWindow:
             gate = self.state.get("gate") if self.has_unit else None
             if gate:
                 self.memo.update(phrase=int(gate["phrase"]), last=float(gate["last"]))
+            self._lock = True
             show = g if g in self.fields else "sec"
             for name, f in self.fields.items():
                 f.grid() if name == show else f.grid_remove()
             for name, f in self.tools.items():
                 f.grid() if name == ("gate" if g == "gate" else "draw") else f.grid_remove()
-            if self.has_unit:
+            if self.can_events:
+                for name, f in self.mod_frames.items():
+                    f.grid() if name == ("note" if g == "gate" else "mod") else f.grid_remove()
+                trigger = self.state.get("trigger")
+                if trigger:
+                    self.memo_trigger = dict(trigger)
+                self.trigger_var.set(self.memo_trigger["src"]) if "evt" in self.fields else None
+                if "evt" in self.fields:
+                    self.length_var.set(float(self.memo_trigger["length"]))
+                    self.retrigger_var.set(int(bool(self.memo_trigger["retrigger"])))
+                mod = self.state.get("mod")
+                if mod:
+                    self.memo_mod = dict(mod)
+                self.mod_src_var.set(mod["src"] if mod else "off")
+                self.mod_mode_var.set(self.memo_mod["mode"])
+                self.mod_depth_var.set(round(float(self.memo_mod["depth"]) * 100.0))
+                self.mod_depth_text.configure(text=f"{round(float(self.memo_mod['depth']) * 100.0):d} %")
+            if len(self.gestures) > 1:
                 self.gesture_var.set(g)
                 self.gesture_text.configure(text=GESTURE_TEXT[g])
+            if self.has_unit:
                 bars = float(self.state["bars"].get())
                 self.loop_var.set(bars)
                 self.loop_text.configure(text="" if bars in self.loop_buttons else f"= {bars:g} bars")
@@ -587,9 +748,11 @@ class CurveWindow:
                 self.grid_var.set(self.grid_mode)
                 n_points = len(self.state["points"])
                 self.points_var.set(n_points if n_points in self.points_buttons else 0)
+            self._lock = False
             self._set_readout(None)
             self.redraw()
         except tk.TclError:                                     # fenetre detruite sans passer par close() : rien a rafraichir
+            self._lock = False
             self.state["_window"] = None
 
     # ---- vitesse (curseur logarithmique d'audio2wave, garde en phase avec state["period"] dans les deux sens)
@@ -652,13 +815,16 @@ class CurveWindow:
             return
         points = list(state["points"])
         n = len(points)
-        self._draw_marks(cv, grid_marks(self.gesture(), float(state["bars"].get()) if self.has_unit else 0.0, 8, float(state["period"].get())),
+        trigger = state.get("trigger") if self.can_events else None
+        self._draw_marks(cv, grid_marks(self.gesture(), float(state["bars"].get()) if self.has_unit else 0.0, 8,
+                                        float(trigger["length"]) if (trigger and self.gesture() == "evt") else float(state["period"].get())),
                          left, right, bottom)
+        loop = self._loop()
         coords = []
         for i, v in enumerate(points):
-            coords += [self.x_of(i, n), self.y_of(v)]
+            coords += [self.x_of(i, n, loop), self.y_of(v)]
         if n >= 2:
-            closed = coords + [right, self.y_of(points[0])]       # la courbe est bouclee : le dernier point rejoint le premier en fin de tour
+            closed = coords + [right, self.y_of(points[0])] if loop else list(coords)       # bouclee : le dernier point rejoint le premier en fin de tour ; On event : enveloppe ouverte
             cv.create_polygon(left, bottom, *closed, right, bottom, fill=_mix(T.TROUGH, self.accent, 0.18), outline="")
             cv.create_line(*closed, fill=self.accent, width=2)
         if self.live_y is not None:                              # ou en est le reglage maintenant
@@ -729,7 +895,7 @@ class CurveWindow:
         n = len(points)
         if self.last is not None and self.last[0] >= n:             # la courbe a change de longueur pendant le glisser (scene chargee)
             self.last = None
-        i, v = self.index_at(event.x, n), self.v_at(event.y)
+        i, v = self.index_at(event.x, n, self._loop()), self.v_at(event.y)
         if self.last is not None and self.last[0] != i:           # glisser rapide : les points sautes sont peints en ligne droite
             (i0, v0), step = self.last, (1 if i > self.last[0] else -1)
             for j in range(i0 + step, i, step):
@@ -746,7 +912,7 @@ class CurveWindow:
         if self.gesture() == "gate":
             return
         points = self.state["points"]
-        i = self.index_at(event.x, len(points))
+        i = self.index_at(event.x, len(points), self._loop())
         if abs(event.y - self.y_of(points[i])) > 18 and self.last is None:
             i = None
         if i != self.hot:
@@ -779,7 +945,9 @@ class CurveWindow:
                     pass
         if state["enabled"].get():
             try:
-                if self.value_reader is not None:
+                if self.value_reader is None and (state.get("trigger") or state.get("mod")):
+                    frac = None                       # la valeur d'un panneau modulee / declenchee ne se deduit pas de la courbe : on n'affiche pas une valeur fausse
+                elif self.value_reader is not None:
                     lo, hi = state["lo"], state["hi"]
                     frac = min(max((float(self.value_reader(self.attr)) - lo) / ((hi - lo) or 1.0), 0.0), 1.0)
                 else:
@@ -863,6 +1031,7 @@ def curve_manager_class(live):
             super().register(holder, attr, label, lo, hi)
             st = self.state[attr]
             st["unit"], st["bars"], st["offset"], st["gate"] = tk.StringVar(value="s"), tk.DoubleVar(value=4.0), tk.DoubleVar(value=0.0), None
+            st["mod"], st["trigger"] = None, None                       # modulation audio et declencheur On event (#349)
             st["clock_reader"] = lambda: self.clock_reader() if self.clock_reader is not None else None
             st["phase_reader"] = lambda: self.phase_reader() if self.phase_reader is not None else None
 
@@ -874,6 +1043,10 @@ def curve_manager_class(live):
                 entry["unit"], entry["bars"], entry["offset"] = st["unit"].get(), float(st["bars"].get()), float(st["offset"].get())
                 if st["gate"]:
                     entry["gate"] = dict(st["gate"])
+                if st.get("mod"):
+                    entry["mod"] = dict(st["mod"])
+                if st.get("trigger"):
+                    entry["trigger"] = dict(st["trigger"])
             return out
 
         def apply(self, data: dict) -> None:
@@ -897,7 +1070,12 @@ def curve_manager_class(live):
                 st["bars"].set(clean.get("bars", 4.0))
                 st["offset"].set(clean.get("offset", 0.0))
                 st["gate"] = clean.get("gate")
+                st["mod"] = clean.get("mod")
+                st["trigger"] = clean.get("trigger")
                 window = st.get("_window")
+                if window is not None:                                  # rien ne fuit d'une scene a l'autre : les memos de la fenetre repartent des defauts
+                    window.memo_trigger = {"src": "kick", "length": 0.5, "retrigger": False}
+                    window.memo_mod = {"src": "basses", "mode": "mul", "depth": 0.5}
                 if window is not None:
                     window.grid_mode, window._grid_cache = "free", None      # des points charges ne suivent plus la grille des temps
                     window.sync_ui()
