@@ -13366,6 +13366,18 @@ def check_curve_hook() -> None:
         check(st["trigger"] is not None and st["mod"]["src"] == "kick" and set(win.mod_frames) == {"mod", "note"}, "panneau : On event et Audio mod ecrivent trigger et mod dans l'etat", f"{st['trigger']} {st['mod']}")
         win.set_gesture("sec")
         check(st["trigger"] is None and st["mod"] is not None, "panneau : revenir a Free loop retire le declencheur, garde la modulation", f"{st['trigger']} {st['mod']}")
+        # un preset / une scene du panneau change mod et trigger pendant que la fenetre est ouverte : la fenetre suit (revue : elle restait sur On event)
+        win.set_gesture("evt")
+        win.set_mod(src="basses")
+        mgr.apply({"x": {"enabled": True, "points": list(st["points"]), "period": 4.0}})
+        win._tick()
+        root.update()
+        check(win.gesture() == "sec" and win.mod_src_var.get() == "off" and "sec" in [n for n, f in win.fields.items() if f.winfo_ismapped()],
+              "panneau : un preset sans mod ni trigger remet la fenetre ouverte sur Free loop, Audio mod coupe", f"{win.gesture()} {win.mod_src_var.get()}")
+        mgr.apply({"x": {"enabled": True, "points": list(st["points"]), "period": 4.0, "trigger": {"src": "snare", "length": 1.0, "retrigger": False}}})
+        win._tick()
+        root.update()
+        check(win.gesture() == "evt" and win.trigger_var.get() == "snare", "panneau : un preset avec declencheur ouvre la fenetre sur On event", f"{win.gesture()} {win.trigger_var.get()}")
         win.close()
         root.update()
         # un crochet qui leve : valeur d'origine, tick continue

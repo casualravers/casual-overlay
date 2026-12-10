@@ -937,6 +937,12 @@ class CurveWindow:
             return
         state = self.state
         frac = None
+        if self.can_events:
+            # un preset / une scene du panneau peut changer le declencheur et la modulation sans passer par la fenetre : les champs suivent
+            signature = (self.gesture(), tuple(sorted((state.get("trigger") or {}).items())), tuple(sorted((state.get("mod") or {}).items())))
+            if signature != getattr(self, "_signature", signature):
+                self.sync_ui()
+            self._signature = signature
         if self.has_unit:
             text = self._clock_text()
             for label in self.clock_labels:
