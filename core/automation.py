@@ -330,6 +330,8 @@ class AutomationEngine:
             n = len(points)
             start = self._start.setdefault(key, now)
             trigger = None if entry.get("gate") else clean_trigger(entry.get("trigger"))
+            if trigger is None:
+                self._env.pop(key, None)                    # hors On event, l'enveloppe oublie ses compteurs : au retour, les kicks manques ne partent pas d'un coup
             if trigger is not None:                         # On event : l'enveloppe dessinee joue UNE fois a chaque evenement, puis la valeur reste au dernier point
                 env = self._env.setdefault(key, Envelope())
                 frac = None if events is None else env.update(int(events.get(trigger["src"], 0)), real_now, trigger["length"], trigger["retrigger"])

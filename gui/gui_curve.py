@@ -723,14 +723,14 @@ class CurveWindow:
             if self.can_events:
                 for name, f in self.mod_frames.items():
                     f.grid() if name == ("note" if g == "gate" else "mod") else f.grid_remove()
-                trigger = self.state.get("trigger")
+                trigger = clean_trigger(self.state.get("trigger"))        # un preset abime ne fait pas lever la fenetre : une entree malformee vaut « rien »
                 if trigger:
                     self.memo_trigger = dict(trigger)
                 self.trigger_var.set(self.memo_trigger["src"]) if "evt" in self.fields else None
                 if "evt" in self.fields:
                     self.length_var.set(float(self.memo_trigger["length"]))
                     self.retrigger_var.set(int(bool(self.memo_trigger["retrigger"])))
-                mod = self.state.get("mod")
+                mod = clean_mod(self.state.get("mod"))
                 if mod:
                     self.memo_mod = dict(mod)
                 self.mod_src_var.set(mod["src"] if mod else "off")
@@ -816,7 +816,7 @@ class CurveWindow:
             return
         points = list(state["points"])
         n = len(points)
-        trigger = state.get("trigger") if self.can_events else None
+        trigger = clean_trigger(state.get("trigger")) if self.can_events else None
         self._draw_marks(cv, grid_marks(self.gesture(), float(state["bars"].get()) if self.has_unit else 0.0, 8,
                                         float(trigger["length"]) if (trigger and self.gesture() == "evt") else float(state["period"].get())),
                          left, right, bottom)
@@ -1016,11 +1016,16 @@ def open_window(root, state: dict, attr: str, live, accent: str, tooltip_cls, va
     return CurveWindow(root, state, attr, live, accent, tooltip_cls, value_reader)
 
 
+ENV_GAP_S = 2.0          # au-dela, sans appel du crochet (courbe eteinte), l'enveloppe d'un panneau est recreee
+
+
 def panel_value(manager, attr: str, state: dict, now: float) -> float | None:
     """Crochet `AutomationManager.value_hook` des panneaux d'audio2wave (Live / Ridge / Sphere / Snap) : la valeur (fraction 0..1) d'une courbe qui a un declencheur
     (On event : enveloppe jouee une fois par evenement, dernier point au repos) et / ou une modulation audio ; `None` (valeur d'origine) quand elle n'a ni l'un ni l'autre,
     et en cas d'erreur. Sans lecteur audio (moteur arrete), la courbe n'est pas modulee et l'enveloppe ne part pas."""
     mod, trigger = state.get("mod"), state.get("trigger")
+    if not trigger:
+        state.pop("_env", None)                 # hors On event, l'enveloppe oublie ses compteurs (au retour, les kicks manques ne partent pas d'un coup)
     if not mod and not trigger:
         return None
     try:
@@ -1030,8 +1035,9 @@ def panel_value(manager, attr: str, state: dict, now: float) -> float | None:
         points = state["points"]
         if trigger:
             env = state.get("_env")
-            if env is None:
-                env = state["_env"] = Envelope()
+            if env is None or now - state.get("_env_t", now) > ENV_GAP_S:
+                env = state["_env"] = Envelope()   # courbe eteinte un moment (le crochet n'est plus appele) : on repart des compteurs d'aujourd'hui
+            state["_env_t"] = now
             frac = env.update(int(events.get(trigger["src"], 0)), now, float(trigger["length"]), bool(trigger["retrigger"]))
             value = points[-1] if frac is None else envelope_value(points, frac)
         else:

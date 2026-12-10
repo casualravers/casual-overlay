@@ -13380,6 +13380,43 @@ def check_curve_hook() -> None:
         check(win.gesture() == "evt" and win.trigger_var.get() == "snare", "panneau : un preset avec declencheur ouvre la fenetre sur On event", f"{win.gesture()} {win.trigger_var.get()}")
         win.close()
         root.update()
+        # revue (mineur 1) : une courbe de panneau qui quitte On event, ou reste eteinte, ne rejoue pas les kicks manques au retour
+        st["points"] = [1.0 - i / (n - 1) for i in range(n)]
+        st["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+        audio["events"]["kick"] = 10
+        gc.panel_value(mgr, "x", st, 200.0)
+        st["trigger"] = None
+        st["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+        audio["events"]["kick"] = 14
+        gc.panel_value(mgr, "x", st, 200.5)
+        st["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+        st["mod"] = None
+        back = gc.panel_value(mgr, "x", st, 201.0)
+        check(back == st["points"][-1] and "_env" in st, "panneau : revenir a On event ne rejoue pas les kicks arrives pendant l'absence", str(back))
+        audio["events"]["kick"] = 15
+        check(gc.panel_value(mgr, "x", st, 201.1) == st["points"][0], "panneau : un vrai kick apres le retour joue l'enveloppe", "")
+        gc.panel_value(mgr, "x", st, 201.2)
+        audio["events"]["kick"] = 30                                   # courbe eteinte : le crochet n'est pas appele pendant 10 s, les kicks s'accumulent
+        eteinte = gc.panel_value(mgr, "x", st, 212.0)
+        check(eteinte == st["points"][-1], "panneau : une courbe rallumee apres une longue absence ne joue pas les kicks accumules", str(eteinte))
+        # revue (mineur 2) : un preset de panneau abime ne fait pas lever la fenetre (mod / trigger nettoyes, ou ignores)
+        mgr.open_editor("x")
+        root.update()
+        win = st["_window"]
+        st["mod"] = {"src": "inconnue"}
+        st["trigger"] = {"src": "kick"}
+        try:
+            win.sync_ui()
+            win._tick()
+            root.update()
+            ok_bad = True
+        except Exception as exc:
+            ok_bad = False
+            print("   ", exc)
+        check(ok_bad, "panneau : mod / trigger malformes dans l'etat ne font pas lever la fenetre", "")
+        win.close()
+        root.update()
+        st["mod"] = st["trigger"] = None
         # un crochet qui leve : valeur d'origine, tick continue
         st["mod"] = st["trigger"] = None
         st["points"] = [0.25] * n
@@ -20910,6 +20947,15 @@ def check_curve_gestes_pure() -> None:
     eng4.step(q, 5.0, events={"kick": 2})
     eng4.step(q, 5.5, events={"kick": 2})
     check(abs((gl.get_param(q, key) - lo3) / (hi3 - lo3) - 0.5) < 1e-9 and eng4.phase.get(key) == 0.5, "moteur : un second evenement relance une enveloppe (kick 1 -> 2)", f"{gl.get_param(q, key)} {eng4.phase}")
+    # revue (mineur 1) : quitter On event puis y revenir ne rejoue pas les kicks arrives entre-temps
+    e4.pop("trigger")
+    eng4.step(q, 8.0, events={"kick": 2})
+    eng4.step(q, 8.1, events={"kick": 5})
+    e4["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+    eng4.step(q, 8.2, events={"kick": 5})
+    check(eng4.phase.get(key) is None, "moteur : revenir a On event ne rejoue pas les kicks arrives pendant l'absence", str(eng4.phase))
+    eng4.step(q, 8.3, events={"kick": 6})
+    check(eng4.phase.get(key) == 0.0, "moteur : un vrai kick apres le retour joue l'enveloppe", str(eng4.phase))
     e4["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
     eng4.step(q, 5.6, events={"kick": 2}, levels={"basses": 0.0})
     check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : On event est module comme les autres gestes", str(gl.get_param(q, key)))
