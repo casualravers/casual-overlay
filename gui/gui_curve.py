@@ -24,7 +24,7 @@ import skin
 import theme as T
 from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, gesture_of, merge_fields, resample_points
 from core import curvelib
-from core.automod import clean_mod, clean_trigger
+from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value, loop_value
 from core.barclock import gate_value
 from core.labels import label as ui_name
 
@@ -53,6 +53,7 @@ LIVE_MS = 100                                    # rafraichissement : valeur act
 GRID_STEPS = (0, 25, 50, 75, 100)
 SPEED_LEN = 320
 IDLE_TEXT = "Clique ou glisse dans le cadre pour dessiner la courbe."
+AUDIO_READER = None                              # callable() -> {"levels": ..., "events": ...} | None : niveaux et evenements du moteur, poses par gl_gui (panneaux d'audio2wave)
 CLIPBOARD: dict | None = None                    # presse-papier de courbe (Copy / Paste) : en memoire seulement, partage par toutes les fenetres
 
 
@@ -1009,9 +1010,39 @@ def open_window(root, state: dict, attr: str, live, accent: str, tooltip_cls, va
     return CurveWindow(root, state, attr, live, accent, tooltip_cls, value_reader)
 
 
+def panel_value(manager, attr: str, state: dict, now: float) -> float | None:
+    """Crochet `AutomationManager.value_hook` des panneaux d'audio2wave (Live / Ridge / Sphere / Snap) : la valeur (fraction 0..1) d'une courbe qui a un declencheur
+    (On event : enveloppe jouee une fois par evenement, dernier point au repos) et / ou une modulation audio ; `None` (valeur d'origine) quand elle n'a ni l'un ni l'autre,
+    et en cas d'erreur. Sans lecteur audio (moteur arrete), la courbe n'est pas modulee et l'enveloppe ne part pas."""
+    mod, trigger = state.get("mod"), state.get("trigger")
+    if not mod and not trigger:
+        return None
+    try:
+        audio = AUDIO_READER() if AUDIO_READER is not None else None
+        levels = (audio or {}).get("levels") or {}
+        events = (audio or {}).get("events") or {}
+        points = state["points"]
+        if trigger:
+            env = state.get("_env")
+            if env is None:
+                env = state["_env"] = Envelope()
+            frac = env.update(int(events.get(trigger["src"], 0)), now, float(trigger["length"]), bool(trigger["retrigger"]))
+            value = points[-1] if frac is None else envelope_value(points, frac)
+        else:
+            period = max(0.1, float(state["period"].get()))
+            value = loop_value(points, ((now - state["start"]) / period) % 1.0)
+        if mod and audio is not None:
+            value = apply_mod(value, float(levels.get(mod["src"], 0.0)), mod["mode"], float(mod["depth"]))
+        return value
+    except Exception:
+        return None
+
+
 def install(live, snap=None) -> None:
     """La fenetre de casual-overlay pour les courbes des panneaux d'audio2wave : Live / Ridge / Sphere (crochet de classe du gestionnaire,
-    accent du gestionnaire) et Snap (son propre editeur, accent bleu des parties LIVE). Idempotent."""
+    accent du gestionnaire) et Snap (son propre editeur, accent bleu des parties LIVE), plus le crochet de valeur (`panel_value` : On event et Audio mod). Idempotent."""
+    if hasattr(live.AutomationManager, "value_hook"):
+        live.AutomationManager.value_hook = panel_value
     live.AutomationManager.default_open_editor = staticmethod(
         lambda manager, attr: open_window(manager.root, manager.state[attr], attr, live, manager.accent, manager.Tooltip))
     if snap is not None and hasattr(snap, "CURVE_EDITOR_HOOK"):

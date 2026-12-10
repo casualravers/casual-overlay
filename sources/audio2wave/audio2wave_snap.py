@@ -42,7 +42,7 @@ from audio2wave import (
     GUI_MUTED_FG, GUI_PANEL_BG, gain_value, parse_size, style_gui, style_option_menu,
 )
 from audio2wave_live import (
-    Tooltip, confirm_dialog, find_window_position, list_audio_devices, primary_screen_size,
+    AutomationManager, hooked_value, Tooltip, confirm_dialog, find_window_position, list_audio_devices, primary_screen_size,
     require_tools, secondary_monitor_rect, target_monitor_rect,
 )
 from common import GuiController, add_mode_buttons, move_rows_to_top, watch_args
@@ -3008,6 +3008,7 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
             i1 = (i0 + 1) % n
             frac = pos - int(pos)
             v = points[i0] + (points[i1] - points[i0]) * frac
+            v = hooked_value(None, attr, state, now, v)       # crochet de l'hote (modulation audio, declencheur : #349) ; sans lui, la valeur d'origine
             lo, hi = state["lo"], state["hi"]
             controls[attr](round(lo + (hi - lo) * v, 3))
         root.after(AUTOMATE_TICK_MS, automate_tick)
@@ -3052,7 +3053,7 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
     AUTOMATION_PRESET_KEY = "_automation"
 
     def capture_automation() -> dict:
-        return {
+        out = {
             attr: {
                 "enabled": bool(state["enabled"].get()),
                 "points": list(state["points"]),
@@ -3060,6 +3061,11 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
             }
             for attr, state in automation.items()
         }
+        for attr, state in automation.items():
+            for key in AutomationManager.EXTRA_KEYS:
+                if state.get(key):
+                    out[attr][key] = dict(state[key])
+        return out
 
     def apply_automation(data: dict) -> None:
         # Cles absentes de `automation` (preset plus ancien, ou courbe d'un
@@ -3075,6 +3081,11 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
             period = entry.get("period")
             if isinstance(period, (int, float)):
                 state["period"].set(float(period))
+            for key in AutomationManager.EXTRA_KEYS:          # un preset sans ces cles remet l'etat a None
+                if isinstance(entry.get(key), dict):
+                    state[key] = dict(entry[key])
+                elif key in state:
+                    state[key] = None
             enabled = bool(entry.get("enabled", False))
             state["enabled"].set(enabled)
             if enabled:

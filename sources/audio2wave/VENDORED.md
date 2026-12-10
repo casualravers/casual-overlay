@@ -18,6 +18,12 @@ rapporter ou refaire une synchronisation avec le depot d'origine.
 
 ## Modifications locales
 
+- `audio2wave_live.py` (`hooked_value`, `AutomationManager.value_hook` / `EXTRA_KEYS`, `tick`, `capture`, `apply`), `audio2wave_snap.py` (`automate_tick`, `capture_automation`,
+  `apply_automation`, import de `AutomationManager` / `hooked_value`), `check_contract.py` (une ligne) : un programme hote peut moduler la valeur d'une courbe d'automation
+  avec l'audio ou la declencher sur un evenement (crochet de classe `value_hook(manager, attr, state, now) -> fraction | None`) ; `capture` / `apply` gardent les cles `mod` et `trigger`
+  des etats qui les ont (absentes d'un preset : remises a `None`). Sans crochet, rien ne change (valeurs et presets identiques). Raison : modulation audio et geste On event
+  de casual-overlay (#349) ; a rapporter dans le depot d'origine.
+
 - `audio2wave_live.py` (`AutomationManager.default_open_editor`, verifie au debut d'`open_editor`), `audio2wave_snap.py` (`CURVE_EDITOR_HOOK`, verifie au debut
   d'`open_curve_editor`), `check_contract.py` (une ligne pour ces deux noms) : un programme hote peut remplacer toute la fenetre de courbe d'automation
   (casual-overlay y met la sienne, `gui/gui_curve.py` : plus grande, graduee, outils). Sans crochet, rien ne change. Raison : demande de l'utilisateur ;

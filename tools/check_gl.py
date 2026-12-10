@@ -13189,8 +13189,10 @@ def check_curve_gestes() -> None:
         _curve_cleanup(tk, root)
     # un panneau d'audio2wave (sans unite) : Free loop seulement, pas de rangee de gestes
     lv, gc, root, mgr = _curve_harness(tk, with_unit=False)
+    hook_before = lv.AutomationManager.value_hook
     try:
         gc.install(lv)
+        lv.AutomationManager.value_hook = None                  # sans le crochet de valeur, un panneau ne joue ni On event ni Audio mod
         mgr.open_editor("bg_rd_void")
         root.update()
         win = mgr.state["bg_rd_void"]["_window"]
@@ -13210,6 +13212,7 @@ def check_curve_gestes() -> None:
         win.buttons["Close"].invoke()
     finally:
         lv.AutomationManager.default_open_editor = None
+        lv.AutomationManager.value_hook = hook_before
         _curve_cleanup(tk, root)
 
 
@@ -13228,7 +13231,7 @@ def check_curve_modes() -> None:
     import audio2wave_snap as sn
     import gui_curve as gc
     import skin
-    saved = (lv.AutomationManager.__dict__.get("default_open_editor"), sn.CURVE_EDITOR_HOOK)
+    saved = (lv.AutomationManager.__dict__.get("default_open_editor"), sn.CURVE_EDITOR_HOOK, lv.AutomationManager.value_hook)
     gc.install(lv, sn)
     E = threading.Event
     builds = (("live", lambda r: lv.build_gui(lv.parse_args(["-d", "x"]), 320, 180, {}, E(), E(), E(), root=r, compact=True)),
@@ -13279,6 +13282,119 @@ def check_curve_modes() -> None:
         else:
             lv.AutomationManager.default_open_editor = saved[0]
         sn.CURVE_EDITOR_HOOK = saved[1]
+        lv.AutomationManager.value_hook = saved[2]
+
+
+def check_curve_hook() -> None:
+    """Crochet `value_hook` des panneaux d'audio2wave (#349) : Audio mod et On event sur Live / Ridge / Sphere (AutomationManager) et Snap (boucle locale)."""
+    print("crochet value_hook des panneaux d'audio2wave")
+    import threading
+    import tkinter as tk
+    a2w_dir = str(Path(__file__).resolve().parent.parent / "sources" / "audio2wave")
+    gui_dir = str(Path(__file__).resolve().parent.parent / "gui")
+    for d in (a2w_dir, gui_dir):
+        if d not in sys.path:
+            sys.path.insert(0, d)
+    import audio2wave_live as lv
+    import audio2wave_snap as sn
+    import gui_curve as gc
+    import skin
+    saved = (lv.AutomationManager.value_hook, gc.AUDIO_READER, lv.AutomationManager.__dict__.get("default_open_editor"), sn.CURVE_EDITOR_HOOK)
+    root = tk.Tk()
+    try:
+        skin.install()
+        check(saved[0] is None or saved[0] is gc.panel_value, "sans install : aucun crochet de valeur", str(saved[0]))
+        lv.AutomationManager.value_hook = None
+        gc.install(lv, sn)
+        check(lv.AutomationManager.value_hook is gc.panel_value, "install pose le crochet de valeur (panel_value)", "")
+        holder = tk.Frame(root)
+        holder.pack()
+        mgr = lv.AutomationManager(root, lv.Tooltip, "#111111", "#888888", "#44aaff")
+        mgr.register(holder, "x", "Test", 0.0, 10.0)
+        st = mgr.state["x"]
+        st["enabled"].set(True)
+        written = []
+        controls = {"x": written.append}
+        audio = {"levels": {"basses": 1.0}, "events": {"kick": 0}}
+        gc.AUDIO_READER = lambda: audio
+
+        def tick_value() -> float:
+            written.clear()
+            mgr.tick(controls, threading.Event())
+            return written[-1]
+        st["points"] = [1.0] * len(st["points"])
+        check(tick_value() == 10.0, "sans mod ni trigger : la valeur est exactement celle de la courbe", str(written))
+        st["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+        audio["levels"]["basses"] = 0.0
+        low = tick_value()
+        audio["levels"]["basses"] = 1.0
+        high = tick_value()
+        check(low == 0.0 and high == 10.0, "mod basses Multiply profondeur 1 : le niveau audio fait changer la valeur ecrite sur le curseur", f"{low} {high}")
+        audio["levels"]["basses"] = 0.5
+        st["mod"] = {"src": "basses", "mode": "mul", "depth": 0.0}
+        check(tick_value() == 10.0, "profondeur 0 : la courbe seule", "")
+        # On event : enveloppe descendante, jouee une fois par kick, dernier point au repos
+        n = len(st["points"])
+        st["mod"] = None
+        st["points"] = [1.0 - i / (n - 1) for i in range(n)]
+        st["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+        audio["events"]["kick"] = 0
+        rest = gc.panel_value(mgr, "x", st, 100.0)
+        audio["events"]["kick"] = 1
+        start = gc.panel_value(mgr, "x", st, 100.5)
+        mid = gc.panel_value(mgr, "x", st, 101.0)
+        after = gc.panel_value(mgr, "x", st, 102.0)
+        check(rest == 0.0 and start == 1.0 and 0.0 < mid < 1.0 and after == 0.0, "trigger Kick : repos au dernier point, l'evenement joue l'enveloppe puis elle revient", f"{rest} {start} {mid} {after}")
+        written.clear()
+        mgr.tick(controls, threading.Event())
+        check(len(written) == 1 and 0.0 <= written[0] <= 10.0, "tick ecrit la valeur declenchee sur le curseur", str(written))
+        # capture / apply
+        st["mod"] = {"src": "aigus", "mode": "add", "depth": 0.25}
+        cap = mgr.capture()["x"]
+        check(cap["mod"] == {"src": "aigus", "mode": "add", "depth": 0.25} and cap["trigger"]["src"] == "kick", "capture ecrit mod et trigger", str(cap))
+        mgr.apply({"x": {"enabled": True, "points": list(st["points"]), "period": 4.0}})
+        check(st["mod"] is None and st["trigger"] is None and "mod" not in mgr.capture()["x"], "un preset sans ces cles les remet a None", "")
+        mgr.apply({"x": cap})
+        check(st["mod"] == cap["mod"] and st["trigger"] == cap["trigger"], "capture -> apply : aller-retour de mod et trigger", "")
+        # fenetre d'un panneau avec le crochet : Free loop + On event (pas de mesures ni de creneau : leur moteur n'a pas d'horloge musicale)
+        mgr.open_editor("x")
+        root.update()
+        win = st["_window"]
+        check(win is not None and set(win.gesture_buttons) == {"sec", "evt"} and win.has_hook, "panneau avec le crochet : gestes Free loop et On event seulement", str(list(getattr(win, "gesture_buttons", {}))))
+        win.set_gesture("evt")
+        win.set_mod(src="kick")
+        check(st["trigger"] is not None and st["mod"]["src"] == "kick" and set(win.mod_frames) == {"mod", "note"}, "panneau : On event et Audio mod ecrivent trigger et mod dans l'etat", f"{st['trigger']} {st['mod']}")
+        win.set_gesture("sec")
+        check(st["trigger"] is None and st["mod"] is not None, "panneau : revenir a Free loop retire le declencheur, garde la modulation", f"{st['trigger']} {st['mod']}")
+        win.close()
+        root.update()
+        # un crochet qui leve : valeur d'origine, tick continue
+        st["mod"] = st["trigger"] = None
+        st["points"] = [0.25] * n
+        lv.AutomationManager.value_hook = lambda *args: 1 / 0
+        check(tick_value() == 2.5, "crochet qui leve : valeur d'origine", str(written))
+        lv.AutomationManager.value_hook = lambda *args: None
+        check(tick_value() == 2.5, "crochet qui rend None : valeur d'origine", "")
+        lv.AutomationManager.value_hook = lambda *args: 7.0
+        check(tick_value() == 10.0, "valeur du crochet bornee a 0..1", "")
+        lv.AutomationManager.value_hook = None
+        check(tick_value() == 2.5, "sans crochet : comportement d'avant", "")
+        # Snap : meme crochet et memes cles dans sa boucle locale (le source le prouve ; son editeur est teste dans check_curve_modes)
+        snap_src = Path(sn.__file__).read_text(encoding="utf-8")
+        check("hooked_value(None, attr, state, now, v)" in snap_src and "AutomationManager.EXTRA_KEYS" in snap_src, "Snap : automate_tick / capture / apply passent par le crochet et ses cles", "")
+    finally:
+        lv.AutomationManager.value_hook, gc.AUDIO_READER = saved[0], saved[1]
+        if saved[2] is None:
+            lv.AutomationManager.default_open_editor = None
+        else:
+            lv.AutomationManager.default_open_editor = saved[2]
+        sn.CURVE_EDITOR_HOOK = saved[3]
+        for job in root.tk.splitlist(root.tk.call("after", "info")):
+            try:
+                root.after_cancel(job)
+            except tk.TclError:
+                pass
+        root.destroy()
 
 
 def check_params() -> None:
@@ -20284,7 +20400,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )
