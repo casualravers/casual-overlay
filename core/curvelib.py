@@ -1,0 +1,117 @@
+"""Bibliotheque de formes de courbe d'automation (#349) : formes d'origine + formes de l'utilisateur.
+
+Python pur (stdlib). Une forme = nom + points 0..1 + reglages du geste (`unit`, `bars`, `period`, `gate`), SANS `enabled` ni `offset` : elle se colle sur
+n'importe quel reglage, quelle que soit sa plage, sans l'allumer ni le couper. Fichier `~/.audio2wave/curve_library.json` (absent ou abime =
+bibliotheque vide, jamais une exception : un callback Tk qui leve rendrait le bouton muet). Les tests remplacent `LIBRARY_PATH` dans CE module.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+
+from core.automation import GATE_LASTS, GATE_PHRASES, POINTS_MAX, POINTS_MIN, curve_points
+
+LIBRARY_PATH = Path.home() / ".audio2wave" / "curve_library.json"
+NAME_MAX = 40
+
+
+def normalize_name(name) -> str:
+    """Nom rogne, espaces fusionnes, 40 caracteres au plus ; "" s'il est vide."""
+    return " ".join(str(name or "").split())[:NAME_MAX].strip()
+
+
+def _num(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def clean_entry(entry) -> dict | None:
+    """Entree de bibliotheque valide, ou None : 2..128 points bornes a 0..1 ; `unit`, `bars` (0,25 a 32), `period` (> 0) et `gate` seulement s'ils sont valides."""
+    if not isinstance(entry, dict):
+        return None
+    points = entry.get("points")
+    if not isinstance(points, list) or not POINTS_MIN <= len(points) <= POINTS_MAX or not all(_num(p) is not None for p in points):
+        return None
+    out: dict = {"points": [min(max(float(p), 0.0), 1.0) for p in points]}
+    if entry.get("unit") in ("s", "bars"):
+        out["unit"] = entry["unit"]
+    bars = _num(entry.get("bars"))
+    if bars is not None and 0.25 <= bars <= 32.0:
+        out["bars"] = bars
+    period = _num(entry.get("period"))
+    if period is not None and period > 0:
+        out["period"] = period
+    gate = entry.get("gate")
+    if isinstance(gate, dict):
+        phrase, last = _num(gate.get("phrase")), _num(gate.get("last"))
+        if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
+            out["gate"] = {"phrase": int(phrase), "last": last}
+    return out
+
+
+def factory() -> dict[str, dict]:
+    """Formes d'origine (non supprimables), construites a la demande."""
+    sine = curve_points("sinus")
+    return {
+        "Rise 8 bars": {"points": curve_points("dents"), "unit": "bars", "bars": 8.0},
+        "Hit end of 8": {"points": curve_points("carre"), "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}},
+        "Pulse per beat": {"points": curve_points("triangle"), "unit": "bars", "bars": 0.25},
+        "Slow drift": {"points": sine, "unit": "s", "period": 60.0},
+    }
+
+
+def load() -> dict[str, dict]:
+    """Formes de l'utilisateur ; {} si le fichier est absent ou abime (les entrees invalides sont ecartees une a une)."""
+    try:
+        data = json.loads(Path(LIBRARY_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, dict] = {}
+    for name, entry in data.items():
+        clean, key = clean_entry(entry), normalize_name(name)
+        if clean is not None and key:
+            out[key] = clean
+    return out
+
+
+def _write(shapes: dict[str, dict]) -> bool:
+    path = Path(LIBRARY_PATH)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(shapes, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def save(name, entry) -> str | None:
+    """Enregistre une forme ; rend le nom enregistre, ou None (nom vide, nom d'une forme d'origine, entree invalide, disque en echec)."""
+    key, clean = normalize_name(name), clean_entry(entry)
+    if not key or clean is None or key in factory():
+        return None
+    shapes = load()
+    shapes[key] = clean
+    return key if _write(shapes) else None
+
+
+def delete(name) -> bool:
+    """Supprime une forme de l'utilisateur ; False si elle n'existe pas (une forme d'origine ne se supprime jamais)."""
+    key = normalize_name(name)
+    shapes = load()
+    if key not in shapes:
+        return False
+    del shapes[key]
+    return _write(shapes)
+
+
+def all_shapes() -> dict[str, dict]:
+    """Formes d'origine d'abord, puis celles de l'utilisateur (une forme de l'utilisateur ne masque jamais une forme d'origine)."""
+    out = factory()
+    for name, entry in load().items():
+        out.setdefault(name, entry)
+    return out
