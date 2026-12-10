@@ -19752,7 +19752,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -19767,7 +19767,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -20110,6 +20110,53 @@ def check_labels_pure() -> None:
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in lb.OLD_NAMES:
                     left.append(f"{path.name}:{node.lineno} {node.value!r}")
     check(not left, "interface : plus aucun ancien nom francais (Ondulation, Verrou, Routage...) comme libelle entier dans gui/ et les textes de core/", "; ".join(left[:12]) + (f" (+{len(left) - 12})" if len(left) > 12 else ""))
+
+
+def check_curve_gestes_pure() -> None:
+    print("Editeur de courbe par gestes (#349) : geste d'une entree, nombre de points, re-echantillonnage (core/automation.py)")
+    import math
+    from core import automation as au
+    g = au.gesture_of
+    check(g({}) == "sec" and g({"unit": "s"}) == "sec" and g({"points": [0.5] * 12, "period": 9.0}) == "sec",
+          "geste : une entree en secondes ou d'avant #266 = Free loop", "")
+    check(g({"unit": "bars", "bars": 4}) == "bars" and g({"unit": "bars", "gate": None}) == "bars",
+          "geste : unite en mesures sans creneau = Bars loop", "")
+    check(g({"unit": "bars", "gate": {"phrase": 8, "last": 2.0}}) == "gate" and g({"gate": {"phrase": 4, "last": 1.0}}) == "gate",
+          "geste : un creneau = Phrase hit", "")
+    check(au.GESTURES == ("sec", "bars", "gate") and au.POINTS_MIN == 2 and au.POINTS_MAX == 128, "geste : table des gestes et bornes de points", "")
+    p12 = [round(0.5 + 0.5 * math.sin(i * 0.7), 6) for i in range(12)]
+    up = au.resample_points(p12, 24)
+    check(len(up) == 24 and up[::2] == p12, "points : 12 -> 24 garde les points d'origine aux rangs pairs", str(up[:4]))
+    check(au.resample_points(up, 12) == p12, "points : 12 -> 24 -> 12 rend exactement la courbe d'origine", "")
+    check(au.resample_points([0.3] * 12, 48) == [0.3] * 48, "points : une courbe plate reste plate", "")
+    check(all(0.0 <= v <= 1.0 for v in au.resample_points([0.0, 1.0, 0.0, 1.0], 33)), "points : les valeurs restent entre 0 et 1", "")
+    check(len(au.resample_points(p12, 1)) == 2 and len(au.resample_points(p12, 500)) == 128, "points : le nombre demande est borne a 2..128", "")
+    same = au.resample_points(p12, 12)
+    check(same == p12 and same is not p12, "points : meme nombre = une copie", "")
+    # une courbe bouclee : la valeur entre le dernier point et le premier vient du cycle
+    check(abs(au.resample_points([0.0, 1.0], 4)[3] - 0.5) < 1e-9, "points : la courbe est bouclee (dernier point vers le premier)", str(au.resample_points([0.0, 1.0], 4)))
+    # merge_automation : de 2 a 128 points
+    key = next(iter(au.AUTOMATION_SPECS))
+    default = au.default_automation()[key]["points"]
+
+    def merged(points, v=au.CURVE_VERSION):
+        return au.merge_automation({key: {"points": points, "v": v, "enabled": True}})[key]["points"]
+    p24 = [round(i / 23, 6) for i in range(24)]
+    check(merged(p24) == p24, "merge : une courbe de 24 points est gardee", str(len(merged(p24))))
+    check(merged([0.2] * 128) == [0.2] * 128, "merge : 128 points acceptes", "")
+    check(merged([1.5, -3.0, 0.5]) == [1.0, 0.0, 0.5], "merge : les valeurs sont bornees a 0..1", "")
+    check(merged([0.5]) == default and merged([0.5] * 129) == default, "merge : 1 ou 129 points = courbe par defaut", "")
+    check(merged([0.5, "x", 0.5]) == default, "merge : un non-nombre fait retomber sur la courbe par defaut", "")
+    old = [0.1 * (i % 5) for i in range(12)]
+    check(merged(old, v=None) == au.legacy_to_full(key, old), "merge : une courbe d'avant la marque v est toujours convertie", "")
+    # entrees d'avant : memes valeurs qu'avant (scene d'avant #266, scene #266 avec decalage, scene en creneau)
+    before = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION}})[key]
+    check(g(before) == "sec" and "offset" not in before, "compat : une entree d'avant #266 s'ouvre en Free loop, sans champ en plus", str(before.keys()))
+    off = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 2, "offset": 1.5}})[key]
+    check(g(off) == "bars" and off["offset"] == 1.5, "compat : une entree en mesures avec decalage garde son decalage", str(off))
+    gat = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                     "gate": {"phrase": 8, "last": 2.0}}})[key]
+    check(g(gat) == "gate" and gat["gate"] == {"phrase": 8, "last": 2.0}, "compat : une entree en creneau s'ouvre en Phrase hit", str(gat))
 
 
 def check_barclock_pure() -> None:

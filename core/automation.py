@@ -147,6 +147,34 @@ def curve_points(name: str, n: int = AUTOMATION_POINTS, seed: int = 7) -> list[f
     return [0.5 + 0.5 * math.sin(2 * math.pi * i / n) for i in range(n)]
 
 
+POINTS_MIN, POINTS_MAX = 2, 128      # nombre de points d'une courbe (#349) : 12 par defaut, jusqu'a 128 pour suivre la grille des temps
+GESTURES = ("sec", "bars", "gate")   # gestes de la fenetre courbe : Free loop (secondes), Bars loop (mesures), Phrase hit (creneau de fin de phrase)
+
+
+def resample_points(points, n: int) -> list[float]:
+    """Courbe bouclee re-echantillonnee sur `n` points (borne a POINTS_MIN..POINTS_MAX) : la valeur a la phase i / n est interpolee entre les deux
+    points voisins du cycle (le dernier rejoint le premier). Passer de 12 a 24 points puis revenir a 12 rend la courbe d'origine."""
+    n = min(max(int(n), POINTS_MIN), POINTS_MAX)
+    src = [float(p) for p in points]
+    m = len(src)
+    if n == m:
+        return src
+    out = []
+    for i in range(n):
+        pos = i * m / n
+        i0 = int(pos) % m
+        frac = pos - int(pos)
+        out.append(min(max(src[i0] + (src[(i0 + 1) % m] - src[i0]) * frac, 0.0), 1.0))
+    return out
+
+
+def gesture_of(entry: dict) -> str:
+    """Geste d'une entree d'automation, deduit de ses champs (jamais stocke) : un creneau = "gate", sinon l'unite en mesures = "bars", sinon "sec"."""
+    if entry.get("gate"):
+        return "gate"
+    return "bars" if entry.get("unit") == "bars" else "sec"
+
+
 def default_automation() -> dict:
     """Etat initial {cle: {"enabled", "points", "period", "v"}}: celui de AUTOMATION_SPECS ; la forme de depart tient dans
     l'ancienne plage (`DEFAULT_RANGES`), exprimee sur toute la plage du curseur."""
@@ -165,7 +193,7 @@ def merge_automation(saved) -> dict:
             if key not in merged or not isinstance(entry, dict):
                 continue
             points = entry.get("points")
-            if isinstance(points, list) and len(points) == AUTOMATION_POINTS \
+            if isinstance(points, list) and POINTS_MIN <= len(points) <= POINTS_MAX \
                     and all(isinstance(v, (int, float)) for v in points):
                 clean = [min(max(float(v), 0.0), 1.0) for v in points]
                 merged[key]["points"] = clean if entry.get("v") == CURVE_VERSION else legacy_to_full(key, clean)
