@@ -154,6 +154,7 @@ class CurveWindow:
         self.clock_labels: list[tk.Label] = []
         self.grid_buttons: dict[str, tk.Radiobutton] = {}
         self.points_buttons: dict[int, tk.Radiobutton] = {}
+        self._grid_cache: tuple[list[float], tuple[float, ...]] | None = None   # (courbe d'origine, courbe obtenue) de la derniere grille appliquee
         self.grid_mode = "free"                  # aimantation des points aux temps (Bars loop) : "beat", "half" ou "free" (le nombre de points choisi)
         self._build()
 
@@ -227,9 +228,19 @@ class CurveWindow:
             self.hot = None
 
     def _apply_grid(self) -> None:
-        """Mode beat / half en Bars loop : le nombre de points suit le tour (1 ou 2 par temps, 128 au plus)."""
-        if self.grid_mode != "free" and self.has_unit and self.gesture() == "bars":
-            self._resample(round(float(self.state["bars"].get()) * (8 if self.grid_mode == "half" else 4)))
+        """Mode beat / half en Bars loop : le nombre de points suit le tour (1 ou 2 par temps, 128 au plus). Les points sont re-echantillonnes depuis la courbe
+        d'ORIGINE (`_grid_cache`), pas depuis le resultat precedent : un tour court puis un tour long ne detruit pas le dessin. Une courbe retouchee entre-temps
+        (dessin, scene chargee, collage) devient la nouvelle origine."""
+        if self.grid_mode == "free" or not self.has_unit or self.gesture() != "bars":
+            return
+        n = min(max(round(float(self.state["bars"].get()) * (8 if self.grid_mode == "half" else 4)), POINTS_MIN), POINTS_MAX)
+        points = self.state["points"]
+        cache = self._grid_cache
+        source = cache[0] if cache is not None and tuple(points) == cache[1] else list(points)
+        out = resample_points(source, n)
+        self.state["points"] = out
+        self._grid_cache = (source, tuple(out))
+        self.hot = None
 
     def set_phrase(self, phrase: int) -> None:
         """Longueur de la phrase (Phrase hit) : 4, 8 ou 16 mesures ; une partie haute devenue trop longue est ramenee a la plus grande valide."""

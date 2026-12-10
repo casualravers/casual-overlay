@@ -12836,6 +12836,24 @@ def check_curve_gestes() -> None:
         win.set_loop(4.0)
         check((n_beat, n_half, n_loop1, n_cap, len(st["points"])) == (8, 16, 8, 128, 128),
               "grille : 1 point par temps (2 mesures = 8), 2 par temps (16), le tour suit, plafond 128, Free ne change plus rien", str((n_beat, n_half, n_loop1, n_cap, len(st["points"]))))
+        # la grille ne detruit pas le dessin : repasser par un tour court puis long re-echantillonne depuis la courbe d'origine
+        st["points"] = list(p12)
+        win.set_grid("free")
+        win.set_loop(1.0)
+        win.set_grid("beat")
+        n_a = len(st["points"])
+        win.set_loop(0.25)
+        n_b = len(st["points"])
+        win.set_loop(32.0)
+        check((n_a, n_b, len(st["points"])) == (4, 2, 128) and st["points"] == au.resample_points(p12, 128),
+              "grille : 4 puis 2 puis 128 points, le long tour vient de la courbe d'origine (jamais des 2 points du tour court)", str((n_a, n_b, len(st["points"]))))
+        win.set_loop(1.0)
+        edited = list(st["points"])
+        edited[1] = 0.9                                              # courbe retouchee (dessin, scene chargee) : la grille repart de la nouvelle courbe
+        st["points"] = edited
+        win.set_loop(2.0)
+        check(st["points"] == au.resample_points(edited, 8), "grille : une courbe retouchee entre-temps devient la nouvelle source", str(len(st["points"])))
+        win.set_grid("free")
         win.set_point_count(24)
         check(win.grid_mode == "free" and win.points_var.get() == 24 and len(st["points"]) == 24, "points : choisir un nombre de points repasse la grille en Free", win.grid_mode)
         win.redraw()
@@ -12846,6 +12864,7 @@ def check_curve_gestes() -> None:
         # un second gestionnaire (nouvelle fenetre, scene rechargee) garde les 24 points : AutomationManager.apply d'audio2wave les ignorerait sinon
         data = mgr.capture()
         data["bg_rd_void"]["points"] = [round(i / 23, 6) for i in range(24)]
+        st["points"] = [0.5] * 12                                          # la base d'audio2wave ne garderait pas 24 points sur un etat de 12
         mgr.apply(data)
         check(len(st["points"]) == 24 and st["points"][5] == round(5 / 23, 6), "recharger une courbe de 24 points la garde (capture puis apply)", str(len(st["points"])))
         mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 3, "period": 9.0}})
