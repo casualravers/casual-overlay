@@ -363,3 +363,8 @@ automations de courbes, ses info-bulles, son theme et toute evolution future de 
 
 - Les noms anglais de #269 sont plus longs que les anciens : le nom des curseurs de l'espace de controle (`gui_vj.py`, colonne de 12 caracteres, avant 9) ne rogne plus « Background » ni « Breath overlay ». **Regle** : un libelle a largeur fixe doit tenir ; le test `x_clipped347` mesure chaque libelle (police et largeur reelles) dans les six onglets et echoue au moindre rognage.
 - **Poignee sur le bord gauche de l'espace de controle** (Masters, Live, Sound...), comme celle de la bibliotheque : glisser vers la gauche l'elargit (la liste du set garde 320 px), vers la droite le retrecit jusqu'a sa largeur naturelle (`BrainPanel.slot_min`, qui ne fait que grandir). Largeur retenue dans `master_w` (portee `device`, 0 = naturelle). Test : `x_master_w347`.
+
+## Marge de l'ascenseur des zones defilantes (#351)
+
+- L'ascenseur de `skin.scroll_area` se pose **par-dessus** le bord droit (rien ne s'elargit) : le contenu doit lui laisser sa place, sinon les valeurs alignees a droite (« 1.5 s », « aucun ») passent dessous et sont coupees (vu dans l'onglet Look). Quand l'ascenseur est la, le cadre interieur perd `SCROLL_WIDTH + 2` px de large (`fit_width`) ; sans ascenseur, il prend toute la largeur comme avant.
+- Test : `check_scrollbar` (« zone defilante (#351) » : le contenu s'arrete avant l'ascenseur).

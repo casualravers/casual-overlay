@@ -13670,6 +13670,28 @@ def check_scrollbar() -> None:
         check(lo < 0.02 and 0.2 < hi < 0.3 and bar.get()[0] > 0.45, "ascenseur: suit le canvas (set) et le pilote (command)", f"{(lo, hi)} {bar.get()}")
         bar2 = skin.scrollbar(root)
         check(str(bar2.cget("style")) == skin.SCROLL_STYLE, "ascenseur: un second ascenseur reutilise le style")
+        # #351 : la zone defilante (skin.scroll_area) pose son ascenseur PAR-DESSUS le bord droit : le contenu doit lui laisser sa place, sinon les valeurs
+        # alignees a droite (« 1.5 s », « aucun ») passent dessous et sont coupees
+        host = tk.Frame(root, width=300, height=80)
+        host.pack_propagate(False)
+        host.pack(side="top")
+        outer, inner = skin.scroll_area(host, theme.BG)
+        outer.pack(fill="both", expand=True)
+        inner.columnconfigure(1, weight=1)
+        value = None
+        for r in range(12):
+            tk.Label(inner, text=f"ligne {r}").grid(row=r, column=0, sticky="w")
+            value = tk.Label(inner, text="1.5 s", anchor="e")
+            value.grid(row=r, column=2, sticky="e")
+        root.update()
+        root.update()
+        cv = outer._scroll["canvas"]
+        shown = outer._scroll["state"]["shown"]
+        right_edge = max(w.winfo_rootx() + w.winfo_width() for w in inner.winfo_children())
+        bar_left = outer._scroll["bar"].winfo_rootx()
+        check(shown and right_edge <= bar_left, "zone defilante (#351): avec l'ascenseur, le contenu s'arrete avant lui (rien n'est coupe a droite)",
+              f"ascenseur={shown} contenu={right_edge} ascenseur_x={bar_left}")
+        host.destroy()
     finally:
         root.destroy()
 
