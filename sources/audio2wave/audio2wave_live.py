@@ -1097,6 +1097,20 @@ class PresetStore:
                 block(name, overrides)
 
 
+def hooked_value(manager, attr: str, state: dict, now: float, v: float) -> float:
+    """Valeur (fraction 0..1) d'une courbe d'automation : `v`, calculee par la courbe d'origine, sauf si un programme hote a pose
+    `AutomationManager.value_hook` et que celui-ci rend une autre valeur (modulation audio, declencheur : casual-overlay, #349).
+    Un crochet qui leve ou rend `None` laisse `v` : l'automation ne s'arrete jamais a cause de lui."""
+    hook = AutomationManager.value_hook
+    if hook is None:
+        return v
+    try:
+        r = hook(manager, attr, state, now)
+        return v if r is None else max(0.0, min(1.0, float(r)))
+    except Exception:
+        return v
+
+
 class AutomationManager:
     """"Variation automatique" (voir audio2wave_snap.py --gui) : chaque curseur
     automatable coche via sa case '~' suit sa PROPRE courbe (points de controle
@@ -1120,6 +1134,10 @@ class AutomationManager:
     # `(manager, attr)` ; il lit / ecrit `manager.state[attr]` (label, lo, hi, enabled, points,
     # period, start, editor). None = la fenetre ci-dessous.
     default_open_editor: Callable[[object, str], None] | None = None
+    # Crochet de valeur : `value_hook(manager, attr, state, now) -> fraction 0..1 | None` remplace la valeur de la courbe (None = la garder).
+    # Cles d'etat en plus ecrites / relues par capture / apply (`mod`, `trigger`) : sans crochet elles restent absentes et rien ne change.
+    value_hook: Callable[[object, str, dict, float], float | None] | None = None
+    EXTRA_KEYS = ("mod", "trigger")
 
     def __init__(self, root: object, tooltip_cls: type, panel_bg: str, muted_fg: str, accent: str,
                  curve_label: str = "∿",
@@ -1316,13 +1334,14 @@ class AutomationManager:
             i1 = (i0 + 1) % n
             frac = pos - int(pos)
             v = points[i0] + (points[i1] - points[i0]) * frac
+            v = hooked_value(self, attr, state, now, v)
             lo, hi = state["lo"], state["hi"]
             if attr in controls:
                 controls[attr](round(lo + (hi - lo) * v, 3))
         self.root.after(AUTOMATE_TICK_MS, lambda: self.tick(controls, finished_event))
 
     def capture(self) -> dict:
-        return {
+        out = {
             attr: {
                 "enabled": bool(state["enabled"].get()),
                 "points": list(state["points"]),
@@ -1330,6 +1349,11 @@ class AutomationManager:
             }
             for attr, state in self.state.items()
         }
+        for attr, state in self.state.items():
+            for key in self.EXTRA_KEYS:
+                if state.get(key):
+                    out[attr][key] = dict(state[key])
+        return out
 
     def snapshot(self) -> dict:
         """Etat lisible de chaque curseur automatable, en types Python simples (aucun
@@ -1367,6 +1391,11 @@ class AutomationManager:
             period = entry.get("period")
             if isinstance(period, (int, float)):
                 state["period"].set(float(period))
+            for key in self.EXTRA_KEYS:                       # un preset sans ces cles remet l'etat a None : rien ne fuit d'un preset a l'autre
+                if isinstance(entry.get(key), dict):
+                    state[key] = dict(entry[key])
+                elif key in state:
+                    state[key] = None
             enabled = bool(entry.get("enabled", False))
             state["enabled"].set(enabled)
             if enabled:

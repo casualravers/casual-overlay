@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 from core.automation import GATE_LASTS, GATE_PHRASES, POINTS_MAX, POINTS_MIN, curve_points
+from core.automod import clean_mod, clean_trigger
 
 LIBRARY_PATH = Path.home() / ".audio2wave" / "curve_library.json"
 NAME_MAX = 40
@@ -27,7 +28,7 @@ def _num(value) -> float | None:
 
 
 def clean_entry(entry) -> dict | None:
-    """Entree de bibliotheque valide, ou None : 2..128 points bornes a 0..1 ; `unit`, `bars` (0,25 a 32), `period` (> 0) et `gate` seulement s'ils sont valides."""
+    """Entree de bibliotheque valide, ou None : 2..128 points bornes a 0..1 ; `unit`, `bars` (0,25 a 32), `period` (> 0), `gate`, `mod` (modulation audio) et `trigger` (On event) seulement s'ils sont valides."""
     if not isinstance(entry, dict):
         return None
     points = entry.get("points")
@@ -47,6 +48,12 @@ def clean_entry(entry) -> dict | None:
         phrase, last = _num(gate.get("phrase")), _num(gate.get("last"))
         if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
             out["gate"] = {"phrase": int(phrase), "last": last}
+    mod = clean_mod(entry.get("mod"))
+    if mod is not None:
+        out["mod"] = mod
+    trigger = clean_trigger(entry.get("trigger"))
+    if trigger is not None and "gate" not in out:                # un creneau et un declencheur ensemble : le creneau gagne (comme a la fusion des automations)
+        out["trigger"] = trigger
     return out
 
 
@@ -58,6 +65,7 @@ def factory() -> dict[str, dict]:
         "Hit end of 8": {"points": curve_points("carre"), "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}},
         "Pulse per beat": {"points": curve_points("triangle"), "unit": "bars", "bars": 0.25},
         "Slow drift": {"points": sine, "unit": "s", "period": 60.0},
+        "Kick flash": {"points": [1.0, 0.8, 0.55, 0.35, 0.2, 0.1, 0.04, 0.0], "unit": "s", "trigger": {"src": "kick", "length": 0.5, "retrigger": False}},
     }
 
 

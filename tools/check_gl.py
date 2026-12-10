@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Verifications hors materiel de audio2wave_gl.py (aucun micro, projecteur ni ffmpeg).
 
     python tools/check_gl.py
@@ -913,7 +913,7 @@ def check_gui() -> None:
                 buttons_["Close"].invoke()
                 root.update()
                 closed_ = st_["editor"] is None and not win_.winfo_exists()
-                out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 240, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
+                out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 190, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
             except Exception as exc_:
                 out["curve_editor"] = repr(exc_)
             # #266 / #349 : gestes « mesures » de la fenetre courbe (Bars loop, Phrase hit, voyant), sauves / relus par capture / apply
@@ -12892,18 +12892,18 @@ def check_curve_gestes() -> None:
         root.update()
         shown = lambda: [g for g, f in win.fields.items() if f.winfo_ismapped()]
         check(win.gesture() == "sec" and shown() == ["sec"], "geste : une courbe neuve s'ouvre en Free loop, seul son champ est visible", f"{win.gesture()} {shown()}")
-        check(set(win.gesture_buttons) == {"sec", "bars", "gate"} and bool(str(win.gesture_text.cget("text")).strip()),
+        check(set(win.gesture_buttons) == {"sec", "bars", "gate", "evt"} and bool(str(win.gesture_text.cget("text")).strip()),
               "geste : trois boutons et une phrase qui dit a quoi sert le geste", str(list(win.gesture_buttons)))
         check(not hasattr(win, "offset_scale") and "Apply" not in win.buttons and not hasattr(win, "apply_gate"),
               "plus de decalage ni de bouton Appliquer dans l'interface", "")
         size0 = (win.win.winfo_reqwidth(), win.win.winfo_reqheight())
         sizes = []
-        for g in ("bars", "gate", "sec"):
+        for g in ("bars", "gate", "evt", "sec"):
             win.set_gesture(g)
             root.update()
             sizes.append((g, shown(), (win.win.winfo_reqwidth(), win.win.winfo_reqheight())))
-        check([s[1] for s in sizes] == [["bars"], ["gate"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
-        check(all(s[2] == size0 for s in sizes), "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas)", str(sizes))
+        check([s[1] for s in sizes] == [["bars"], ["gate"], ["evt"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
+        check(all(s[2] == size0 for s in sizes) and size0[1] <= 700, "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas) et tient sous 700 px de haut", str((size0, sizes)))
         # donnees ecrites
         win.set_gesture("bars")
         win.set_loop(2.0)
@@ -13013,6 +13013,86 @@ def check_curve_gestes() -> None:
         check(len(st["points"]) == 3, "recharger une courbe de 3 points la garde aussi", str(len(st["points"])))
         mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 500, "period": 9.0}})
         check(len(st["points"]) == 3, "une courbe de 500 points est refusee (la courbe en place reste)", str(len(st["points"])))
+        # ---- mineurs de la revue de la PR 1
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [1.5] * 12, "period": 9.0}})
+        check(st["points"] == [1.0] * 12, "mineur : un chargement borne les valeurs a 0..1 (la base d'audio2wave ne le fait pas)", str(st["points"][:2]))
+        win.set_gesture("bars")
+        win.set_loop(2.0)
+        win.set_gesture("gate")
+        win.set_gesture("bars")
+        check(float(st["bars"].get()) == 2.0, "mineur : Bars loop -> Phrase hit -> Bars loop garde le tour (2 mesures)", str(st["bars"].get()))
+        win.set_point_count(48)
+        win.last = (47, 0.5)
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2}})
+        check(win.last is None, "mineur : une scene chargee pendant un glisser oublie le glisser", str(win.last))
+        win.last = (47, 0.5)
+        try:
+            win.on_drag(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
+            win.on_motion(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
+            ok_last = True
+        except Exception as exc:
+            ok_last = repr(exc)
+        win.on_release()
+        check(ok_last is True, "mineur : un glisser perime ne leve aucune exception", str(ok_last))
+        win.set_gesture("bars")
+        win.set_grid("beat")
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2}})
+        check(win.grid_mode == "free" and win.grid_var.get() == "free", "mineur : une scene chargee remet la grille en Free", f"{win.grid_mode} {win.grid_var.get()}")
+        # ---- PR 2 de #349 : geste On event, bloc Audio mod
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0}})
+        st["mod"], st["trigger"] = None, None
+        win.set_gesture("evt")
+        root.update()
+        default_trigger = {"src": "kick", "length": 0.5, "retrigger": False}
+        check(win.gesture() == "evt" and shown() == ["evt"] and st["trigger"] == default_trigger and st["gate"] is None and st["unit"].get() == "s",
+              "On event : geste propose, declencheur par defaut Kick / 0,5 s / sans retrigger, secondes, pas de creneau", f"{win.gesture()} {shown()} {st['trigger']}")
+        cap = mgr.capture()["bg_rd_void"]
+        check(cap["trigger"] == default_trigger and "gate" not in cap and au.gesture_of(cap) == "evt", "On event : la capture porte le declencheur", str(cap.get("trigger")))
+        win.set_trigger(src="drop")
+        win.set_trigger(length=2.0)
+        win.set_trigger(retrigger=True)
+        check(st["trigger"] == {"src": "drop", "length": 2.0, "retrigger": True} and win.trigger_var.get() == "drop" and win.length_var.get() == 2.0 and win.retrigger_var.get() == 1,
+              "On event : declencheur, duree et retrigger se reglent (boutons a jour)", str(st["trigger"]))
+        pts_evt = list(st["points"])
+        win.set_gesture("bars")
+        check(st["trigger"] is None and st["points"] == pts_evt and "trigger" not in mgr.capture()["bg_rd_void"], "changer de geste retire le declencheur et garde les points", "")
+        win.set_gesture("evt")
+        check(st["trigger"] == {"src": "drop", "length": 2.0, "retrigger": True}, "revenir a On event retrouve le declencheur choisi", str(st["trigger"]))
+        n_env = 12
+        check(all(gc.CurveWindow.index_at(gc.CurveWindow.x_of(i, n, loop=False), n, loop=False) == i for n in (2, 12, 128) for i in range(n))
+              and abs(gc.CurveWindow.x_of(n_env - 1, n_env, loop=False) - (gc.CANVAS_W - gc.PAD_R)) < 1e-9 and gc.CurveWindow.x_of(0, n_env, loop=False) == gc.PAD_L,
+              "enveloppe : le trace est ouvert (le dernier point au bord droit, le premier au bord gauche), les index se retrouvent", "")
+        win.redraw()
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "trigger": {"src": "snare", "length": 1.0}, "mod": {"src": "aigus", "mode": "add", "depth": 0.25}}})
+        root.update()
+        check(win.gesture() == "evt" and st["trigger"] == {"src": "snare", "length": 1.0, "retrigger": False} and st["mod"] == {"src": "aigus", "mode": "add", "depth": 0.25},
+              "scene : trigger et mod relus (fenetre ouverte : le geste suit)", f"{win.gesture()} {st['trigger']} {st['mod']}")
+        back = mgr.capture()["bg_rd_void"]
+        check(back["trigger"]["src"] == "snare" and back["mod"]["src"] == "aigus", "scene : trigger et mod reecrits par capture", str(back))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})
+        check(st["trigger"] is None and st["mod"] is None and "mod" not in mgr.capture()["bg_rd_void"], "scene sans ces champs : ils sont remis a None (rien ne fuit d'une scene a l'autre)", "")
+        # Audio mod
+        win.set_gesture("sec")
+        win.set_mod(src="basses")
+        check(st["mod"] == {"src": "basses", "mode": "mul", "depth": 0.5} and win.mod_src_var.get() == "basses", "Audio mod : une source l'active (Multiply, profondeur 0,5 par defaut)", str(st["mod"]))
+        win.set_mod(mode="add")
+        win.set_mod(depth=0.8)
+        check(st["mod"] == {"src": "basses", "mode": "add", "depth": 0.8} and mgr.capture()["bg_rd_void"]["mod"]["depth"] == 0.8, "Audio mod : mode et profondeur", str(st["mod"]))
+        win.set_mod(depth=5.0)
+        check(st["mod"]["depth"] == 1.0, "Audio mod : la profondeur est bornee a 1", str(st["mod"]))
+        win.set_mod(src="off")
+        check(st["mod"] is None and "mod" not in mgr.capture()["bg_rd_void"] and win.mod_src_var.get() == "off", "Audio mod : Off = aucune modulation (le champ disparait de la capture)", "")
+        win.set_mod(depth=0.3)
+        check(st["mod"] is None, "Audio mod : regler la profondeur sans source n'active rien", str(st["mod"]))
+        win.set_mod(src="kick")
+        check(st["mod"] == {"src": "kick", "mode": "add", "depth": 0.3}, "Audio mod : la source reprend le mode et la profondeur deja choisis", str(st["mod"]))
+        root.update()
+        check(win.mod_frames["mod"].winfo_ismapped() and not win.mod_frames["note"].winfo_ismapped(), "Audio mod : le bloc est visible hors Phrase hit", "")
+        win.set_gesture("gate")
+        root.update()
+        check(win.mod_frames["note"].winfo_ismapped() and not win.mod_frames["mod"].winfo_ismapped() and st["mod"] is not None,
+              "Audio mod : en Phrase hit une note dit que le creneau n'est pas module (la modulation choisie est gardee)", "")
+        win.set_gesture("sec")
         # ---- 4.4 : curseur de lecture, valeur en direct, voyant
         st["points"] = [0.5] * 12
         win.set_gesture("bars")
@@ -13077,7 +13157,7 @@ def check_curve_gestes() -> None:
                 check(win2.gesture() == "gate" and st2["gate"] == st["gate"] and float(st2["bars"].get()) == float(st["gate"]["phrase"]),
                       "coller un Phrase hit : creneau et tour = phrase", str(st2["gate"]))
                 # bibliotheque
-                check(win.library_names()[:4] == list(cl.factory()), "bibliotheque : les formes d'origine d'abord", str(win.library_names()))
+                check(win.library_names()[:len(cl.factory())] == list(cl.factory()) and len(cl.factory()) == 5, "bibliotheque : les formes d'origine d'abord", str(win.library_names()))
                 win.set_gesture("bars")
                 win.set_loop(2.0)
                 st["points"] = list(mark)
@@ -13098,7 +13178,7 @@ def check_curve_gestes() -> None:
                 win.library_save("Autre")
                 win.rebuild_library_menu()
                 labels = [win.library_menu.entrycget(i, "label") for i in range(win.library_menu.index("end") + 1) if win.library_menu.type(i) in ("command", "cascade")]
-                check(labels[:4] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
+                check(labels[:len(cl.factory())] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
                       "bibliotheque : le menu liste les formes d'origine, les formes de l'utilisateur, Save current... et Delete", str(labels))
                 check({"Copy", "Paste"} <= set(win.buttons), "boutons Copy et Paste presents", str(list(win.buttons)))
                 win2.buttons["Close"].invoke()
@@ -13109,22 +13189,30 @@ def check_curve_gestes() -> None:
         _curve_cleanup(tk, root)
     # un panneau d'audio2wave (sans unite) : Free loop seulement, pas de rangee de gestes
     lv, gc, root, mgr = _curve_harness(tk, with_unit=False)
+    hook_before = lv.AutomationManager.value_hook
     try:
         gc.install(lv)
+        lv.AutomationManager.value_hook = None                  # sans le crochet de valeur, un panneau ne joue ni On event ni Audio mod
         mgr.open_editor("bg_rd_void")
         root.update()
         win = mgr.state["bg_rd_void"]["_window"]
         check(win is not None and win.gesture_buttons == {} and list(win.fields) == ["sec"], "panneau d'audio2wave : pas de rangee de gestes, seulement Free loop", "")
         check(win.points_buttons == {} and win.grid_buttons == {}, "panneau d'audio2wave : pas de rangee Points ni Grid (12 points, comme leur moteur)", "")
         pst = mgr.state["bg_rd_void"]
-        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}, "period": 9999.0}
+        before_panel = (list(pst["points"]), float(pst["period"].get()))
+        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}, "period": 9.0}
+        refused = win.paste()
+        check(refused is False and (list(pst["points"]), float(pst["period"].get())) == before_panel,
+              "mineur : un Phrase hit colle sur un panneau d'audio2wave est refuse (rien ne change)", str(refused))
+        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "s", "period": 9999.0}
         win.paste()
         check(len(pst["points"]) == 12 and "unit" not in pst and "gate" not in pst and 0.3 <= float(pst["period"].get()) <= 400.0,
-              "panneau d'audio2wave : coller une courbe de 24 points en creneau la ramene a 12 points en secondes (periode bornee), sans creneau", f"{len(pst['points'])} {pst['period'].get()}")
+              "panneau d'audio2wave : coller une courbe de 24 points en secondes la ramene a 12 points (periode bornee)", f"{len(pst['points'])} {pst['period'].get()}")
         gc.CLIPBOARD = None
         win.buttons["Close"].invoke()
     finally:
         lv.AutomationManager.default_open_editor = None
+        lv.AutomationManager.value_hook = hook_before
         _curve_cleanup(tk, root)
 
 
@@ -13143,7 +13231,7 @@ def check_curve_modes() -> None:
     import audio2wave_snap as sn
     import gui_curve as gc
     import skin
-    saved = (lv.AutomationManager.__dict__.get("default_open_editor"), sn.CURVE_EDITOR_HOOK)
+    saved = (lv.AutomationManager.__dict__.get("default_open_editor"), sn.CURVE_EDITOR_HOOK, lv.AutomationManager.value_hook)
     gc.install(lv, sn)
     E = threading.Event
     builds = (("live", lambda r: lv.build_gui(lv.parse_args(["-d", "x"]), 320, 180, {}, E(), E(), E(), root=r, compact=True)),
@@ -13194,6 +13282,168 @@ def check_curve_modes() -> None:
         else:
             lv.AutomationManager.default_open_editor = saved[0]
         sn.CURVE_EDITOR_HOOK = saved[1]
+        lv.AutomationManager.value_hook = saved[2]
+
+
+def check_curve_hook() -> None:
+    """Crochet `value_hook` des panneaux d'audio2wave (#349) : Audio mod et On event sur Live / Ridge / Sphere (AutomationManager) et Snap (boucle locale)."""
+    print("crochet value_hook des panneaux d'audio2wave")
+    import threading
+    import tkinter as tk
+    a2w_dir = str(Path(__file__).resolve().parent.parent / "sources" / "audio2wave")
+    gui_dir = str(Path(__file__).resolve().parent.parent / "gui")
+    for d in (a2w_dir, gui_dir):
+        if d not in sys.path:
+            sys.path.insert(0, d)
+    import audio2wave_live as lv
+    import audio2wave_snap as sn
+    import gui_curve as gc
+    import skin
+    saved = (lv.AutomationManager.value_hook, gc.AUDIO_READER, lv.AutomationManager.__dict__.get("default_open_editor"), sn.CURVE_EDITOR_HOOK)
+    root = tk.Tk()
+    try:
+        skin.install()
+        check(saved[0] is None or saved[0] is gc.panel_value, "sans install : aucun crochet de valeur", str(saved[0]))
+        lv.AutomationManager.value_hook = None
+        gc.install(lv, sn)
+        check(lv.AutomationManager.value_hook is gc.panel_value, "install pose le crochet de valeur (panel_value)", "")
+        holder = tk.Frame(root)
+        holder.pack()
+        mgr = lv.AutomationManager(root, lv.Tooltip, "#111111", "#888888", "#44aaff")
+        mgr.register(holder, "x", "Test", 0.0, 10.0)
+        st = mgr.state["x"]
+        st["enabled"].set(True)
+        written = []
+        controls = {"x": written.append}
+        audio = {"levels": {"basses": 1.0}, "events": {"kick": 0}}
+        gc.AUDIO_READER = lambda: audio
+
+        def tick_value() -> float:
+            written.clear()
+            mgr.tick(controls, threading.Event())
+            return written[-1]
+        st["points"] = [1.0] * len(st["points"])
+        check(tick_value() == 10.0, "sans mod ni trigger : la valeur est exactement celle de la courbe", str(written))
+        st["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+        audio["levels"]["basses"] = 0.0
+        low = tick_value()
+        audio["levels"]["basses"] = 1.0
+        high = tick_value()
+        check(low == 0.0 and high == 10.0, "mod basses Multiply profondeur 1 : le niveau audio fait changer la valeur ecrite sur le curseur", f"{low} {high}")
+        audio["levels"]["basses"] = 0.5
+        st["mod"] = {"src": "basses", "mode": "mul", "depth": 0.0}
+        check(tick_value() == 10.0, "profondeur 0 : la courbe seule", "")
+        # On event : enveloppe descendante, jouee une fois par kick, dernier point au repos
+        n = len(st["points"])
+        st["mod"] = None
+        st["points"] = [1.0 - i / (n - 1) for i in range(n)]
+        st["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+        audio["events"]["kick"] = 0
+        rest = gc.panel_value(mgr, "x", st, 100.0)
+        audio["events"]["kick"] = 1
+        start = gc.panel_value(mgr, "x", st, 100.5)
+        mid = gc.panel_value(mgr, "x", st, 101.0)
+        after = gc.panel_value(mgr, "x", st, 102.0)
+        check(rest == 0.0 and start == 1.0 and 0.0 < mid < 1.0 and after == 0.0, "trigger Kick : repos au dernier point, l'evenement joue l'enveloppe puis elle revient", f"{rest} {start} {mid} {after}")
+        written.clear()
+        mgr.tick(controls, threading.Event())
+        check(len(written) == 1 and 0.0 <= written[0] <= 10.0, "tick ecrit la valeur declenchee sur le curseur", str(written))
+        # capture / apply
+        st["mod"] = {"src": "aigus", "mode": "add", "depth": 0.25}
+        cap = mgr.capture()["x"]
+        check(cap["mod"] == {"src": "aigus", "mode": "add", "depth": 0.25} and cap["trigger"]["src"] == "kick", "capture ecrit mod et trigger", str(cap))
+        mgr.apply({"x": {"enabled": True, "points": list(st["points"]), "period": 4.0}})
+        check(st["mod"] is None and st["trigger"] is None and "mod" not in mgr.capture()["x"], "un preset sans ces cles les remet a None", "")
+        mgr.apply({"x": cap})
+        check(st["mod"] == cap["mod"] and st["trigger"] == cap["trigger"], "capture -> apply : aller-retour de mod et trigger", "")
+        # fenetre d'un panneau avec le crochet : Free loop + On event (pas de mesures ni de creneau : leur moteur n'a pas d'horloge musicale)
+        mgr.open_editor("x")
+        root.update()
+        win = st["_window"]
+        check(win is not None and set(win.gesture_buttons) == {"sec", "evt"} and win.has_hook, "panneau avec le crochet : gestes Free loop et On event seulement", str(list(getattr(win, "gesture_buttons", {}))))
+        win.set_gesture("evt")
+        win.set_mod(src="kick")
+        check(st["trigger"] is not None and st["mod"]["src"] == "kick" and set(win.mod_frames) == {"mod", "note"}, "panneau : On event et Audio mod ecrivent trigger et mod dans l'etat", f"{st['trigger']} {st['mod']}")
+        win.set_gesture("sec")
+        check(st["trigger"] is None and st["mod"] is not None, "panneau : revenir a Free loop retire le declencheur, garde la modulation", f"{st['trigger']} {st['mod']}")
+        # un preset / une scene du panneau change mod et trigger pendant que la fenetre est ouverte : la fenetre suit (revue : elle restait sur On event)
+        win.set_gesture("evt")
+        win.set_mod(src="basses")
+        mgr.apply({"x": {"enabled": True, "points": list(st["points"]), "period": 4.0}})
+        win._tick()
+        root.update()
+        check(win.gesture() == "sec" and win.mod_src_var.get() == "off" and "sec" in [n for n, f in win.fields.items() if f.winfo_ismapped()],
+              "panneau : un preset sans mod ni trigger remet la fenetre ouverte sur Free loop, Audio mod coupe", f"{win.gesture()} {win.mod_src_var.get()}")
+        mgr.apply({"x": {"enabled": True, "points": list(st["points"]), "period": 4.0, "trigger": {"src": "snare", "length": 1.0, "retrigger": False}}})
+        win._tick()
+        root.update()
+        check(win.gesture() == "evt" and win.trigger_var.get() == "snare", "panneau : un preset avec declencheur ouvre la fenetre sur On event", f"{win.gesture()} {win.trigger_var.get()}")
+        win.close()
+        root.update()
+        # revue (mineur 1) : une courbe de panneau qui quitte On event, ou reste eteinte, ne rejoue pas les kicks manques au retour
+        st["points"] = [1.0 - i / (n - 1) for i in range(n)]
+        st["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+        audio["events"]["kick"] = 10
+        gc.panel_value(mgr, "x", st, 200.0)
+        st["trigger"] = None
+        st["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+        audio["events"]["kick"] = 14
+        gc.panel_value(mgr, "x", st, 200.5)
+        st["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+        st["mod"] = None
+        back = gc.panel_value(mgr, "x", st, 201.0)
+        check(back == st["points"][-1] and "_env" in st, "panneau : revenir a On event ne rejoue pas les kicks arrives pendant l'absence", str(back))
+        audio["events"]["kick"] = 15
+        check(gc.panel_value(mgr, "x", st, 201.1) == st["points"][0], "panneau : un vrai kick apres le retour joue l'enveloppe", "")
+        gc.panel_value(mgr, "x", st, 201.2)
+        audio["events"]["kick"] = 30                                   # courbe eteinte : le crochet n'est pas appele pendant 10 s, les kicks s'accumulent
+        eteinte = gc.panel_value(mgr, "x", st, 212.0)
+        check(eteinte == st["points"][-1], "panneau : une courbe rallumee apres une longue absence ne joue pas les kicks accumules", str(eteinte))
+        # revue (mineur 2) : un preset de panneau abime ne fait pas lever la fenetre (mod / trigger nettoyes, ou ignores)
+        mgr.open_editor("x")
+        root.update()
+        win = st["_window"]
+        st["mod"] = {"src": "inconnue"}
+        st["trigger"] = {"src": "kick"}
+        try:
+            win.sync_ui()
+            win._tick()
+            root.update()
+            ok_bad = True
+        except Exception as exc:
+            ok_bad = False
+            print("   ", exc)
+        check(ok_bad, "panneau : mod / trigger malformes dans l'etat ne font pas lever la fenetre", "")
+        win.close()
+        root.update()
+        st["mod"] = st["trigger"] = None
+        # un crochet qui leve : valeur d'origine, tick continue
+        st["mod"] = st["trigger"] = None
+        st["points"] = [0.25] * n
+        lv.AutomationManager.value_hook = lambda *args: 1 / 0
+        check(tick_value() == 2.5, "crochet qui leve : valeur d'origine", str(written))
+        lv.AutomationManager.value_hook = lambda *args: None
+        check(tick_value() == 2.5, "crochet qui rend None : valeur d'origine", "")
+        lv.AutomationManager.value_hook = lambda *args: 7.0
+        check(tick_value() == 10.0, "valeur du crochet bornee a 0..1", "")
+        lv.AutomationManager.value_hook = None
+        check(tick_value() == 2.5, "sans crochet : comportement d'avant", "")
+        # Snap : meme crochet et memes cles dans sa boucle locale (le source le prouve ; son editeur est teste dans check_curve_modes)
+        snap_src = Path(sn.__file__).read_text(encoding="utf-8")
+        check("hooked_value(None, attr, state, now, v)" in snap_src and "AutomationManager.EXTRA_KEYS" in snap_src, "Snap : automate_tick / capture / apply passent par le crochet et ses cles", "")
+    finally:
+        lv.AutomationManager.value_hook, gc.AUDIO_READER = saved[0], saved[1]
+        if saved[2] is None:
+            lv.AutomationManager.default_open_editor = None
+        else:
+            lv.AutomationManager.default_open_editor = saved[2]
+        sn.CURVE_EDITOR_HOOK = saved[3]
+        for job in root.tk.splitlist(root.tk.call("after", "info")):
+            try:
+                root.after_cancel(job)
+            except tk.TclError:
+                pass
+        root.destroy()
 
 
 def check_params() -> None:
@@ -20186,7 +20436,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -20199,9 +20449,9 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -20557,7 +20807,9 @@ def check_curve_gestes_pure() -> None:
           "geste : unite en mesures sans creneau = Bars loop", "")
     check(g({"unit": "bars", "gate": {"phrase": 8, "last": 2.0}}) == "gate" and g({"gate": {"phrase": 4, "last": 1.0}}) == "gate",
           "geste : un creneau = Phrase hit", "")
-    check(au.GESTURES == ("sec", "bars", "gate") and au.POINTS_MIN == 2 and au.POINTS_MAX == 128, "geste : table des gestes et bornes de points", "")
+    check(au.GESTURES == ("sec", "bars", "gate", "evt") and au.POINTS_MIN == 2 and au.POINTS_MAX == 128, "geste : table des gestes et bornes de points", "")
+    check(g({"trigger": {"src": "kick", "length": 0.5, "retrigger": False}}) == "evt" and g({"trigger": {"src": "kick"}, "gate": {"phrase": 8, "last": 2.0}}) == "gate",
+          "geste : un declencheur = On event (le creneau reste prioritaire)", "")
     p12 = [round(0.5 + 0.5 * math.sin(i * 0.7), 6) for i in range(12)]
     up = au.resample_points(p12, 24)
     check(len(up) == 24 and up[::2] == p12, "points : 12 -> 24 garde les points d'origine aux rangs pairs", str(up[:4]))
@@ -20622,6 +20874,198 @@ def check_curve_gestes_pure() -> None:
     entry["enabled"] = True
     eng.step(p, 106.0, clock=clock)
     check(eng.phase == {}, "phase : tout fige (auto_master = 0) = pas de phase", str(eng.phase))
+    # mineurs de la revue de la PR 1 (#349)
+    only_gate = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "gate": {"phrase": 8, "last": 2.0}}})[key]
+    check(only_gate.get("unit") == "bars" and g(only_gate) == "gate", "mineur : un creneau sans unite ecrite est lu en mesures (le moteur le joue)", str(only_gate))
+    p2 = copy.deepcopy(gl.DEFAULT_PARAMS)
+    p2["_automation"] = au.default_automation()
+    for entry2 in p2["_automation"].values():
+        entry2["enabled"] = False
+    p2["_automation"][key] = dict(only_gate, enabled=True)
+    lo2, hi2 = au.AUTOMATION_SPECS[key][1], au.AUTOMATION_SPECS[key][2]
+    eng2 = au.AutomationEngine()
+    from core.barclock import gate_value
+    eng2.step(p2, 10.0, clock=types.SimpleNamespace(b=30.0, bpm=120.0))
+    want_gate = lo2 + (hi2 - lo2) * gate_value(cycle_phase(30.0, 8.0, 0.0, 120.0), 8.0, 2.0)
+    check(abs(gl.get_param(p2, key) - want_gate) < 1e-9, "mineur : le creneau sans unite ecrite est joue par le moteur", f"{gl.get_param(p2, key)} {want_gate}")
+    status = {"auto_clock": 1, "auto_phase": 2, "auto_audio": 3, "msg": "x", "phase": 4}
+    au.clear_status(status)
+    check(status == {"msg": "x", "phase": 4} and set(au.AUTO_STATUS_KEYS) == {"auto_clock", "auto_phase", "auto_audio"},
+          "mineur : clear_status retire les publications d'automation et rien d'autre", str(status))
+    au.clear_status(status)
+
+    # ---- PR 2 de #349 : le moteur joue la modulation audio et le geste On event
+    def fresh_params():
+        q = copy.deepcopy(gl.DEFAULT_PARAMS)
+        q["_automation"] = au.default_automation()
+        for e in q["_automation"].values():
+            e["enabled"] = False
+        return q
+    lo3, hi3 = au.AUTOMATION_SPECS[key][1], au.AUTOMATION_SPECS[key][2]
+    q = fresh_params()
+    e3 = q["_automation"][key]
+    e3.update(enabled=True, points=[1.0] * 12, period=8.0)
+    eng3 = au.AutomationEngine()
+    eng3.step(q, 0.0)
+    check(abs(gl.get_param(q, key) - hi3) < 1e-9, "moteur : sans levels ni events, la courbe seule (comme avant)", str(gl.get_param(q, key)))
+    e3["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+    eng3.step(q, 0.1)
+    check(abs(gl.get_param(q, key) - hi3) < 1e-9, "moteur : une modulation sans levels ne change rien", str(gl.get_param(q, key)))
+    eng3.step(q, 0.2, levels={"basses": 0.0})
+    check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : mul, profondeur 1, niveau 0 = bas de la plage", str(gl.get_param(q, key)))
+    eng3.step(q, 0.3, levels={"basses": 0.5})
+    check(abs(gl.get_param(q, key) - (lo3 + (hi3 - lo3) * 0.5)) < 1e-9, "moteur : mul, niveau 0,5 = la moitie de la courbe", str(gl.get_param(q, key)))
+    eng3.step(q, 0.4, levels={"basses": 1.0})
+    check(abs(gl.get_param(q, key) - hi3) < 1e-9, "moteur : mul, niveau 1 = la courbe", str(gl.get_param(q, key)))
+    eng3.step(q, 0.5, levels={"aigus": 1.0})
+    check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : une source absente de levels = niveau 0", str(gl.get_param(q, key)))
+    e3.update(points=[0.0] * 12, mod={"src": "kick", "mode": "add", "depth": 1.0})
+    eng3.step(q, 0.6, levels={"kick": 0.5})
+    check(abs(gl.get_param(q, key) - (lo3 + (hi3 - lo3) * 0.5)) < 1e-9, "moteur : add, courbe 0 + niveau 0,5", str(gl.get_param(q, key)))
+    # un creneau n'est jamais module
+    q = fresh_params()
+    e3 = q["_automation"][key]
+    e3.update(enabled=True, unit="bars", bars=8.0, gate={"phrase": 8, "last": 2.0}, mod={"src": "tout", "mode": "mul", "depth": 1.0})
+    eng3 = au.AutomationEngine()
+    eng3.step(q, 0.0, clock=types.SimpleNamespace(b=30.0, bpm=120.0), levels={"tout": 0.0})
+    want_g = lo3 + (hi3 - lo3) * gate_value(cycle_phase(30.0, 8.0, 0.0, 120.0), 8.0, 2.0)
+    check(abs(gl.get_param(q, key) - want_g) < 1e-9, "moteur : un creneau n'est jamais module", f"{gl.get_param(q, key)} {want_g}")
+    # On event : enveloppe ouverte, repos = dernier point
+    q = fresh_params()
+    e4 = q["_automation"][key]
+    e4.update(enabled=True, points=[0.0, 1.0, 0.0], trigger={"src": "kick", "length": 1.0, "retrigger": False})
+    eng4 = au.AutomationEngine()
+    got4 = []
+    for now4, count4 in ((0.0, 0), (1.0, 1), (1.5, 1), (1.75, 1), (2.2, 1), (3.0, 1)):
+        eng4.step(q, now4, events={"kick": count4})
+        got4.append((round((gl.get_param(q, key) - lo3) / (hi3 - lo3), 6), eng4.phase.get(key)))
+    check(got4[0] == (0.0, None) and got4[1] == (0.0, 0.0) and got4[2] == (1.0, 0.5) and got4[3] == (0.5, 0.75) and got4[4] == (0.0, None) and got4[5] == (0.0, None),
+          "moteur : On event = repos au dernier point, depart sur l'evenement, enveloppe ouverte, retour au repos (phase publiee pendant la lecture)", str(got4))
+    e4.update(points=[1.0, 0.5, 0.25])
+    eng4.step(q, 4.0)
+    check(abs((gl.get_param(q, key) - lo3) / (hi3 - lo3) - 0.25) < 1e-9, "moteur : On event sans events = au repos (dernier point)", str(gl.get_param(q, key)))
+    eng4.step(q, 5.0, events={"kick": 2})
+    eng4.step(q, 5.5, events={"kick": 2})
+    check(abs((gl.get_param(q, key) - lo3) / (hi3 - lo3) - 0.5) < 1e-9 and eng4.phase.get(key) == 0.5, "moteur : un second evenement relance une enveloppe (kick 1 -> 2)", f"{gl.get_param(q, key)} {eng4.phase}")
+    # revue (mineur 1) : quitter On event puis y revenir ne rejoue pas les kicks arrives entre-temps
+    e4.pop("trigger")
+    eng4.step(q, 8.0, events={"kick": 2})
+    eng4.step(q, 8.1, events={"kick": 5})
+    e4["trigger"] = {"src": "kick", "length": 1.0, "retrigger": False}
+    eng4.step(q, 8.2, events={"kick": 5})
+    check(eng4.phase.get(key) is None, "moteur : revenir a On event ne rejoue pas les kicks arrives pendant l'absence", str(eng4.phase))
+    eng4.step(q, 8.3, events={"kick": 6})
+    check(eng4.phase.get(key) == 0.0, "moteur : un vrai kick apres le retour joue l'enveloppe", str(eng4.phase))
+    e4["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+    eng4.step(q, 5.6, events={"kick": 2}, levels={"basses": 0.0})
+    check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : On event est module comme les autres gestes", str(gl.get_param(q, key)))
+    e4["enabled"] = False
+    eng4.step(q, 5.7, events={"kick": 3})
+    e4["enabled"] = True
+    eng4.step(q, 5.8, events={"kick": 3})
+    check(eng4.phase.get(key) is None, "moteur : une automation coupee oublie son enveloppe (pas de depart fantome a la reprise)", str(eng4.phase))
+    # fusion : mod et trigger valides gardes, invalides ecartes, trigger + creneau = le creneau gagne
+    fused = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "mod": {"src": "kick", "mode": "add", "depth": 0.3},
+                                       "trigger": {"src": "drop", "length": 2.0, "retrigger": True}}})[key]
+    check(fused.get("mod") == {"src": "kick", "mode": "add", "depth": 0.3} and fused.get("trigger") == {"src": "drop", "length": 2.0, "retrigger": True} and g(fused) == "evt",
+          "fusion : mod et trigger valides gardes, geste On event", str(fused))
+    bad = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "mod": {"src": "x"}, "trigger": {"src": "kick"}}})[key]
+    check("mod" not in bad and "trigger" not in bad and g(bad) == "sec", "fusion : mod et trigger invalides ecartes", str(bad))
+    both = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "unit": "bars", "gate": {"phrase": 8, "last": 2.0},
+                                      "trigger": {"src": "kick", "length": 1.0}}})[key]
+    check("trigger" not in both and g(both) == "gate", "fusion : un creneau et un declencheur ensemble = le creneau gagne", str(both))
+    plain = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "period": 9.0}})[key]
+    check("mod" not in plain and "trigger" not in plain, "fusion : une entree sans ces champs n'en gagne pas", str(plain))
+
+
+def check_automod_pure() -> None:
+    print("Modulation audio et evenements des automations (#349) : core/automod.py")
+    import math
+    from core import automod as am
+    from core.audio_layers import layer_levels
+    check(am.MOD_SOURCES == ("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare") and am.MOD_MODES == ("mul", "add")
+          and am.EVENT_SOURCES == ("kick", "drop", "build", "snare") and am.TRIGGER_LENGTHS == (0.25, 0.5, 1.0, 2.0, 4.0), "tables : sources, modes, evenements, durees", "")
+    # modulation
+    check(am.apply_mod(0.6, 0.3, "mul", 0.0) == 0.6 and am.apply_mod(0.6, 0.3, "add", 0.0) == 0.6, "modulation : profondeur 0 = aucun effet (mul et add)", "")
+    check(am.apply_mod(0.8, 0.0, "mul", 1.0) == 0.0 and abs(am.apply_mod(0.8, 1.0, "mul", 1.0) - 0.8) < 1e-12 and abs(am.apply_mod(0.8, 0.5, "mul", 1.0) - 0.4) < 1e-12,
+          "modulation mul : profondeur 1 = courbe x niveau", "")
+    check(abs(am.apply_mod(0.8, 0.5, "mul", 0.5) - 0.8 * 0.75) < 1e-12, "modulation mul : (1 - profondeur + profondeur x niveau)", "")
+    check(am.apply_mod(0.8, 0.5, "add", 1.0) == 1.0 and abs(am.apply_mod(0.2, 0.5, "add", 0.5) - 0.45) < 1e-12, "modulation add : v + profondeur x niveau, borne a 1", "")
+    check(am.apply_mod(0.4, 0.5, "inconnu", 1.0) == 0.4 and 0.0 <= am.apply_mod(2.0, 3.0, "add", 5.0) <= 1.0 and am.apply_mod(-1.0, -1.0, "mul", 1.0) == 0.0,
+          "modulation : mode inconnu = identite, valeurs hors 0..1 bornees", "")
+    # niveaux d'une source
+    st = {"bass": 0.7, "mid": 0.4, "high": 0.2, "beat": 0.9, "since_beat": 0.05, "hit": 0.3, "since_hit": 0.1, "snare": 0.6, "since_snare": 0.2}
+    check(am.mod_level(st, "basses") == layer_levels(st, "basses")[0] == 0.7 and am.mod_level(st, "aigus") == 0.2 and am.mod_level(st, "mediums") == 0.4,
+          "niveau : basses / mediums / aigus suivent leur bande", str([am.mod_level(st, s) for s in ("basses", "mediums", "aigus")]))
+    check(am.mod_level(st, "kick") == 0.9 and am.mod_level(st, "frappes") == 0.3 and am.mod_level(st, "snare") == 0.6, "niveau : kick, frappes et caisse claire suivent leur attaque", "")
+    check(am.mod_level(st, "tout") == 0.9, "niveau : tout = le plus fort de grave, aigu et attaque", str(am.mod_level(st, "tout")))
+    check(am.mod_level({}, "basses") == 0.0 and am.mod_level(st, "inconnue") == 0.0 and am.mod_level({"bass": 5.0}, "basses") == 1.0, "niveau : etat vide ou source inconnue = 0, borne a 1", "")
+    # compteurs d'evenements
+    ec = am.EventCounters()
+    seq = [0.5, 0.6, 0.7, 0.02, 0.1, 0.2, 0.03]
+    counts = [ec.update({"since_beat": v}, {})["kick"] for v in seq]
+    check(counts == [0, 0, 0, 1, 1, 1, 2], "evenements : un kick = une baisse de since_beat, la premiere image ne compte pas", str(counts))
+    ec = am.EventCounters()
+    ec.update({"since_beat": 5.0, "since_snare": 9.0}, {})
+    out = ec.update({"since_beat": 0.01, "since_snare": 0.02}, {})
+    check(out["kick"] == 1 and out["snare"] == 1, "evenements : kick et caisse claire dans la meme image = un de chaque", str(out))
+    out = ec.update({"since_beat": 0.01}, {})
+    check(out["kick"] == 1, "evenements : since_beat qui ne baisse pas (egal) ne compte pas", str(out))
+    ec = am.EventCounters()
+    outs = [ec.update({}, {"drop_fx": v})["drop"] for v in (3, 3, 4, 4, 0, 1)]
+    check(outs == [0, 0, 1, 1, 1, 2], "evenements : drop = le compteur drop_fx augmente (un compteur qui recule se resynchronise sans compter)", str(outs))
+    ec = am.EventCounters()
+    outs = [ec.update({}, {"build": v})["build"] for v in (0.0, 0.2, 0.5, 0.0, 0.1)]
+    check(outs == [0, 1, 1, 1, 2], "evenements : une montee = build passe de 0 a plus de 0", str(outs))
+    first = am.EventCounters().update({"since_beat": 0.0, "since_snare": 0.0}, {"drop_fx": 9, "build": 0.7})
+    check(first == {"kick": 0, "snare": 0, "drop": 0, "build": 0}, "evenements : premiere image = aucun evenement, meme avec un drop et une montee deja la", str(first))
+    check(am.EventCounters().update({}, {}) == {"kick": 0, "snare": 0, "drop": 0, "build": 0}, "evenements : etat et reglages vides = rien", "")
+    # entrees de l'etat du rendu
+    levels, events = am.audio_inputs(st, {"drop_fx": 0}, am.EventCounters())
+    check(set(levels) == set(am.MOD_SOURCES) and set(events) == {"kick", "snare", "drop", "build"} and levels["kick"] == 0.9, "audio_inputs : un niveau par source, un compteur par evenement", str(levels))
+    # enveloppe
+    env = am.Envelope()
+    seq = [(0, 0.0), (0, 0.5), (1, 1.0), (1, 1.25), (1, 1.6), (1, 2.1), (1, 2.5)]
+    got = [env.update(c, t, 1.0, False) for c, t in seq]
+    check(got[0] is None and got[1] is None and got[2] == 0.0 and abs(got[3] - 0.25) < 1e-9 and abs(got[4] - 0.6) < 1e-9 and got[5] is None and got[6] is None,
+          "enveloppe : repos, depart sur l'evenement, fraction qui avance, retour au repos a la fin", str(got))
+    env = am.Envelope()
+    env.update(0, 0.0, 1.0, False)
+    env.update(1, 1.0, 1.0, False)
+    ignored = env.update(2, 1.5, 1.0, False)
+    check(abs(ignored - 0.5) < 1e-9, "enveloppe : un evenement en cours est ignore sans retrigger (elle continue)", str(ignored))
+    env = am.Envelope()
+    env.update(0, 0.0, 1.0, True)
+    env.update(1, 1.0, 1.0, True)
+    restarted = env.update(2, 1.5, 1.0, True)
+    check(restarted == 0.0, "enveloppe : avec retrigger un evenement en cours la relance", str(restarted))
+    env = am.Envelope()
+    env.update(5, 0.0, 1.0, False)
+    check(env.update(2, 0.1, 1.0, False) is None and env.update(3, 0.2, 1.0, False) == 0.0, "enveloppe : un compteur qui recule se resynchronise sans depart, le suivant demarre", "")
+    env = am.Envelope()
+    env.update(0, 0.0, 0.25, False)
+    env.update(1, 0.0, 0.25, False)
+    check(env.update(1, 0.3, 0.25, False) is None, "enveloppe : une duree courte se termine", "")
+    check(am.envelope_value([0.0, 1.0, 0.0], 0.5) == 1.0 and am.envelope_value([0.0, 1.0, 0.0], 1.0) == 0.0 and am.envelope_value([0.0, 1.0, 0.0], 0.0) == 0.0
+          and abs(am.envelope_value([0.0, 1.0, 0.0], 0.25) - 0.5) < 1e-12 and am.envelope_value([0.2, 0.8], 7.0) == 0.8, "enveloppe ouverte : interpolation sur n - 1 intervalles, bornee", "")
+
+    def old_formula(points, phase):
+        n = len(points)
+        pos = (phase % 1.0) * n
+        i0, frac = int(pos) % n, pos - int(pos)
+        return points[i0] + (points[(i0 + 1) % n] - points[i0]) * frac
+    pts = [round(0.5 + 0.5 * math.sin(i * 1.3), 6) for i in range(12)]
+    check(all(am.loop_value(pts, k / 997.0) == old_formula(pts, k / 997.0) for k in range(2500)), "loop_value : identique a l'interpolation bouclee d'origine (2500 phases)", "")
+    # validation des champs
+    check(am.clean_mod({"src": "basses", "mode": "mul", "depth": 0.4, "x": 1}) == {"src": "basses", "mode": "mul", "depth": 0.4}
+          and am.clean_mod({"src": "basses", "mode": "add", "depth": 7})["depth"] == 1.0 and am.clean_mod({"src": "basses", "mode": "mul", "depth": 0})["depth"] == 0.0,
+          "mod : champs valides gardes, profondeur bornee (une profondeur nulle est gardee)", "")
+    check(am.clean_mod({"src": "x", "mode": "mul", "depth": 0.5}) is None and am.clean_mod({"src": "kick", "mode": "?", "depth": 0.5}) is None and am.clean_mod("x") is None
+          and am.clean_mod({"src": "kick", "mode": "mul", "depth": "a"}) is None and am.clean_mod({"src": "kick", "mode": "mul"}) is None, "mod : invalide = None", "")
+    check(am.clean_trigger({"src": "drop", "length": 2, "retrigger": True}) == {"src": "drop", "length": 2.0, "retrigger": True}
+          and am.clean_trigger({"src": "kick", "length": 0.5})["retrigger"] is False, "trigger : champs valides, retrigger faux par defaut", "")
+    check(am.clean_trigger({"src": "basses", "length": 1}) is None and am.clean_trigger({"src": "kick", "length": 99}) is None and am.clean_trigger({"src": "kick", "length": 0.01}) is None
+          and am.clean_trigger({"src": "kick"}) is None and am.clean_trigger(None) is None, "trigger : source inconnue ou duree hors 0,1..8 s = None", "")
 
 
 def check_curvelib_pure() -> None:
@@ -20642,7 +21086,15 @@ def check_curvelib_pure() -> None:
     bad = cl.clean_entry({"points": [0.5] * 12, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 8.0}, "period": -3})
     check("gate" not in bad and "period" not in bad, "entree : un creneau invalide et une periode negative sont ecartes", str(bad))
     shapes = cl.factory()
-    check(len(shapes) >= 4 and all(cl.clean_entry(e) == e for e in shapes.values()), "formes d'origine : chacune passe clean_entry inchangee", str(list(shapes)))
+    check(len(shapes) >= 5 and all(cl.clean_entry(e) == e for e in shapes.values()), "formes d'origine : chacune passe clean_entry inchangee", str(list(shapes)))
+    check(au.gesture_of(shapes["Kick flash"]) == "evt" and shapes["Kick flash"]["trigger"]["src"] == "kick", "formes d'origine : « Kick flash » est un On event sur le kick", str(shapes["Kick flash"]))
+    both = cl.clean_entry({"points": [0.5] * 4, "mod": {"src": "kick", "mode": "add", "depth": 0.4}, "trigger": {"src": "drop", "length": 2.0, "retrigger": True}})
+    check(both["mod"] == {"src": "kick", "mode": "add", "depth": 0.4} and both["trigger"] == {"src": "drop", "length": 2.0, "retrigger": True},
+          "entree : mod et trigger valides sont gardes", str(both))
+    check("mod" not in cl.clean_entry({"points": [0.5] * 4, "mod": {"src": "x"}}) and "trigger" not in cl.clean_entry({"points": [0.5] * 4, "trigger": {"src": "kick"}}),
+          "entree : mod et trigger invalides sont ecartes", "")
+    check("trigger" not in cl.clean_entry({"points": [0.5] * 4, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 2.0}, "trigger": {"src": "kick", "length": 1.0}}),
+          "entree : un creneau et un declencheur ensemble = le creneau gagne", "")
     check(au.gesture_of(shapes["Hit end of 8"]) == "gate" and au.gesture_of(shapes["Rise 8 bars"]) == "bars" and au.gesture_of(shapes["Slow drift"]) == "sec",
           "formes d'origine : le geste de chacune est le bon", "")
     with tempfile.TemporaryDirectory() as tmp:
@@ -20963,6 +21415,25 @@ def check_spout_loop() -> None:
           str((i_rec_t, i_spout_t, i_draw, i_rec_a, i_spout_a)))
     check("spout = s.spout = SpoutControl(s, ctx, renderer)" in src and "s.spout.close()" in src and "s.spout = None" in src and "self.spout = None" in sess,
           "projection : Session.spout cree avec la boucle, libere et remis a None a la fermeture")
+
+
+def check_auto_audio_loop() -> None:
+    """Automations audio (#349) : branchement dans la boucle GL (code source) : l'analyse est lue AVANT le pas des automations, qui recoit les niveaux et les
+    evenements ; ils sont publies pour les panneaux d'audio2wave, et retires a la fermeture."""
+    print("Automations audio : branchement dans la boucle de rendu")
+    src = (ROOT / "engine" / "projection.py").read_text(encoding="utf-8")
+    i_state = src.find("state = analyzer.latest()")
+    i_inputs = src.find("audio_inputs(state, params, ")
+    i_step = src.find("automation.step(params, now, clock=bar_clock")
+    i_publish = src.find('s.status["auto_audio"]')
+    check(0 < i_state < i_inputs < i_step < i_publish and src.count("analyzer.latest()") == 1,
+          "boucle GL : l'analyse est lue une seule fois, avant le pas des automations, puis les entrees audio, puis la publication", str((i_state, i_inputs, i_step, i_publish)))
+    check("levels=levels, events=events" in src[i_step:i_step + 160], "boucle GL : le pas des automations recoit levels et events", src[i_step:i_step + 120])
+    i_counters = src.find("EventCounters()")
+    i_loop = src.find("while ", i_counters)
+    check(0 < i_counters < i_inputs and 0 < i_counters < i_loop, "boucle GL : les compteurs d'evenements sont crees une fois, avant la boucle", str((i_counters, i_inputs, i_loop)))
+    check("clear_status(s.status)" in src and 'auto_audio' in (ROOT / "core" / "automation.py").read_text(encoding="utf-8"),
+          "projection : les publications d'automation sont retirees a la fermeture (clear_status, AUTO_STATUS_KEYS)")
 
 
 def check_gpu_loop() -> None:

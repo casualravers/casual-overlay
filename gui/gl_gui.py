@@ -1234,6 +1234,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     automation.value_reader = lambda key: gl.get_param(params, key)
     automation.clock_reader = lambda: s.status.get("auto_clock")      # horloge musicale du moteur (#266)
     automation.phase_reader = lambda: s.status.get("auto_phase")      # ou en est chaque courbe dans son tour : curseur de lecture (#349)
+    gui_curve.AUDIO_READER = lambda: s.status.get("auto_audio")        # niveaux et evenements audio pour les automations des panneaux d'audio2wave (#349)
     auto_vars: dict[str, tk.Variable] = {}
 
     def add_auto(z: Zone, r: int, key: str, var: tk.Variable) -> None:
