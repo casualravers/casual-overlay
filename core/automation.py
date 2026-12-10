@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import random
 
+from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value
 from core.barclock import cycle_phase, gate_since, gate_value
 from core.controls import effective_tempo
 from core.labels import label as ui_name
@@ -148,7 +149,7 @@ def curve_points(name: str, n: int = AUTOMATION_POINTS, seed: int = 7) -> list[f
 
 
 POINTS_MIN, POINTS_MAX = 2, 128      # nombre de points d'une courbe (#349) : 12 par defaut, jusqu'a 128 pour suivre la grille des temps
-GESTURES = ("sec", "bars", "gate")   # gestes de la fenetre courbe : Free loop (secondes), Bars loop (mesures), Phrase hit (creneau de fin de phrase)
+GESTURES = ("sec", "bars", "gate", "evt")   # gestes de la fenetre courbe : Free loop (secondes), Bars loop (mesures), Phrase hit (creneau de fin de phrase), On event (enveloppe jouee a chaque evenement)
 
 
 def resample_points(points, n: int) -> list[float]:
@@ -172,6 +173,8 @@ def gesture_of(entry: dict) -> str:
     """Geste d'une entree d'automation, deduit de ses champs (jamais stocke) : un creneau = "gate", sinon l'unite en mesures = "bars", sinon "sec"."""
     if entry.get("gate"):
         return "gate"
+    if entry.get("trigger"):
+        return "evt"
     return "bars" if entry.get("unit") == "bars" else "sec"
 
 
@@ -210,7 +213,7 @@ def merge_automation(saved) -> dict:
                 merged[key]["period"] = float(entry["period"])
             if "enabled" in entry:
                 merged[key]["enabled"] = bool(entry["enabled"])
-            _merge_bars(merged[key], entry)
+            merge_fields(merged[key], entry)
     return merged
 
 
@@ -240,6 +243,18 @@ def _merge_bars(out: dict, entry: dict) -> None:
         if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
             out["gate"] = {"phrase": int(phrase), "last": last}
             out["unit"] = "bars"                          # un creneau n'existe qu'en mesures : le moteur ne le joue pas autrement (JSON ecrit a la main sans `unit`)
+
+
+def merge_fields(out: dict, entry: dict) -> None:
+    """Champs facultatifs d'une entree (hors points / periode / enabled) : mesures et creneau (#266), modulation audio `mod` et declencheur `trigger` (#349).
+    Invalide ou absent = ignore. Un creneau et un declencheur ensemble : le creneau gagne (un declencheur n'existe pas en mesures)."""
+    _merge_bars(out, entry)
+    mod = clean_mod(entry.get("mod"))
+    if mod is not None:
+        out["mod"] = mod
+    trigger = clean_trigger(entry.get("trigger"))
+    if trigger is not None and "gate" not in out:
+        out["trigger"] = trigger
 
 
 def _list_key(key: str):
@@ -284,14 +299,18 @@ class AutomationEngine:
         self._clock = 0.0                  # temps des courbes : avance au rythme du tempo (params["tempo"])
         self.gate_since: dict[str, float] = {}      # #337 : secondes depuis le front du creneau, par automation de l'onde de choc a creneau (fx_int1, fxl_int1)
         self.phase: dict[str, float] = {}           # #349 : ou en est chaque automation allumee dans son tour (0..1) ; en creneau, dans sa phrase : curseur de lecture de la fenetre courbe
+        self._env: dict[str, Envelope] = {}         # #349 : l'enveloppe en cours de chaque automation « On event »
 
-    def step(self, params: dict, now: float, clock=None) -> None:
+    def step(self, params: dict, now: float, clock=None, levels=None, events=None) -> None:
         """`clock` (facultatif, voir core/barclock.py : `b` position musicale en temps, `bpm`) : les automations en mesures (`unit == "bars"`) n'en dependent
-        que de lui ; sans horloge (tests, anciens appels) elles restent en secondes. Le chemin en secondes n'est pas modifie."""
+        que de lui ; sans horloge (tests, anciens appels) elles restent en secondes. Le chemin en secondes n'est pas modifie.
+        `levels` (`{source: niveau 0..1}`) : la modulation audio `mod` des automations ; `events` (`{evenement: compteur}`) : les declencheurs `trigger` du geste
+        « On event ». Sans eux (tests, anciens appels) : ni modulation, ni declenchement (une enveloppe reste au repos, sur son dernier point)."""
         self.gate_since = {}
         self.phase = {}
         gap = 0.0 if self._last is None else max(now - self._last, 0.0)
         self._last = now
+        real_now = now                      # les enveloppes « On event » durent des secondes REELLES, quel que soit le tempo
         self._clock += gap * effective_tempo(params)
         now = self._clock
         data = params.get("_automation")
@@ -299,15 +318,26 @@ class AutomationEngine:
             return
         if float(params.get("auto_master", 1.0)) < 0.5:
             self._start.clear()            # a la reprise, chaque courbe repart de son debut
+            self._env.clear()
             return
         for key, entry in data.items():
             spec = AUTOMATION_SPECS.get(key)
             if spec is None or not entry.get("enabled"):
                 self._start.pop(key, None)
+                self._env.pop(key, None)
                 continue
             points = entry["points"]
             n = len(points)
             start = self._start.setdefault(key, now)
+            trigger = None if entry.get("gate") else clean_trigger(entry.get("trigger"))
+            if trigger is not None:                         # On event : l'enveloppe dessinee joue UNE fois a chaque evenement, puis la valeur reste au dernier point
+                env = self._env.setdefault(key, Envelope())
+                frac = None if events is None else env.update(int(events.get(trigger["src"], 0)), real_now, trigger["length"], trigger["retrigger"])
+                if frac is not None:
+                    self.phase[key] = frac
+                v = envelope_value(points, frac) if frac is not None else float(points[-1])
+                set_param(params, key, spec[1] + (spec[2] - spec[1]) * self._modulate(v, entry, levels))
+                continue
             if clock is not None and entry.get("unit") == "bars":
                 gate = entry.get("gate")
                 bars = float(gate["phrase"]) if gate else float(entry.get("bars", 4.0))
@@ -325,4 +355,13 @@ class AutomationEngine:
             i0 = int(pos) % n
             frac = pos - int(pos)
             v = points[i0] + (points[(i0 + 1) % n] - points[i0]) * frac
-            set_param(params, key, spec[1] + (spec[2] - spec[1]) * v)
+            set_param(params, key, spec[1] + (spec[2] - spec[1]) * self._modulate(v, entry, levels))
+
+    @staticmethod
+    def _modulate(v: float, entry: dict, levels) -> float:
+        """Modulation audio `mod` de l'entree (#349) : la courbe donne la forme, le niveau de la source l'anime. Sans `levels`, sans `mod`, ou en creneau (un
+        creneau reste net) : `v` tel quel, bit pour bit."""
+        mod = None if levels is None or entry.get("gate") else clean_mod(entry.get("mod"))
+        if mod is None:
+            return v
+        return apply_mod(v, float(levels.get(mod["src"], 0.0)), mod["mode"], mod["depth"])

@@ -20587,7 +20587,9 @@ def check_curve_gestes_pure() -> None:
           "geste : unite en mesures sans creneau = Bars loop", "")
     check(g({"unit": "bars", "gate": {"phrase": 8, "last": 2.0}}) == "gate" and g({"gate": {"phrase": 4, "last": 1.0}}) == "gate",
           "geste : un creneau = Phrase hit", "")
-    check(au.GESTURES == ("sec", "bars", "gate") and au.POINTS_MIN == 2 and au.POINTS_MAX == 128, "geste : table des gestes et bornes de points", "")
+    check(au.GESTURES == ("sec", "bars", "gate", "evt") and au.POINTS_MIN == 2 and au.POINTS_MAX == 128, "geste : table des gestes et bornes de points", "")
+    check(g({"trigger": {"src": "kick", "length": 0.5, "retrigger": False}}) == "evt" and g({"trigger": {"src": "kick"}, "gate": {"phrase": 8, "last": 2.0}}) == "gate",
+          "geste : un declencheur = On event (le creneau reste prioritaire)", "")
     p12 = [round(0.5 + 0.5 * math.sin(i * 0.7), 6) for i in range(12)]
     up = au.resample_points(p12, 24)
     check(len(up) == 24 and up[::2] == p12, "points : 12 -> 24 garde les points d'origine aux rangs pairs", str(up[:4]))
@@ -20671,6 +20673,80 @@ def check_curve_gestes_pure() -> None:
     check(status == {"msg": "x", "phase": 4} and set(au.AUTO_STATUS_KEYS) == {"auto_clock", "auto_phase", "auto_audio"},
           "mineur : clear_status retire les publications d'automation et rien d'autre", str(status))
     au.clear_status(status)
+
+    # ---- PR 2 de #349 : le moteur joue la modulation audio et le geste On event
+    def fresh_params():
+        q = copy.deepcopy(gl.DEFAULT_PARAMS)
+        q["_automation"] = au.default_automation()
+        for e in q["_automation"].values():
+            e["enabled"] = False
+        return q
+    lo3, hi3 = au.AUTOMATION_SPECS[key][1], au.AUTOMATION_SPECS[key][2]
+    q = fresh_params()
+    e3 = q["_automation"][key]
+    e3.update(enabled=True, points=[1.0] * 12, period=8.0)
+    eng3 = au.AutomationEngine()
+    eng3.step(q, 0.0)
+    check(abs(gl.get_param(q, key) - hi3) < 1e-9, "moteur : sans levels ni events, la courbe seule (comme avant)", str(gl.get_param(q, key)))
+    e3["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+    eng3.step(q, 0.1)
+    check(abs(gl.get_param(q, key) - hi3) < 1e-9, "moteur : une modulation sans levels ne change rien", str(gl.get_param(q, key)))
+    eng3.step(q, 0.2, levels={"basses": 0.0})
+    check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : mul, profondeur 1, niveau 0 = bas de la plage", str(gl.get_param(q, key)))
+    eng3.step(q, 0.3, levels={"basses": 0.5})
+    check(abs(gl.get_param(q, key) - (lo3 + (hi3 - lo3) * 0.5)) < 1e-9, "moteur : mul, niveau 0,5 = la moitie de la courbe", str(gl.get_param(q, key)))
+    eng3.step(q, 0.4, levels={"basses": 1.0})
+    check(abs(gl.get_param(q, key) - hi3) < 1e-9, "moteur : mul, niveau 1 = la courbe", str(gl.get_param(q, key)))
+    eng3.step(q, 0.5, levels={"aigus": 1.0})
+    check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : une source absente de levels = niveau 0", str(gl.get_param(q, key)))
+    e3.update(points=[0.0] * 12, mod={"src": "kick", "mode": "add", "depth": 1.0})
+    eng3.step(q, 0.6, levels={"kick": 0.5})
+    check(abs(gl.get_param(q, key) - (lo3 + (hi3 - lo3) * 0.5)) < 1e-9, "moteur : add, courbe 0 + niveau 0,5", str(gl.get_param(q, key)))
+    # un creneau n'est jamais module
+    q = fresh_params()
+    e3 = q["_automation"][key]
+    e3.update(enabled=True, unit="bars", bars=8.0, gate={"phrase": 8, "last": 2.0}, mod={"src": "tout", "mode": "mul", "depth": 1.0})
+    eng3 = au.AutomationEngine()
+    eng3.step(q, 0.0, clock=types.SimpleNamespace(b=30.0, bpm=120.0), levels={"tout": 0.0})
+    want_g = lo3 + (hi3 - lo3) * gate_value(cycle_phase(30.0, 8.0, 0.0, 120.0), 8.0, 2.0)
+    check(abs(gl.get_param(q, key) - want_g) < 1e-9, "moteur : un creneau n'est jamais module", f"{gl.get_param(q, key)} {want_g}")
+    # On event : enveloppe ouverte, repos = dernier point
+    q = fresh_params()
+    e4 = q["_automation"][key]
+    e4.update(enabled=True, points=[0.0, 1.0, 0.0], trigger={"src": "kick", "length": 1.0, "retrigger": False})
+    eng4 = au.AutomationEngine()
+    got4 = []
+    for now4, count4 in ((0.0, 0), (1.0, 1), (1.5, 1), (1.75, 1), (2.2, 1), (3.0, 1)):
+        eng4.step(q, now4, events={"kick": count4})
+        got4.append((round((gl.get_param(q, key) - lo3) / (hi3 - lo3), 6), eng4.phase.get(key)))
+    check(got4[0] == (0.0, None) and got4[1] == (0.0, 0.0) and got4[2] == (1.0, 0.5) and got4[3] == (0.5, 0.75) and got4[4] == (0.0, None) and got4[5] == (0.0, None),
+          "moteur : On event = repos au dernier point, depart sur l'evenement, enveloppe ouverte, retour au repos (phase publiee pendant la lecture)", str(got4))
+    e4.update(points=[1.0, 0.5, 0.25])
+    eng4.step(q, 4.0)
+    check(abs((gl.get_param(q, key) - lo3) / (hi3 - lo3) - 0.25) < 1e-9, "moteur : On event sans events = au repos (dernier point)", str(gl.get_param(q, key)))
+    eng4.step(q, 5.0, events={"kick": 2})
+    eng4.step(q, 5.5, events={"kick": 2})
+    check(abs((gl.get_param(q, key) - lo3) / (hi3 - lo3) - 0.5) < 1e-9 and eng4.phase.get(key) == 0.5, "moteur : un second evenement relance une enveloppe (kick 1 -> 2)", f"{gl.get_param(q, key)} {eng4.phase}")
+    e4["mod"] = {"src": "basses", "mode": "mul", "depth": 1.0}
+    eng4.step(q, 5.6, events={"kick": 2}, levels={"basses": 0.0})
+    check(abs(gl.get_param(q, key) - lo3) < 1e-9, "moteur : On event est module comme les autres gestes", str(gl.get_param(q, key)))
+    e4["enabled"] = False
+    eng4.step(q, 5.7, events={"kick": 3})
+    e4["enabled"] = True
+    eng4.step(q, 5.8, events={"kick": 3})
+    check(eng4.phase.get(key) is None, "moteur : une automation coupee oublie son enveloppe (pas de depart fantome a la reprise)", str(eng4.phase))
+    # fusion : mod et trigger valides gardes, invalides ecartes, trigger + creneau = le creneau gagne
+    fused = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "mod": {"src": "kick", "mode": "add", "depth": 0.3},
+                                       "trigger": {"src": "drop", "length": 2.0, "retrigger": True}}})[key]
+    check(fused.get("mod") == {"src": "kick", "mode": "add", "depth": 0.3} and fused.get("trigger") == {"src": "drop", "length": 2.0, "retrigger": True} and g(fused) == "evt",
+          "fusion : mod et trigger valides gardes, geste On event", str(fused))
+    bad = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "mod": {"src": "x"}, "trigger": {"src": "kick"}}})[key]
+    check("mod" not in bad and "trigger" not in bad and g(bad) == "sec", "fusion : mod et trigger invalides ecartes", str(bad))
+    both = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "unit": "bars", "gate": {"phrase": 8, "last": 2.0},
+                                      "trigger": {"src": "kick", "length": 1.0}}})[key]
+    check("trigger" not in both and g(both) == "gate", "fusion : un creneau et un declencheur ensemble = le creneau gagne", str(both))
+    plain = au.merge_automation({key: {"points": default, "v": au.CURVE_VERSION, "period": 9.0}})[key]
+    check("mod" not in plain and "trigger" not in plain, "fusion : une entree sans ces champs n'en gagne pas", str(plain))
 
 
 def check_automod_pure() -> None:

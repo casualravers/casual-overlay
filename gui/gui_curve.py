@@ -22,7 +22,7 @@ import tkinter as tk
 
 import skin
 import theme as T
-from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, _merge_bars, gesture_of, resample_points
+from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, gesture_of, merge_fields, resample_points
 from core import curvelib
 from core.barclock import gate_value
 from core.labels import label as ui_name
@@ -892,7 +892,7 @@ def curve_manager_class(live):
                 if st is None or not isinstance(entry, dict):
                     continue
                 clean: dict = {}
-                _merge_bars(clean, entry)             # une entree sans ces champs (ancienne scene, preset) = secondes, comme avant
+                merge_fields(clean, entry)             # une entree sans ces champs (ancienne scene, preset) = secondes, comme avant
                 st["unit"].set(clean.get("unit", "s"))
                 st["bars"].set(clean.get("bars", 4.0))
                 st["offset"].set(clean.get("offset", 0.0))
