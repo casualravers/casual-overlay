@@ -11,6 +11,11 @@ from core.barclock import cycle_phase, gate_since, gate_value
 from core.controls import effective_tempo
 from core.labels import label as ui_name
 
+
+def coral(key: str) -> str:
+    """Nom d'une courbe du Coral : `Coral: <nom du reglage en minuscules>` (noms de core/labels.py)."""
+    return f"{ui_name('bg.coral')}: {ui_name(key).lower()}"
+
 MIN_PERIOD_S = 0.3              # periode de courbe la plus courte (curseur « Vitesse » de l'editeur)
 
 # --- Automations de reglages ------------------------------------------------------------
@@ -36,21 +41,21 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "bg_checker":       ("Contraste du damier", 0.0, 1.0, "sinus", 23, True),
     "bg_flip":          ("Cadence du damier", 0.0, 8.0, "triangle", 47, True),
     # Palette labyrinthe : ni taille par defaut (recopie de l'etat), ni symetrie (brutal).
-    "bg_rd_shape":      ("Forme du labyrinthe", 0.0, 1.0, "sinus", 73, True),
-    "bg_rd_offset":     ("Ecart des couches", 0.0, 0.05, "sinus", 89, True),
-    "bg_rd_mix":        ("Variete des zones", 0.0, 1.0, "triangle", 97, True),
-    "bg_rd_layers":     ("Epaisseur des couches", 0.0, 1.0, "sinus", 101, True),
-    "bg_rd_free":       ("Liberte de la symetrie", 0.0, 1.0, "sinus", 103, True),
-    "bg_rd_void":       ("Vide du labyrinthe", 0.0, 1.0, "sinus", 107, True),
+    "bg_rd_shape":      (coral("coral.shape"), 0.0, 1.0, "sinus", 73, True),
+    "bg_rd_offset":     (coral("coral.layer_offset"), 0.0, 0.05, "sinus", 89, True),
+    "bg_rd_mix":        (coral("coral.variety"), 0.0, 1.0, "triangle", 97, True),
+    "bg_rd_layers":     (coral("coral.layer_thickness"), 0.0, 1.0, "sinus", 101, True),
+    "bg_rd_free":       (coral("coral.freedom"), 0.0, 1.0, "sinus", 103, True),
+    "bg_rd_void":       (coral("coral.void"), 0.0, 1.0, "sinus", 107, True),
     # Masque d'expansion (#178) : coupes par defaut (un masque qui bouge tout seul change l'image : a activer expres)
-    "bg_rd_mask_size":  ("Masque : taille", 0.1, 0.9, "sinus", 131, False),
-    "bg_rd_mask_angle": ("Masque : angle", 0.0, 360.0, "sinus", 137, False),
-    "bg_rd_mask_soft":  ("Masque : douceur", 0.0, 1.0, "sinus", 139, False),
-    "bg_rd_mask_drift": ("Masque : derive", 0.0, 2.0, "sinus", 149, False),
+    "bg_rd_mask_size":  (coral("coral.mask_size"), 0.1, 0.9, "sinus", 131, False),
+    "bg_rd_mask_angle": (coral("coral.mask_angle"), 0.0, 360.0, "sinus", 137, False),
+    "bg_rd_mask_soft":  (coral("coral.mask_softness"), 0.0, 1.0, "sinus", 139, False),
+    "bg_rd_mask_drift": (coral("coral.mask_drift"), 0.0, 2.0, "sinus", 149, False),
     # Densite variable (#160) : coupees par defaut
-    "bg_rd_dens_amount": ("Densite : intensite", 0.0, 1.0, "sinus", 151, False),
-    "bg_rd_dens_reach": ("Densite : portee", 0.1, 1.0, "sinus", 157, False),
-    "bg_rd_scale":      ("Taille du motif", 0.3, 2.0, "sinus", 127, False),     # coupee par defaut : chaque changement de taille floute un peu le motif
+    "bg_rd_dens_amount": (coral("coral.density_amount"), 0.0, 1.0, "sinus", 151, False),
+    "bg_rd_dens_reach": (coral("coral.density_reach"), 0.1, 1.0, "sinus", 157, False),
+    "bg_rd_scale":      (coral("coral.pattern_size"), 0.3, 2.0, "sinus", 127, False),     # coupee par defaut : chaque changement de taille floute un peu le motif
     # Palette stochastique (#338) : tous les curseurs numeriques, COUPES par defaut (rien ne bouge tout seul ; le front ne tourne pas sans qu'on l'ait voulu)
     "bg_sto_size":      (ui_name("auto.nf_size"), 3.0, 60.0, "sinus", 163, False),
     "bg_sto_regular":   (ui_name("auto.nf_regular"), 0.0, 1.0, "sinus", 167, False),
