@@ -536,6 +536,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         bar_clock.update(now, getattr(getattr(analyzer, "rhythm", None), "bpm", None), grid_of(time.monotonic()) if grid_of is not None else None)
         s.status["auto_clock"] = (bar_clock.mode, round(bar_clock.bpm, 1))          # lu par le voyant de la fenetre courbe
         automation.step(params, now, clock=bar_clock)
+        s.status["auto_phase"] = dict(automation.phase)                 # curseur de lecture de la fenetre courbe (#349)
         renderer.ripple_gate = automation.gate_since                    # onde de choc programmee sur un creneau : un seul depart, au front (#337)
         analyzer.extractor.sensitivity = params["sensitivity"]
         analyzer.extractor.hit_sens = float(params.get("hit_sensitivity", 1.0))                 # frappes aigues

@@ -72,7 +72,7 @@ anneau, cases a coche, listes a chevron, curseurs a poignee d'accent, titres de 
   graduee a 0 / 25 / 50 / 75 / 100 % avec la vraie valeur du reglage, courbe remplie, poignees qui s'eclairent au survol, glisser qui
   peint la courbe (les points sautes par un geste rapide sont remplis en ligne droite), lecture du point vise, ligne « valeur
   actuelle » (`value_reader` = `params`, rafraichie toutes les 100 ms), case « Actif » (la meme variable que `~`), formes de depart,
-  outils **Inverser** et **Plein 0-100 %** (`invert_points`, `stretch_points`), vitesse, Echap ferme. `capture()` ajoute la marque de
+  outils **Invert** et **Fill 0-100** (`invert_points`, `stretch_points`), vitesse, Echap ferme. **Depuis #349 la fenetre est organisee par gestes** (Free loop / Bars loop / Phrase hit), avec grille, nombre de points, copier-coller, bibliotheque et curseur de lecture : voir logo.md, « Fenetre courbe par gestes ». `capture()` ajoute la marque de
   version (`"v": 2`, voir logo.md, Automations). Test : `check_gui` (« fenetre de courbe: ... »).
   **Meme fenetre pour les panneaux d'audio2wave** (`gui_curve.install`, appele par `install_curve_skin`) : Live / Ridge / Sphere par le
   crochet de classe `AutomationManager.default_open_editor(manager, attr)` (accent du gestionnaire), Snap par

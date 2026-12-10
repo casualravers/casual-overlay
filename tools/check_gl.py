@@ -898,10 +898,10 @@ def check_gui() -> None:
                 drawn_ = list(st_["points"])
                 painted_ = all(drawn_[i] > drawn_[i + 1] for i in range(n_ - 1))     # les points sautes sont peints en ligne droite
                 buttons_ = cw_.buttons
-                buttons_["Inverser"].invoke()
+                buttons_["Invert"].invoke()
                 inverted_ = abs(st_["points"][0] - 0.0) < 1e-9 and abs(st_["points"][-1] - 1.0) < 1e-9
                 auto.state["bg_rd_void"]["points"] = [0.4, 0.6] * (n_ // 2)
-                buttons_["Plein 0-100 %"].invoke()
+                buttons_["Fill 0-100"].invoke()
                 stretched_ = min(st_["points"]) == 0.0 and max(st_["points"]) == 1.0
                 was_ = st_["enabled"].get()
                 cw_.active.invoke()
@@ -910,40 +910,33 @@ def check_gui() -> None:
                 labels_ = [cv_.itemcget(i, "text") for i in cv_.find_all() if cv_.type(i) == "text"]
                 graded_ = any("100 %" in t and "1,00" in t for t in labels_) and any(t.strip().startswith("0 %") for t in labels_)
                 marked_ = auto.capture()["bg_rd_void"].get("v") == gl.CURVE_VERSION
-                buttons_["Fermer"].invoke()
+                buttons_["Close"].invoke()
                 root.update()
                 closed_ = st_["editor"] is None and not win_.winfo_exists()
                 out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 240, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
             except Exception as exc_:
                 out["curve_editor"] = repr(exc_)
-            # #266 : mode « mesures » de la fenetre courbe (unite, tour, decalage, creneau, voyant), sauve / relu par capture / apply
+            # #266 / #349 : gestes « mesures » de la fenetre courbe (Bars loop, Phrase hit, voyant), sauves / relus par capture / apply
             try:
                 import types as _ty2
                 auto.open_editor("bg_rd_void")
                 root.update()
                 st2 = auto.state["bg_rd_void"]
                 cw2 = st2["_window"]
-                cw2.unit_buttons["bars"].invoke()
-                cw2.bar_choices["8"].invoke()
-                cw2.offset_scale.set(1.5)
+                cw2.set_gesture("bars")
+                cw2.set_loop(8.0)
+                st2["offset"].set(1.5)                                   # un decalage deja enregistre : plus dans l'interface, mais garde tel quel
                 got = auto.capture()["bg_rd_void"]
                 m_unit = (got.get("unit"), got.get("bars"), got.get("offset"), "gate" not in got)
-                cw2.gate_phrase.set("8 mesures")
-                cw2.gate_last.set("les 2 dernieres mesures")
-                cw2.apply_gate()
+                cw2.set_gesture("gate")
                 got = auto.capture()["bg_rd_void"]
                 m_gate = (got.get("gate"), got.get("unit"), got.get("bars"), got.get("offset"))
                 c["sync_automation_now"]()
                 m_sync = (params["_automation"]["bg_rd_void"].get("gate"), params["_automation"]["bg_rd_void"].get("unit"))
-                cw2.on_drag(_ty2.SimpleNamespace(x=gc_.PAD_L + 30, y=gc_.PAD_T + 30))                 # dessiner retire le creneau
+                pts_before = list(st2["points"])
+                cw2.on_drag(_ty2.SimpleNamespace(x=gc_.PAD_L + 30, y=gc_.PAD_T + 30))                 # en Phrase hit il n'y a rien a dessiner
                 cw2.on_release()
-                m_clear = (st2["gate"] is None, "gate" not in auto.capture()["bg_rd_void"])
-                cw2.bars_text.set("99")
-                cw2._entry_bars()
-                m_entry = float(st2["bars"].get())
-                cw2.bars_text.set("abc")
-                cw2._entry_bars()
-                m_entry2 = (float(st2["bars"].get()), cw2.bars_text.get())
+                m_clear = (st2["gate"] is not None, st2["points"] == pts_before)
                 texts = []
                 for info in (None, ("grille", 128.0), ("bpm", 127.5), ("perdu", 120.0)):
                     s.status["auto_clock"] = info
@@ -955,9 +948,9 @@ def check_gui() -> None:
                 m_old = (st2["unit"].get(), st2["gate"], float(st2["bars"].get()), float(st2["offset"].get()))
                 auto.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2, "offset": 1.0,
                                            "gate": {"phrase": 4, "last": 1.0}}})                          # scene sauvee en mesures, avec la fenetre ouverte
-                m_load = (st2["unit"].get(), st2["bars"].get(), st2["offset"].get(), st2["gate"], cw2.bars_text.get())
-                cw2.buttons["Fermer"].invoke()
-                out["curve_mesures"] = (m_unit, m_gate, m_sync, m_clear, m_entry, m_entry2, m_clock, m_old, m_load)
+                m_load = (st2["unit"].get(), st2["bars"].get(), st2["offset"].get(), st2["gate"], cw2.gesture())
+                cw2.buttons["Close"].invoke()
+                out["curve_mesures"] = (m_unit, m_gate, m_sync, m_clear, m_clock, m_old, m_load)
             except Exception as exc_:
                 out["curve_mesures"] = repr(exc_)
             c["auto_master_var"].set(0)
@@ -2057,12 +2050,12 @@ def check_gui() -> None:
           str(out.get("curve_editor")))
     cm_ = out.get("curve_mesures")
     gate_ = {"phrase": 8, "last": 2.0}
-    check(isinstance(cm_, tuple) and cm_[0] == ("bars", 8.0, 1.5, True) and cm_[1] == (gate_, "bars", 8.0, 0.0) and cm_[2] == (gate_, "bars"),
-          "fenetre courbe, mode mesures (#266) : unite, tour (1/4 a 32), decalage et creneau de fin de phrase sont ecrits par capture et arrivent dans params", str(cm_))
-    check(isinstance(cm_, tuple) and cm_[3] == (True, True) and cm_[4] == 32.0 and cm_[5] == (32.0, "32") and cm_[6] == (True,) * 4,
-          "fenetre courbe, mode mesures : dessiner retire le creneau, le champ du tour est borne (99 -> 32, texte invalide ignore), le voyant dit grille / BPM / perdu", str(cm_))
-    check(isinstance(cm_, tuple) and cm_[7] == ("s", None, 4.0, 0.0) and cm_[8] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "2"),
-          "fenetre courbe, mode mesures : une ancienne scene (sans champs) revient en secondes, une scene en mesures relue avec la fenetre ouverte", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[0] == ("bars", 8.0, 1.5, True) and cm_[1] == (gate_, "bars", 8.0, 1.5) and cm_[2] == (gate_, "bars"),
+          "fenetre courbe, gestes (#266 / #349) : unite, tour, decalage garde et creneau de fin de phrase sont ecrits par capture et arrivent dans params", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[3] == (True, True) and cm_[4] == (True,) * 4,
+          "fenetre courbe, Phrase hit : rien a dessiner (courbe et creneau intacts), le voyant dit grille / BPM / perdu", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[5] == ("s", None, 4.0, 0.0) and cm_[6] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "gate"),
+          "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons")
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
@@ -12780,7 +12773,7 @@ def check_automation() -> None:
     check(p["bg_hue"] == value_off, "automation coupee: la valeur n'est plus touchee")
 
     # fusion et persistance
-    merged = gl.merge_automation({"bg_hue": {"points": [1, 2], "period": -3, "enabled": True},
+    merged = gl.merge_automation({"bg_hue": {"points": [1], "period": -3, "enabled": True},
                                   "inconnue": {"points": [0.0] * 12}, "logo_x": {"enabled": True}})
     check(merged["bg_hue"]["points"] == default["bg_hue"]["points"] and merged["bg_hue"]["period"] == specs["bg_hue"][4]
           and "inconnue" not in merged and merged["logo_x"]["enabled"] is True and set(merged) == set(specs),
@@ -12856,6 +12849,283 @@ def check_automation_plage() -> None:
     v0 = vals["_automation"]["fx_int0"]
     check(abs(v0["points"][0] - (0.4 + 0.8 * 0.5) / 2.0) < 1e-9 and v0["v"] == au_.CURVE_VERSION,
           "presets: une ancienne courbe d'un preset overlay garde sa valeur (0,8 d'intensite)", str(v0["points"][0]))
+
+
+def _curve_harness(tk, with_unit: bool = True):
+    """Racine Tk + gestionnaire de courbes de casual-overlay (ou d'un panneau : sans unite) avec un reglage `bg_rd_void`, pour les tests de la fenetre."""
+    a2w_dir = str(Path(__file__).resolve().parent.parent / "sources" / "audio2wave")
+    gui_dir = str(Path(__file__).resolve().parent.parent / "gui")
+    for d in (a2w_dir, gui_dir):
+        if d not in sys.path:
+            sys.path.insert(0, d)
+    import audio2wave_live as lv
+    import gui_curve as gc
+    import skin
+    root = tk.Tk()
+    skin.install()
+    holder = tk.Frame(root)
+    holder.pack()
+    base = lv.AutomationManager if not with_unit else gc.curve_manager_class(lv)
+    mgr = base(root, lv.Tooltip, "#111111", "#888888", "#44aaff")
+    mgr.register(holder, "bg_rd_void", "Test", 0.0, 1.0)
+    return lv, gc, root, mgr
+
+
+def _curve_cleanup(tk, root) -> None:
+    for job in root.tk.splitlist(root.tk.call("after", "info")):
+        try:
+            root.after_cancel(job)
+        except tk.TclError:
+            pass
+    root.destroy()
+
+
+def check_curve_gestes() -> None:
+    """Fenetre de courbe par gestes (#349) : un geste = ses seuls reglages, deduit de l'entree, sans decalage ni bouton Appliquer."""
+    print("fenetre de courbe par gestes (#349)")
+    import tkinter as tk
+    from core import automation as au
+    lv, gc, root, mgr = _curve_harness(tk)
+    try:
+        st = mgr.state["bg_rd_void"]
+        win = mgr.open_editor("bg_rd_void")
+        root.update()
+        shown = lambda: [g for g, f in win.fields.items() if f.winfo_ismapped()]
+        check(win.gesture() == "sec" and shown() == ["sec"], "geste : une courbe neuve s'ouvre en Free loop, seul son champ est visible", f"{win.gesture()} {shown()}")
+        check(set(win.gesture_buttons) == {"sec", "bars", "gate"} and bool(str(win.gesture_text.cget("text")).strip()),
+              "geste : trois boutons et une phrase qui dit a quoi sert le geste", str(list(win.gesture_buttons)))
+        check(not hasattr(win, "offset_scale") and "Apply" not in win.buttons and not hasattr(win, "apply_gate"),
+              "plus de decalage ni de bouton Appliquer dans l'interface", "")
+        size0 = (win.win.winfo_reqwidth(), win.win.winfo_reqheight())
+        sizes = []
+        for g in ("bars", "gate", "sec"):
+            win.set_gesture(g)
+            root.update()
+            sizes.append((g, shown(), (win.win.winfo_reqwidth(), win.win.winfo_reqheight())))
+        check([s[1] for s in sizes] == [["bars"], ["gate"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
+        check(all(s[2] == size0 for s in sizes), "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas)", str(sizes))
+        # donnees ecrites
+        win.set_gesture("bars")
+        win.set_loop(2.0)
+        got = mgr.capture()["bg_rd_void"]
+        check((got["unit"], got["bars"], "gate" not in got) == ("bars", 2.0, True), "Bars loop : unit = bars, tour en mesures, pas de creneau", str(got))
+        win.set_gesture("gate")
+        got = mgr.capture()["bg_rd_void"]
+        check(got["gate"] == {"phrase": 8, "last": 2.0} and got["unit"] == "bars" and got["bars"] == 8.0, "Phrase hit : phrase 8 / partie haute 2 par defaut, tour = phrase", str(got))
+        win.set_phrase(16)
+        win.set_hit(4.0)
+        check(mgr.capture()["bg_rd_void"]["gate"] == {"phrase": 16, "last": 4.0} and float(st["bars"].get()) == 16.0, "Phrase hit : phrase 16 et partie haute 4", str(st["gate"]))
+        win.set_phrase(4)
+        check(st["gate"] == {"phrase": 4, "last": 2.0}, "Phrase hit : une phrase plus courte ramene la partie haute a une valeur valide", str(st["gate"]))
+        win.set_hit(8.0)
+        check(st["gate"]["last"] == 2.0, "Phrase hit : une partie haute >= la phrase est ramenee a la plus grande valide", str(st["gate"]))
+        pts = list(st["points"])
+        win.set_gesture("bars")
+        check("gate" not in mgr.capture()["bg_rd_void"] and st["points"] == pts, "changer de geste retire le creneau et garde les points", "")
+        win.set_gesture("gate")
+        check(st["gate"] == {"phrase": 4, "last": 2.0}, "revenir a Phrase hit retrouve la phrase et la partie haute choisies avant", str(st["gate"]))
+        before = list(st["points"])
+        win.on_drag(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
+        win.on_release()
+        check(st["points"] == before and st["gate"] is not None, "Phrase hit : dessiner ne change ni la courbe ni le creneau (rien a dessiner)", "")
+        # donnees d'avant : le bon geste, sans migration, decalage garde a l'identique
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})
+        root.update()
+        check(win.gesture() == "sec" and shown() == ["sec"], "entree d'avant #266 : Free loop", f"{win.gesture()} {shown()}")
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2, "offset": 1.5}})
+        root.update()
+        check(win.gesture() == "bars" and shown() == ["bars"], "entree #266 en mesures : Bars loop", win.gesture())
+        win.set_gesture("gate")
+        win.set_gesture("sec")
+        check(mgr.capture()["bg_rd_void"]["offset"] == 1.5, "un decalage deja enregistre est reecrit a l'identique apres un changement de geste", str(mgr.capture()["bg_rd_void"]))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 2.0}}})
+        root.update()
+        check(win.gesture() == "gate" and shown() == ["gate"], "entree en creneau, fenetre ouverte pendant le chargement : Phrase hit", win.gesture())
+        check(au.gesture_of(mgr.capture()["bg_rd_void"]) == "gate", "le geste lu dans la capture est celui de la fenetre", "")
+        # ---- 4.2 : reperes de la grille, nombre de points, aimantation
+        gm = gc.grid_marks("bars", 4.0, 8, 4.0)
+        check(len(gm) == 17 and sum(1 for m in gm if m[1]) == 5 and abs(gm[4][0] - 0.25) < 1e-9 and gm[0][2] == "bar 1" and gm[12][2] == "bar 4" and gm[16][2] == "" and gm[1][2] == "",
+              "reperes : Bars loop = un par temps, fort a chaque mesure, etiquete `bar N`", str(gm[:5]))
+        gg = gc.grid_marks("gate", 4.0, 8, 4.0)
+        check(len(gg) == 9 and gg[0][2] == "bar 1" and gg[7][2] == "bar 8" and gg[8][2] == "", "reperes : Phrase hit = une mesure par repere sur toute la phrase", str(gg[:3]))
+        gs = gc.grid_marks("sec", 0.0, 0, 8.0)
+        check([m[2] for m in gs] == ["0 s", "2 s", "4 s", "6 s", ""] and len(gs) == 5, "reperes : Free loop = quatre reperes etiquetes en secondes", str(gs))
+        check(len(gc.grid_marks("bars", 0.25, 8, 4.0)) == 2 and len(gc.grid_marks("bars", 32.0, 8, 4.0)) == 129, "reperes : de 1/4 de mesure (1 temps) a 32 mesures", "")
+        check(all(gc.CurveWindow.index_at(gc.CurveWindow.x_of(i, n), n) == i for n in (2, 12, 24, 128) for i in range(n)),
+              "trace : la position d'un point et son index se retrouvent (2, 12, 24, 128 points)", "")
+        win.set_gesture("sec")
+        p12 = [round(0.5 + 0.5 * __import__("math").sin(i * 0.7), 6) for i in range(12)]
+        st["points"] = list(p12)
+        win.set_point_count(24)
+        check(len(st["points"]) == 24 and len(mgr.capture()["bg_rd_void"]["points"]) == 24 and st["points"][::2] == p12, "points : 24 points, ceux d'origine gardes", str(len(st["points"])))
+        win.set_point_count(12)
+        check(st["points"] == p12, "points : retour a 12 = la courbe d'avant, exactement", "")
+        st["points"] = [0.4] * 12
+        win.set_point_count(48)
+        check(st["points"] == [0.4] * 48, "points : une courbe plate reste plate", "")
+        win.set_point_count(12)
+        win.set_gesture("bars")
+        win.set_loop(2.0)
+        win.set_grid("beat")
+        n_beat = len(st["points"])
+        win.set_grid("half")
+        n_half = len(st["points"])
+        win.set_loop(1.0)
+        n_loop1 = len(st["points"])
+        win.set_loop(32.0)
+        n_cap = len(st["points"])
+        win.set_grid("free")
+        win.set_loop(4.0)
+        check((n_beat, n_half, n_loop1, n_cap, len(st["points"])) == (8, 16, 8, 128, 128),
+              "grille : 1 point par temps (2 mesures = 8), 2 par temps (16), le tour suit, plafond 128, Free ne change plus rien", str((n_beat, n_half, n_loop1, n_cap, len(st["points"]))))
+        # la grille ne detruit pas le dessin : repasser par un tour court puis long re-echantillonne depuis la courbe d'origine
+        st["points"] = list(p12)
+        win.set_grid("free")
+        win.set_loop(1.0)
+        win.set_grid("beat")
+        n_a = len(st["points"])
+        win.set_loop(0.25)
+        n_b = len(st["points"])
+        win.set_loop(32.0)
+        check((n_a, n_b, len(st["points"])) == (4, 2, 128) and st["points"] == au.resample_points(p12, 128),
+              "grille : 4 puis 2 puis 128 points, le long tour vient de la courbe d'origine (jamais des 2 points du tour court)", str((n_a, n_b, len(st["points"]))))
+        win.set_loop(1.0)
+        edited = list(st["points"])
+        edited[1] = 0.9                                              # courbe retouchee (dessin, scene chargee) : la grille repart de la nouvelle courbe
+        st["points"] = edited
+        win.set_loop(2.0)
+        check(st["points"] == au.resample_points(edited, 8), "grille : une courbe retouchee entre-temps devient la nouvelle source", str(len(st["points"])))
+        win.set_grid("free")
+        win.set_point_count(24)
+        check(win.grid_mode == "free" and win.points_var.get() == 24 and len(st["points"]) == 24, "points : choisir un nombre de points repasse la grille en Free", win.grid_mode)
+        win.redraw()
+        win.set_point_count(128)
+        win.redraw()
+        check(len(st["points"]) == 128, "trace : 128 points se dessinent sans erreur", "")
+        win.set_point_count(24)
+        # un second gestionnaire (nouvelle fenetre, scene rechargee) garde les 24 points : AutomationManager.apply d'audio2wave les ignorerait sinon
+        data = mgr.capture()
+        data["bg_rd_void"]["points"] = [round(i / 23, 6) for i in range(24)]
+        st["points"] = [0.5] * 12                                          # la base d'audio2wave ne garderait pas 24 points sur un etat de 12
+        mgr.apply(data)
+        check(len(st["points"]) == 24 and st["points"][5] == round(5 / 23, 6), "recharger une courbe de 24 points la garde (capture puis apply)", str(len(st["points"])))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 3, "period": 9.0}})
+        check(len(st["points"]) == 3, "recharger une courbe de 3 points la garde aussi", str(len(st["points"])))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 500, "period": 9.0}})
+        check(len(st["points"]) == 3, "une courbe de 500 points est refusee (la courbe en place reste)", str(len(st["points"])))
+        # ---- 4.4 : curseur de lecture, valeur en direct, voyant
+        st["points"] = [0.5] * 12
+        win.set_gesture("bars")
+        st["enabled"].set(True)
+        phases = {"bg_rd_void": 0.25}
+        st["phase_reader"] = lambda: phases
+        win.value_reader = lambda attr: 0.25
+        win._tick()
+        root.update()
+        heads = win.canvas.find_withtag("playhead")
+        want_x = gc.PAD_L + 0.25 * (gc.CANVAS_W - gc.PAD_L - gc.PAD_R)
+        check(len(heads) == 1 and abs(win.canvas.coords(heads[0])[0] - want_x) < 1e-6, "apercu : un curseur de lecture a la phase publiee par le moteur", str([win.canvas.coords(h) for h in heads]))
+        check("0,25" in str(win.now_label.cget("text")), "apercu : la valeur actuelle est ecrite (virgule, memes decimales que les graduations)", str(win.now_label.cget("text")))
+        win.set_gesture("gate")
+        win._tick()
+        check(len(win.canvas.find_withtag("playhead")) == 1, "apercu : le curseur de lecture existe aussi en Phrase hit", "")
+        phases.clear()
+        win._tick()
+        check(not win.canvas.find_withtag("playhead"), "apercu : pas de phase publiee = pas de curseur", "")
+        phases["bg_rd_void"] = 0.5
+        st["enabled"].set(False)
+        win._tick()
+        check(not win.canvas.find_withtag("playhead") and str(win.now_label.cget("text")).strip().endswith("-"), "apercu : automation coupee = ni curseur ni valeur", str(win.now_label.cget("text")))
+        st["phase_reader"] = None
+        st["enabled"].set(True)
+        win._tick()
+        check(not win.canvas.find_withtag("playhead"), "apercu : sans lecteur de phase (panneau) = pas de curseur", "")
+        st["clock_reader"] = lambda: ("grille", 128.0, 12.5)
+        check(win._clock_text().startswith("Calee"), "voyant : un tuple (mode, bpm, position) est lu comme (mode, bpm)", win._clock_text())
+        st["enabled"].set(False)
+        # ---- 4.3 : copier, coller, bibliotheque
+        from core import curvelib as cl
+        with tempfile.TemporaryDirectory() as tmp:
+            old_lib, old_clip = cl.LIBRARY_PATH, gc.CLIPBOARD
+            cl.LIBRARY_PATH = Path(tmp) / "curve_library.json"
+            try:
+                mgr.register(tk.Frame(root), "bg_hue", "Other", 0.0, 360.0)
+                st2 = mgr.state["bg_hue"]
+                st2["offset"].set(1.5)
+                win2 = mgr.open_editor("bg_hue")
+                root.update()
+                mark = [round(i / 11, 6) for i in range(12)]
+                st["points"] = list(mark)
+                win.set_gesture("bars")
+                win.set_loop(8.0)
+                win.copy()
+                before_paste = list(st2["points"])
+                gc.CLIPBOARD, saved_clip = None, gc.CLIPBOARD
+                win2.paste()
+                check(st2["points"] == before_paste and win2.gesture() == "sec", "coller sans copie : rien ne change", "")
+                gc.CLIPBOARD = saved_clip
+                was_enabled = st2["enabled"].get()
+                win2.paste()
+                root.update()
+                check(st2["points"] == mark and win2.gesture() == "bars" and float(st2["bars"].get()) == 8.0,
+                      "copier / coller : la forme et le geste passent d'un reglage a l'autre (plages differentes)", str(st2["points"][:3]))
+                check(st2["enabled"].get() == was_enabled and st2["offset"].get() == 1.5 and before_paste != mark,
+                      "coller n'allume ni ne coupe l'automation et ne touche pas au decalage enregistre", "")
+                win.set_gesture("gate")
+                win.copy()
+                win2.paste()
+                check(win2.gesture() == "gate" and st2["gate"] == st["gate"] and float(st2["bars"].get()) == float(st["gate"]["phrase"]),
+                      "coller un Phrase hit : creneau et tour = phrase", str(st2["gate"]))
+                # bibliotheque
+                check(win.library_names()[:4] == list(cl.factory()), "bibliotheque : les formes d'origine d'abord", str(win.library_names()))
+                win.set_gesture("bars")
+                win.set_loop(2.0)
+                st["points"] = list(mark)
+                check(win.library_save("Ma montee") == "Ma montee" and "Ma montee" in cl.load(), "bibliotheque : enregistrer la courbe courante", str(cl.load().keys()))
+                st["points"] = [0.1] * 12
+                win.set_gesture("sec")
+                win.library_apply("Ma montee")
+                check(st["points"] == mark and win.gesture() == "bars" and float(st["bars"].get()) == 2.0, "bibliotheque : une forme enregistree se recharge avec son geste", win.gesture())
+                win.library_apply("Hit end of 8")
+                check(win.gesture() == "gate" and st["gate"] == {"phrase": 8, "last": 2.0}, "bibliotheque : une forme d'origine en creneau", str(st["gate"]))
+                win.library_apply("Slow drift")
+                check(win.gesture() == "sec" and float(st["period"].get()) == 60.0, "bibliotheque : une forme d'origine en secondes (periode 60)", win.gesture())
+                check(win.library_save("") is None and win.library_save("Rise 8 bars") is None, "bibliotheque : nom vide ou d'origine refuse, sans exception", "")
+                check(not win.library_apply("n'existe pas"), "bibliotheque : une forme inconnue ne fait rien", "")
+                check(win.library_delete("Ma montee") and not win.library_delete("Ma montee") and not win.library_delete("Rise 8 bars"), "bibliotheque : supprimer une fois, jamais une forme d'origine", "")
+                cl.LIBRARY_PATH.write_text("{pas du json", encoding="utf-8")
+                check(win.library_names() == list(cl.factory()), "bibliotheque : fichier abime = formes d'origine seulement", str(win.library_names()))
+                win.library_save("Autre")
+                win.rebuild_library_menu()
+                labels = [win.library_menu.entrycget(i, "label") for i in range(win.library_menu.index("end") + 1) if win.library_menu.type(i) in ("command", "cascade")]
+                check(labels[:4] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
+                      "bibliotheque : le menu liste les formes d'origine, les formes de l'utilisateur, Save current... et Delete", str(labels))
+                check({"Copy", "Paste"} <= set(win.buttons), "boutons Copy et Paste presents", str(list(win.buttons)))
+                win2.buttons["Close"].invoke()
+            finally:
+                cl.LIBRARY_PATH, gc.CLIPBOARD = old_lib, old_clip
+        win.buttons["Close"].invoke()
+    finally:
+        _curve_cleanup(tk, root)
+    # un panneau d'audio2wave (sans unite) : Free loop seulement, pas de rangee de gestes
+    lv, gc, root, mgr = _curve_harness(tk, with_unit=False)
+    try:
+        gc.install(lv)
+        mgr.open_editor("bg_rd_void")
+        root.update()
+        win = mgr.state["bg_rd_void"]["_window"]
+        check(win is not None and win.gesture_buttons == {} and list(win.fields) == ["sec"], "panneau d'audio2wave : pas de rangee de gestes, seulement Free loop", "")
+        check(win.points_buttons == {} and win.grid_buttons == {}, "panneau d'audio2wave : pas de rangee Points ni Grid (12 points, comme leur moteur)", "")
+        pst = mgr.state["bg_rd_void"]
+        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}, "period": 9999.0}
+        win.paste()
+        check(len(pst["points"]) == 12 and "unit" not in pst and "gate" not in pst and 0.3 <= float(pst["period"].get()) <= 400.0,
+              "panneau d'audio2wave : coller une courbe de 24 points en creneau la ramene a 12 points en secondes (periode bornee), sans creneau", f"{len(pst['points'])} {pst['period'].get()}")
+        gc.CLIPBOARD = None
+        win.buttons["Close"].invoke()
+    finally:
+        lv.AutomationManager.default_open_editor = None
+        _curve_cleanup(tk, root)
 
 
 def check_curve_modes() -> None:
@@ -19916,7 +20186,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -19929,9 +20199,9 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19955,7 +20225,7 @@ GROUPES = {
     # ~8 min : doodles, enregistrement, extraits
     "medias": ("check_doodles", "check_recording_render", "check_recorder", "check_highlights_audio", "check_clips", "check_bestof_engine"),
     "gui": ("check_icons", "check_masters", "check_safeguards", "check_randomizer", "check_fond_saveable", "check_skin", "check_scrollbar",
-            "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_params",
+            "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_curve_gestes", "check_params",
             "check_manager", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel"),
 }
 
@@ -20274,6 +20544,125 @@ def check_labels_pure() -> None:
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in lb.OLD_NAMES:
                     left.append(f"{path.name}:{node.lineno} {node.value!r}")
     check(not left, "interface : plus aucun ancien nom francais (Ondulation, Verrou, Routage...) comme libelle entier dans gui/ et les textes de core/", "; ".join(left[:12]) + (f" (+{len(left) - 12})" if len(left) > 12 else ""))
+
+
+def check_curve_gestes_pure() -> None:
+    print("Editeur de courbe par gestes (#349) : geste d'une entree, nombre de points, re-echantillonnage (core/automation.py)")
+    import math
+    from core import automation as au
+    g = au.gesture_of
+    check(g({}) == "sec" and g({"unit": "s"}) == "sec" and g({"points": [0.5] * 12, "period": 9.0}) == "sec",
+          "geste : une entree en secondes ou d'avant #266 = Free loop", "")
+    check(g({"unit": "bars", "bars": 4}) == "bars" and g({"unit": "bars", "gate": None}) == "bars",
+          "geste : unite en mesures sans creneau = Bars loop", "")
+    check(g({"unit": "bars", "gate": {"phrase": 8, "last": 2.0}}) == "gate" and g({"gate": {"phrase": 4, "last": 1.0}}) == "gate",
+          "geste : un creneau = Phrase hit", "")
+    check(au.GESTURES == ("sec", "bars", "gate") and au.POINTS_MIN == 2 and au.POINTS_MAX == 128, "geste : table des gestes et bornes de points", "")
+    p12 = [round(0.5 + 0.5 * math.sin(i * 0.7), 6) for i in range(12)]
+    up = au.resample_points(p12, 24)
+    check(len(up) == 24 and up[::2] == p12, "points : 12 -> 24 garde les points d'origine aux rangs pairs", str(up[:4]))
+    check(au.resample_points(up, 12) == p12, "points : 12 -> 24 -> 12 rend exactement la courbe d'origine", "")
+    check(au.resample_points([0.3] * 12, 48) == [0.3] * 48, "points : une courbe plate reste plate", "")
+    check(all(0.0 <= v <= 1.0 for v in au.resample_points([0.0, 1.0, 0.0, 1.0], 33)), "points : les valeurs restent entre 0 et 1", "")
+    check(len(au.resample_points(p12, 1)) == 2 and len(au.resample_points(p12, 500)) == 128, "points : le nombre demande est borne a 2..128", "")
+    same = au.resample_points(p12, 12)
+    check(same == p12 and same is not p12, "points : meme nombre = une copie", "")
+    # une courbe bouclee : la valeur entre le dernier point et le premier vient du cycle
+    check(abs(au.resample_points([0.0, 1.0], 4)[3] - 0.5) < 1e-9, "points : la courbe est bouclee (dernier point vers le premier)", str(au.resample_points([0.0, 1.0], 4)))
+    # merge_automation : de 2 a 128 points
+    key = next(iter(au.AUTOMATION_SPECS))
+    default = au.default_automation()[key]["points"]
+
+    def merged(points, v=au.CURVE_VERSION):
+        return au.merge_automation({key: {"points": points, "v": v, "enabled": True}})[key]["points"]
+    p24 = [round(i / 23, 6) for i in range(24)]
+    check(merged(p24) == p24, "merge : une courbe de 24 points est gardee", str(len(merged(p24))))
+    check(merged([0.2] * 128) == [0.2] * 128, "merge : 128 points acceptes", "")
+    check(merged([1.5, -3.0, 0.5]) == [1.0, 0.0, 0.5], "merge : les valeurs sont bornees a 0..1", "")
+    check(merged([0.5]) == default and merged([0.5] * 129) == default, "merge : 1 ou 129 points = courbe par defaut", "")
+    check(merged([0.5, "x", 0.5]) == default, "merge : un non-nombre fait retomber sur la courbe par defaut", "")
+    old = [0.1 * (i % 5) for i in range(12)]
+    check(merged(old, v=None) == au.legacy_to_full(key, old), "merge : une courbe d'avant la marque v est toujours convertie", "")
+    # entrees d'avant : memes valeurs qu'avant (scene d'avant #266, scene #266 avec decalage, scene en creneau)
+    before = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION}})[key]
+    check(g(before) == "sec" and "offset" not in before, "compat : une entree d'avant #266 s'ouvre en Free loop, sans champ en plus", str(before.keys()))
+    off = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 2, "offset": 1.5}})[key]
+    check(g(off) == "bars" and off["offset"] == 1.5, "compat : une entree en mesures avec decalage garde son decalage", str(off))
+    gat = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                     "gate": {"phrase": 8, "last": 2.0}}})[key]
+    check(g(gat) == "gate" and gat["gate"] == {"phrase": 8, "last": 2.0}, "compat : une entree en creneau s'ouvre en Phrase hit", str(gat))
+    # phase publiee par le moteur (curseur de lecture de la fenetre courbe)
+    import copy
+    import types
+    from core.barclock import cycle_phase
+    p = copy.deepcopy(gl.DEFAULT_PARAMS)
+    p["_automation"] = au.default_automation()
+    for entry in p["_automation"].values():
+        entry["enabled"] = False
+    entry = p["_automation"]["bg_hue"]
+    entry.update(enabled=True, period=8.0)
+    eng = au.AutomationEngine()
+    check(eng.phase == {}, "phase : vide avant le premier pas", str(eng.phase))
+    eng.step(p, 100.0)
+    eng.step(p, 102.0)
+    check(set(eng.phase) == {"bg_hue"} and abs(eng.phase["bg_hue"] - 0.25) < 1e-6, "phase : en secondes = (temps ecoule / periode) % 1, seulement pour les automations allumees", str(eng.phase))
+    entry.update(unit="bars", bars=4.0)
+    clock = types.SimpleNamespace(b=2.0, bpm=120.0)
+    eng.step(p, 103.0, clock=clock)
+    want = cycle_phase(2.0, 4.0, 0.0, 120.0)
+    check(abs(eng.phase["bg_hue"] - want) < 1e-9 and 0.0 < want < 1.0, "phase : en mesures = la phase du tour sur l'horloge musicale", f"{eng.phase} {want}")
+    entry["gate"] = {"phrase": 8, "last": 2.0}
+    eng.step(p, 104.0, clock=clock)
+    want = cycle_phase(2.0, 8.0, 0.0, 120.0)
+    check(abs(eng.phase["bg_hue"] - want) < 1e-9, "phase : en creneau = la phase dans la phrase", f"{eng.phase} {want}")
+    entry["enabled"] = False
+    eng.step(p, 105.0, clock=clock)
+    check(eng.phase == {}, "phase : une automation coupee n'a pas de phase", str(eng.phase))
+    p["auto_master"] = 0.0
+    entry["enabled"] = True
+    eng.step(p, 106.0, clock=clock)
+    check(eng.phase == {}, "phase : tout fige (auto_master = 0) = pas de phase", str(eng.phase))
+
+
+def check_curvelib_pure() -> None:
+    print("Bibliotheque de formes de courbe (#349) : core/curvelib.py")
+    import json
+    from core import automation as au
+    from core import curvelib as cl
+    check(cl.normalize_name("  ma   montee ") == "ma montee" and cl.normalize_name("   ") == "" and len(cl.normalize_name("x" * 90)) == 40,
+          "nom : espaces fusionnes et rognes, vide refuse, 40 caracteres au plus", repr(cl.normalize_name("  ma   montee ")))
+    raw = {"points": [0.0, 2.0, -1.0, 0.5], "unit": "bars", "bars": 4, "period": 9.0, "enabled": True, "offset": 1.5, "v": 2, "x": 1}
+    cleaned = cl.clean_entry(raw)
+    check(cleaned == {"points": [0.0, 1.0, 0.0, 0.5], "unit": "bars", "bars": 4.0, "period": 9.0},
+          "entree : points bornes, enabled / offset / v et le reste retires", str(cleaned))
+    check(cl.clean_entry({"points": [0.5]}) is None and cl.clean_entry({"points": [0.5] * 129}) is None and cl.clean_entry({}) is None
+          and cl.clean_entry("x") is None and cl.clean_entry({"points": [0.5, "a"]}) is None, "entree : sans 2..128 points valides = refusee", "")
+    gate = cl.clean_entry({"points": [0.5] * 12, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 2.0}})
+    check(gate["gate"] == {"phrase": 8, "last": 2.0}, "entree : un creneau valide est garde", str(gate))
+    bad = cl.clean_entry({"points": [0.5] * 12, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 8.0}, "period": -3})
+    check("gate" not in bad and "period" not in bad, "entree : un creneau invalide et une periode negative sont ecartes", str(bad))
+    shapes = cl.factory()
+    check(len(shapes) >= 4 and all(cl.clean_entry(e) == e for e in shapes.values()), "formes d'origine : chacune passe clean_entry inchangee", str(list(shapes)))
+    check(au.gesture_of(shapes["Hit end of 8"]) == "gate" and au.gesture_of(shapes["Rise 8 bars"]) == "bars" and au.gesture_of(shapes["Slow drift"]) == "sec",
+          "formes d'origine : le geste de chacune est le bon", "")
+    with tempfile.TemporaryDirectory() as tmp:
+        old_path = cl.LIBRARY_PATH
+        cl.LIBRARY_PATH = Path(tmp) / "sub" / "curve_library.json"
+        try:
+            check(cl.load() == {}, "fichier absent : bibliotheque vide", "")
+            check(cl.save("Ma montee", raw) == "Ma montee", "enregistrer rend le nom enregistre", "")
+            check(cl.load() == {"Ma montee": cleaned}, "aller-retour : la forme relue est l'entree nettoyee", str(cl.load()))
+            check(cl.save("  ", raw) is None and cl.save("Rise 8 bars", raw) is None and cl.save("Ok", {"points": [1.0]}) is None,
+                  "enregistrer refuse un nom vide, un nom d'origine, une entree invalide", "")
+            check(list(cl.all_shapes())[: len(shapes)] == list(shapes) and "Ma montee" in cl.all_shapes(), "toutes les formes : origine d'abord, puis l'utilisateur", "")
+            check(cl.delete("Ma montee") and not cl.delete("Ma montee") and not cl.delete("Rise 8 bars") and cl.load() == {}, "supprimer : une fois, jamais une forme d'origine", "")
+            for content in ("", "{pas du json", "[1, 2]", json.dumps({"A": "x", "B": {"points": [0.5]}, "C": {"points": [0.2, 0.8]}})):
+                cl.LIBRARY_PATH.write_text(content, encoding="utf-8")
+                loaded = cl.load()
+                check(isinstance(loaded, dict) and all(cl.clean_entry(e) == e for e in loaded.values()), "fichier abime : jamais d'exception, entrees valides seulement", repr(content[:20]))
+            check(list(cl.load()) == ["C"], "fichier partiel : seules les entrees valides sont gardees", str(cl.load()))
+        finally:
+            cl.LIBRARY_PATH = old_path
 
 
 def check_barclock_pure() -> None:

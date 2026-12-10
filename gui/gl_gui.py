@@ -1233,6 +1233,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     automation = gui_curve.curve_manager_class(live)(root, Tooltip, a2w.GUI_PANEL_BG, a2w.GUI_MUTED_FG, OVERLAY_COLOR)
     automation.value_reader = lambda key: gl.get_param(params, key)
     automation.clock_reader = lambda: s.status.get("auto_clock")      # horloge musicale du moteur (#266)
+    automation.phase_reader = lambda: s.status.get("auto_phase")      # ou en est chaque courbe dans son tour : curseur de lecture (#349)
     auto_vars: dict[str, tk.Variable] = {}
 
     def add_auto(z: Zone, r: int, key: str, var: tk.Variable) -> None:
