@@ -786,6 +786,16 @@ def check_gui() -> None:
                                       for rid in fx_ids for p in ru.pills[rid]),
                                   all(len(ru.pills.get(rid, [])) == 2 for rid in ("lg_pulse", "lg_jitter", "lg_glow", "lg_holo", "lg_melt", "lg_cells"))
                                   and all(len(ru.pills.get(rid, [])) == 1 for rid in ("bg_flash", "bg_scroll", "bg_sparkle", "breath", "hue")))
+            # #343 : « EFFETS SUR LE FOND » et « EFFETS SUR LE LOGO » : deux titres, deux couleurs de repere differentes
+            import theme as _th343
+            def _all343(w):
+                yield w
+                for ch in w.winfo_children():
+                    yield from _all343(ch)
+            bands343 = {w.cget("text"): str(w.cget("fg")).lower() for w in _all343(root) if w.winfo_class() == "Label"
+                        and w.cget("text") in ("EFFETS SUR LE FOND", "EFFETS SUR LE LOGO")}
+            out["fx_parts"] = (set(bands343) == {"EFFETS SUR LE FOND", "EFFETS SUR LE LOGO"}, bands343.get("EFFETS SUR LE FOND") == _th343.PART_BG.lower(),
+                               bands343.get("EFFETS SUR LE LOGO") == _th343.PART_LOGO.lower(), _th343.PART_BG.lower() != _th343.PART_LOGO.lower())
             c["bg_var"].set("pattern")                   # pire cas: bloc motif ouvert + effets du logo delies
             c["link_var"].set(0)
             root.update_idletasks()
@@ -1570,6 +1580,9 @@ def check_gui() -> None:
     check(out.get("x_library_view") == (True,) * 6,
           "bibliotheque (GUI, #265): menus Filtre et Tri de largeur fixe ; Favoris ne montre que les favoris, Tout et Recentes d'abord reviennent, rien ne se reconstruit si rien ne change",
           str(out.get("x_library_view")))
+    check(out.get("x_library_w") == (True,) * 5,
+          "bibliotheque (#344): une poignee sur son bord droit l'etire en largeur (bornes 180 a 700 px, la liste du set garde sa place) et la largeur est retenue (library_w)",
+          f"{out.get('x_library_w')} {out.get('x_library_w_dbg')}")
     check(out.get("x_library_tree") == (True,) * 7, "bibliotheque (GUI): favoris en tete, dossiers (dossier/nom), ranger / sortir d'un dossier, recherche, mise a jour sur place",
           str(out.get("x_library_tree")))
     check(out.get("x_library_update") == (True,) * 5,
@@ -1981,6 +1994,8 @@ def check_gui() -> None:
           and out.get("logo_pulse_cb") == ((0, 0), (1, 1)) and out.get("logo_pulse_int") is True,
           "effets du logo (delies): la section a aussi « Logo (pulse/contour) » et son curseur, qui partagent l'etat de ceux du fond (#197)",
           str((out.get("logo_pulse_row"), out.get("logo_pulse_cb"), out.get("logo_pulse_int"))))
+    check(out.get("fx_parts") == (True, True, True, True),
+          "effets (#343): « Effets sur le fond » et « Effets sur le logo » sont deux titres, chacun a sa couleur de repere (violet / ambre)", str(out.get("fx_parts")))
     check(out.get("route_pills") == (True, True, True), "routage (#198): pastilles a cote des 8 effets et des 6 reactions du logo, meme variable que le "
           "tableau de l'onglet Routage (motif du fond et globales : seulement dans l'onglet)",
           str(out.get("route_pills")))
@@ -9639,6 +9654,29 @@ def gui_expand_steps(c, s, out) -> None:
     kbtn, obtn = lib["kind_btn"], lib["order_btn"]
     out["x_library_view"] = (labels_k[:4] == ["Tout", "Favoris", "Dans le set", "Pas dans le set"], only_stars, back_all, stable,
                              kbtn.winfo_reqwidth() == w_kind and obtn.winfo_reqwidth() == w_order, str(kbtn.cget("text")).startswith("Tout"))
+    # largeur de la bibliotheque (#344) : une poignee sur son bord droit, glisser = elargir / retrecir, bornes, retenue dans library_w
+    grip344 = sc["panel_state"].get("lib_grip")
+    lib344 = sc["panel_state"]["lib"]["box"]
+    w0_344 = lib344.winfo_width()
+    out["x_library_w"] = (grip344 is not None,)
+    if grip344 is not None:
+        grip344.event_generate("<ButtonPress-1>", x=2, y=2, rootx=1000, rooty=0)
+        grip344.event_generate("<B1-Motion>", x=2, y=2, rootx=1060, rooty=0)
+        root.update()
+        w_up = lib344.winfo_width()
+        grip344.event_generate("<B1-Motion>", x=2, y=2, rootx=-5000, rooty=0)
+        root.update()
+        w_min = lib344.winfo_width()
+        grip344.event_generate("<B1-Motion>", x=2, y=2, rootx=9000, rooty=0)
+        root.update()
+        w_max = lib344.winfo_width()
+        grip344.event_generate("<ButtonRelease-1>", x=2, y=2)
+        root.update()
+        out["x_library_w"] = (True, w_up > w0_344, w_min == 180, w0_344 < w_max <= 700, int(params["library_w"]) == w_max)
+        out["x_library_w_dbg"] = (w0_344, w_up, w_min, w_max, params["library_w"], lib344.winfo_toplevel().winfo_width())
+        params["library_w"] = w0_344
+        sc["refresh_panel"](force=True)
+        root.update()
     live_mod = sys.modules["audio2wave_live"]
     asked_del = []
     real_confirm = live_mod.confirm_dialog
@@ -19650,7 +19688,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -19665,7 +19703,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_labels_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19903,6 +19941,84 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_routage_complet_pure() -> None:
+    """Routage audio (#342, pur) : TOUTES les lignes x TOUTES les sources x plusieurs dosages, on / off, rechargement, et chaque ligne branchee dans le moteur."""
+    print("-- routage : chaque ligne x chaque source x dosage, on / off, moteur (pur)")
+    import re
+    from core import audio_layers as al, routing as rt
+    from core.params import DEFAULT_PARAMS, coerce_params
+    lit = {**rt._PROBE, "rms": 0.4}
+    quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "beat": 0.0, "since_beat": al.NO_KICK, "hit": 0.0, "since_hit": al.NO_KICK, "snare": 0.0,
+             "since_snare": al.NO_KICK, "bands": [0.0] * 8, "band_rise": [0.0] * 8, "rms": 0.0,
+             "pulse_since": {g: al.NO_KICK for g in (*al.PULSE_GRIDS, *al.END_GRIDS)}}
+    bass_only, high_only = dict(quiet, bass=0.9), dict(quiet, high=0.9)
+    base = (0.3, 0.2, 0.1, 0.5)
+    lines = rt.routable()
+
+    def vec(state, rid, src=None, dose=None):
+        params = {}
+        if src is not None:
+            params[rt.source_key(rid)] = src
+        if dose is not None:
+            params[rt.dose_key(rid)] = dose
+        return rt.RouteBank().vector(0.0, state, params, rid, base, "tout", 0.0, 0.0)
+
+    mag = lambda v: max(v[0], v[1], v[2])
+    # 1. type de reactivite : chaque source fait reagir CHAQUE ligne ; « Rien » ne la fait jamais reagir
+    dead = [(r.id, s) for r in lines if rt.READS.get(r.id) for s in rt.ROUTE_SOURCES if s not in ("herite", "rien")
+            and not all(vec(lit, r.id, s)[c] > 0.0 for c in rt.READS[r.id])]
+    check(not dead, f"routage complet: les {len(lines)} lignes x {len(rt.ROUTE_SOURCES) - 2} sources reagissent quand le son est la", str(dead[:6]))
+    check(all(tuple(vec(lit, r.id, "rien")) == tuple(al.SILENT) for r in lines), "routage complet: la source « Rien » coupe toute reaction sur chaque ligne")
+    # 2. la source choisie est bien celle qui pilote (basses ne bougent pas aux aigus, et inversement ; kick sans kick = rien)
+    wrong = [(r.id, s) for r in lines if rt.READS.get(r.id)
+             for s, st, want in (("basses", bass_only, True), ("basses", high_only, False), ("aigus", high_only, True), ("aigus", bass_only, False), ("kick", quiet, False))
+             if (mag(vec(st, r.id, s)) > 0.0) != want]
+    check(not wrong, "routage complet: chaque ligne suit SA source (basses / aigus / kick), pas une autre", str(wrong[:6]))
+    # 3. dosage : 0 % = rien, 50 % = la moitie, 200 % = le double, pour chaque ligne et chaque source (herite comprise)
+    badd = []
+    for r in lines:
+        for s in rt.ROUTE_SOURCES:
+            m = {d: mag(vec(lit, r.id, s, d)) for d in (0.0, 0.5, 1.0, 2.0)}
+            if m[0.0] != 0.0 or abs(m[0.5] * 2 - m[1.0]) > 1e-9 or abs(m[2.0] - m[1.0] * 2) > 1e-9:
+                badd.append((r.id, s, m))
+    check(not badd, "routage complet: dosage de chaque ligne : 0 % rien, 50 % moitie, 200 % double (toutes sources)", str(badd[:3]))
+    # 4. l'onde de choc : l'instant de la derniere attaque vient de la source (kick / frappes...), jamais d'un niveau continu
+    since = {s: vec(lit, "bg_ripple", s)[3] for s in ("kick", "frappes", "snare")}
+    check(all(v < al.NO_KICK for v in since.values()), "routage complet: onde de choc sur kick / frappes / caisse claire = instant de l'attaque", str(since))
+    # 5. on / off : l'interrupteur de chaque ligne la grise, l'allumer la reveille
+    on_off = []
+    for r in lines:
+        p = dict(DEFAULT_PARAMS)
+        p.update(bg_mode="pattern", fx_link=0.0, fx_on=[1] * 5, fxl_on=[1] * 4, logo_pulse=1.0, logo_jitter=1.0, logo_glow=1.0, bg_react=1.0, holo_on=1.0, holo_react=1.0,
+                 melt_on=1.0, melt_react=1.0, cell_on=1.0, cell_react=1.0, breath_pulse=1.0, hue_spectrum=1.0, **{f"holo_{n}": 1.0 for n in rt.HALO_LINES})
+        if not rt.line_enabled(p, r.id):
+            on_off.append((r.id, "allumee mais grisee"))
+        off = dict(p)
+        if r.id in rt.FX_LINES:
+            idx = rt.FX_ON_INDEX[al.EFFECTS[rt.FX_LINES[r.id][1]]]
+            key = "fx_on" if r.layer == "bg" else "fxl_on"
+            off[key] = [0 if i == idx else 1 for i in range(5)]
+        elif r.id in ("lg_pulse", "lg_jitter", "lg_glow"):           # les trois reactions du logo : coupees par l'interrupteur « Logo (pulse/contour) »
+            off["fx_on"] = [1, 1, 1, 1, 0]
+        elif r.id in rt.VEC_GATES:
+            off[rt.VEC_GATES[r.id][-1]] = 0.0
+        if rt.line_enabled(off, r.id):
+            on_off.append((r.id, "coupee mais active"))
+    check(not on_off, "routage complet: on / off de chaque ligne (effet coupe ou reglage a 0 = ligne grisee, allume = active)", str(on_off[:4]))
+    # 6. sauvegarde et rechargement : source et dosage de chaque ligne reviennent a l'identique (scenes, presets)
+    saved = {}
+    for i, r in enumerate(lines):
+        saved[rt.source_key(r.id)] = rt.ROUTE_SOURCES[1 + i % (len(rt.ROUTE_SOURCES) - 1)]
+        saved[rt.dose_key(r.id)] = (0.0, 0.25, 1.5, 2.0)[i % 4]
+    back = coerce_params(dict(saved))
+    lost = [k for k, v in saved.items() if back.get(k) != v]
+    check(not lost, "routage complet: source et dosage de chaque ligne se rechargent a l'identique", str(lost[:4]))
+    # 7. chaque ligne routable est BRANCHEE dans le moteur (sinon son reglage ne ferait rien)
+    src = Path(ROOT, "engine", "render.py").read_text(encoding="utf-8")
+    unplugged = [r.id for r in lines if r.id not in rt.FX_LINES and f'line("{r.id}"' not in src and not (r.id.startswith("lg_holo_") and 'f"lg_holo_{hkey[5:]}"' in src)]
+    check(not unplugged and "routing.FX_LINES.items()" in src, "routage complet: chaque ligne est lue par le moteur (effets du shader, motif, logo, halo, globales)", str(unplugged))
 
 
 def check_labels_pure() -> None:
