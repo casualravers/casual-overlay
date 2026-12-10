@@ -879,10 +879,10 @@ def check_gui() -> None:
                 drawn_ = list(st_["points"])
                 painted_ = all(drawn_[i] > drawn_[i + 1] for i in range(n_ - 1))     # les points sautes sont peints en ligne droite
                 buttons_ = cw_.buttons
-                buttons_["Inverser"].invoke()
+                buttons_["Invert"].invoke()
                 inverted_ = abs(st_["points"][0] - 0.0) < 1e-9 and abs(st_["points"][-1] - 1.0) < 1e-9
                 auto.state["bg_rd_void"]["points"] = [0.4, 0.6] * (n_ // 2)
-                buttons_["Plein 0-100 %"].invoke()
+                buttons_["Fill 0-100"].invoke()
                 stretched_ = min(st_["points"]) == 0.0 and max(st_["points"]) == 1.0
                 was_ = st_["enabled"].get()
                 cw_.active.invoke()
@@ -891,40 +891,33 @@ def check_gui() -> None:
                 labels_ = [cv_.itemcget(i, "text") for i in cv_.find_all() if cv_.type(i) == "text"]
                 graded_ = any("100 %" in t and "1,00" in t for t in labels_) and any(t.strip().startswith("0 %") for t in labels_)
                 marked_ = auto.capture()["bg_rd_void"].get("v") == gl.CURVE_VERSION
-                buttons_["Fermer"].invoke()
+                buttons_["Close"].invoke()
                 root.update()
                 closed_ = st_["editor"] is None and not win_.winfo_exists()
                 out["curve_editor"] = (size_[0] >= 520 and size_[1] >= 240, len(tops_) == 1, painted_, inverted_, stretched_, toggled_, graded_, marked_, closed_)
             except Exception as exc_:
                 out["curve_editor"] = repr(exc_)
-            # #266 : mode « mesures » de la fenetre courbe (unite, tour, decalage, creneau, voyant), sauve / relu par capture / apply
+            # #266 / #349 : gestes « mesures » de la fenetre courbe (Bars loop, Phrase hit, voyant), sauves / relus par capture / apply
             try:
                 import types as _ty2
                 auto.open_editor("bg_rd_void")
                 root.update()
                 st2 = auto.state["bg_rd_void"]
                 cw2 = st2["_window"]
-                cw2.unit_buttons["bars"].invoke()
-                cw2.bar_choices["8"].invoke()
-                cw2.offset_scale.set(1.5)
+                cw2.set_gesture("bars")
+                cw2.set_loop(8.0)
+                st2["offset"].set(1.5)                                   # un decalage deja enregistre : plus dans l'interface, mais garde tel quel
                 got = auto.capture()["bg_rd_void"]
                 m_unit = (got.get("unit"), got.get("bars"), got.get("offset"), "gate" not in got)
-                cw2.gate_phrase.set("8 mesures")
-                cw2.gate_last.set("les 2 dernieres mesures")
-                cw2.apply_gate()
+                cw2.set_gesture("gate")
                 got = auto.capture()["bg_rd_void"]
                 m_gate = (got.get("gate"), got.get("unit"), got.get("bars"), got.get("offset"))
                 c["sync_automation_now"]()
                 m_sync = (params["_automation"]["bg_rd_void"].get("gate"), params["_automation"]["bg_rd_void"].get("unit"))
-                cw2.on_drag(_ty2.SimpleNamespace(x=gc_.PAD_L + 30, y=gc_.PAD_T + 30))                 # dessiner retire le creneau
+                pts_before = list(st2["points"])
+                cw2.on_drag(_ty2.SimpleNamespace(x=gc_.PAD_L + 30, y=gc_.PAD_T + 30))                 # en Phrase hit il n'y a rien a dessiner
                 cw2.on_release()
-                m_clear = (st2["gate"] is None, "gate" not in auto.capture()["bg_rd_void"])
-                cw2.bars_text.set("99")
-                cw2._entry_bars()
-                m_entry = float(st2["bars"].get())
-                cw2.bars_text.set("abc")
-                cw2._entry_bars()
-                m_entry2 = (float(st2["bars"].get()), cw2.bars_text.get())
+                m_clear = (st2["gate"] is not None, st2["points"] == pts_before)
                 texts = []
                 for info in (None, ("grille", 128.0), ("bpm", 127.5), ("perdu", 120.0)):
                     s.status["auto_clock"] = info
@@ -936,9 +929,9 @@ def check_gui() -> None:
                 m_old = (st2["unit"].get(), st2["gate"], float(st2["bars"].get()), float(st2["offset"].get()))
                 auto.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2, "offset": 1.0,
                                            "gate": {"phrase": 4, "last": 1.0}}})                          # scene sauvee en mesures, avec la fenetre ouverte
-                m_load = (st2["unit"].get(), st2["bars"].get(), st2["offset"].get(), st2["gate"], cw2.bars_text.get())
-                cw2.buttons["Fermer"].invoke()
-                out["curve_mesures"] = (m_unit, m_gate, m_sync, m_clear, m_entry, m_entry2, m_clock, m_old, m_load)
+                m_load = (st2["unit"].get(), st2["bars"].get(), st2["offset"].get(), st2["gate"], cw2.gesture())
+                cw2.buttons["Close"].invoke()
+                out["curve_mesures"] = (m_unit, m_gate, m_sync, m_clear, m_clock, m_old, m_load)
             except Exception as exc_:
                 out["curve_mesures"] = repr(exc_)
             c["auto_master_var"].set(0)
@@ -2028,12 +2021,12 @@ def check_gui() -> None:
           str(out.get("curve_editor")))
     cm_ = out.get("curve_mesures")
     gate_ = {"phrase": 8, "last": 2.0}
-    check(isinstance(cm_, tuple) and cm_[0] == ("bars", 8.0, 1.5, True) and cm_[1] == (gate_, "bars", 8.0, 0.0) and cm_[2] == (gate_, "bars"),
-          "fenetre courbe, mode mesures (#266) : unite, tour (1/4 a 32), decalage et creneau de fin de phrase sont ecrits par capture et arrivent dans params", str(cm_))
-    check(isinstance(cm_, tuple) and cm_[3] == (True, True) and cm_[4] == 32.0 and cm_[5] == (32.0, "32") and cm_[6] == (True,) * 4,
-          "fenetre courbe, mode mesures : dessiner retire le creneau, le champ du tour est borne (99 -> 32, texte invalide ignore), le voyant dit grille / BPM / perdu", str(cm_))
-    check(isinstance(cm_, tuple) and cm_[7] == ("s", None, 4.0, 0.0) and cm_[8] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "2"),
-          "fenetre courbe, mode mesures : une ancienne scene (sans champs) revient en secondes, une scene en mesures relue avec la fenetre ouverte", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[0] == ("bars", 8.0, 1.5, True) and cm_[1] == (gate_, "bars", 8.0, 1.5) and cm_[2] == (gate_, "bars"),
+          "fenetre courbe, gestes (#266 / #349) : unite, tour, decalage garde et creneau de fin de phrase sont ecrits par capture et arrivent dans params", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[3] == (True, True) and cm_[4] == (True,) * 4,
+          "fenetre courbe, Phrase hit : rien a dessiner (courbe et creneau intacts), le voyant dit grille / BPM / perdu", str(cm_))
+    check(isinstance(cm_, tuple) and cm_[5] == ("s", None, 4.0, 0.0) and cm_[6] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "gate"),
+          "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons")
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
@@ -12716,6 +12709,114 @@ def check_automation_plage() -> None:
           "presets: une ancienne courbe d'un preset overlay garde sa valeur (0,8 d'intensite)", str(v0["points"][0]))
 
 
+def _curve_harness(tk, with_unit: bool = True):
+    """Racine Tk + gestionnaire de courbes de casual-overlay (ou d'un panneau : sans unite) avec un reglage `bg_rd_void`, pour les tests de la fenetre."""
+    a2w_dir = str(Path(__file__).resolve().parent.parent / "sources" / "audio2wave")
+    gui_dir = str(Path(__file__).resolve().parent.parent / "gui")
+    for d in (a2w_dir, gui_dir):
+        if d not in sys.path:
+            sys.path.insert(0, d)
+    import audio2wave_live as lv
+    import gui_curve as gc
+    import skin
+    root = tk.Tk()
+    skin.install()
+    holder = tk.Frame(root)
+    holder.pack()
+    base = lv.AutomationManager if not with_unit else gc.curve_manager_class(lv)
+    mgr = base(root, lv.Tooltip, "#111111", "#888888", "#44aaff")
+    mgr.register(holder, "bg_rd_void", "Test", 0.0, 1.0)
+    return lv, gc, root, mgr
+
+
+def _curve_cleanup(tk, root) -> None:
+    for job in root.tk.splitlist(root.tk.call("after", "info")):
+        try:
+            root.after_cancel(job)
+        except tk.TclError:
+            pass
+    root.destroy()
+
+
+def check_curve_gestes() -> None:
+    """Fenetre de courbe par gestes (#349) : un geste = ses seuls reglages, deduit de l'entree, sans decalage ni bouton Appliquer."""
+    print("fenetre de courbe par gestes (#349)")
+    import tkinter as tk
+    from core import automation as au
+    lv, gc, root, mgr = _curve_harness(tk)
+    try:
+        st = mgr.state["bg_rd_void"]
+        win = mgr.open_editor("bg_rd_void")
+        root.update()
+        shown = lambda: [g for g, f in win.fields.items() if f.winfo_ismapped()]
+        check(win.gesture() == "sec" and shown() == ["sec"], "geste : une courbe neuve s'ouvre en Free loop, seul son champ est visible", f"{win.gesture()} {shown()}")
+        check(set(win.gesture_buttons) == {"sec", "bars", "gate"} and bool(str(win.gesture_text.cget("text")).strip()),
+              "geste : trois boutons et une phrase qui dit a quoi sert le geste", str(list(win.gesture_buttons)))
+        check(not hasattr(win, "offset_scale") and "Apply" not in win.buttons and not hasattr(win, "apply_gate"),
+              "plus de decalage ni de bouton Appliquer dans l'interface", "")
+        size0 = (win.win.winfo_reqwidth(), win.win.winfo_reqheight())
+        sizes = []
+        for g in ("bars", "gate", "sec"):
+            win.set_gesture(g)
+            root.update()
+            sizes.append((g, shown(), (win.win.winfo_reqwidth(), win.win.winfo_reqheight())))
+        check([s[1] for s in sizes] == [["bars"], ["gate"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
+        check(all(s[2] == size0 for s in sizes), "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas)", str(sizes))
+        # donnees ecrites
+        win.set_gesture("bars")
+        win.set_loop(2.0)
+        got = mgr.capture()["bg_rd_void"]
+        check((got["unit"], got["bars"], "gate" not in got) == ("bars", 2.0, True), "Bars loop : unit = bars, tour en mesures, pas de creneau", str(got))
+        win.set_gesture("gate")
+        got = mgr.capture()["bg_rd_void"]
+        check(got["gate"] == {"phrase": 8, "last": 2.0} and got["unit"] == "bars" and got["bars"] == 8.0, "Phrase hit : phrase 8 / partie haute 2 par defaut, tour = phrase", str(got))
+        win.set_phrase(16)
+        win.set_hit(4.0)
+        check(mgr.capture()["bg_rd_void"]["gate"] == {"phrase": 16, "last": 4.0} and float(st["bars"].get()) == 16.0, "Phrase hit : phrase 16 et partie haute 4", str(st["gate"]))
+        win.set_phrase(4)
+        check(st["gate"] == {"phrase": 4, "last": 2.0}, "Phrase hit : une phrase plus courte ramene la partie haute a une valeur valide", str(st["gate"]))
+        win.set_hit(8.0)
+        check(st["gate"]["last"] == 2.0, "Phrase hit : une partie haute >= la phrase est ramenee a la plus grande valide", str(st["gate"]))
+        pts = list(st["points"])
+        win.set_gesture("bars")
+        check("gate" not in mgr.capture()["bg_rd_void"] and st["points"] == pts, "changer de geste retire le creneau et garde les points", "")
+        win.set_gesture("gate")
+        check(st["gate"] == {"phrase": 4, "last": 2.0}, "revenir a Phrase hit retrouve la phrase et la partie haute choisies avant", str(st["gate"]))
+        before = list(st["points"])
+        win.on_drag(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
+        win.on_release()
+        check(st["points"] == before and st["gate"] is not None, "Phrase hit : dessiner ne change ni la courbe ni le creneau (rien a dessiner)", "")
+        # donnees d'avant : le bon geste, sans migration, decalage garde a l'identique
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})
+        root.update()
+        check(win.gesture() == "sec" and shown() == ["sec"], "entree d'avant #266 : Free loop", f"{win.gesture()} {shown()}")
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2, "offset": 1.5}})
+        root.update()
+        check(win.gesture() == "bars" and shown() == ["bars"], "entree #266 en mesures : Bars loop", win.gesture())
+        win.set_gesture("gate")
+        win.set_gesture("sec")
+        check(mgr.capture()["bg_rd_void"]["offset"] == 1.5, "un decalage deja enregistre est reecrit a l'identique apres un changement de geste", str(mgr.capture()["bg_rd_void"]))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 2.0}}})
+        root.update()
+        check(win.gesture() == "gate" and shown() == ["gate"], "entree en creneau, fenetre ouverte pendant le chargement : Phrase hit", win.gesture())
+        check(au.gesture_of(mgr.capture()["bg_rd_void"]) == "gate", "le geste lu dans la capture est celui de la fenetre", "")
+        win.buttons["Close"].invoke()
+    finally:
+        _curve_cleanup(tk, root)
+    # un panneau d'audio2wave (sans unite) : Free loop seulement, pas de rangee de gestes
+    lv, gc, root, mgr = _curve_harness(tk, with_unit=False)
+    try:
+        gc.install(lv)
+        mgr.open_editor("bg_rd_void")
+        root.update()
+        win = mgr.state["bg_rd_void"]["_window"]
+        check(win is not None and win.gesture_buttons == {} and list(win.fields) == ["sec"], "panneau d'audio2wave : pas de rangee de gestes, seulement Free loop", "")
+        win.buttons["Close"].invoke()
+    finally:
+        lv.AutomationManager.default_open_editor = None
+        _curve_cleanup(tk, root)
+
+
 def check_curve_modes() -> None:
     """Les courbes des panneaux d'audio2wave (Live, Ridge, Snap) s'ouvrent aussi dans la fenetre de casual-overlay (gui_curve)."""
     print("fenetre de courbe des panneaux Live / Ridge / Snap")
@@ -19765,7 +19866,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure",
 )
@@ -19791,7 +19892,7 @@ GROUPES = {
     # ~8 min : doodles, enregistrement, extraits
     "medias": ("check_doodles", "check_recording_render", "check_recorder", "check_highlights_audio", "check_clips", "check_bestof_engine"),
     "gui": ("check_icons", "check_masters", "check_safeguards", "check_randomizer", "check_fond_saveable", "check_skin", "check_scrollbar",
-            "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_params",
+            "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_curve_gestes", "check_params",
             "check_manager", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel"),
 }
 
