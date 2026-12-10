@@ -20216,7 +20216,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -20231,7 +20231,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -20671,6 +20671,96 @@ def check_curve_gestes_pure() -> None:
     check(status == {"msg": "x", "phase": 4} and set(au.AUTO_STATUS_KEYS) == {"auto_clock", "auto_phase", "auto_audio"},
           "mineur : clear_status retire les publications d'automation et rien d'autre", str(status))
     au.clear_status(status)
+
+
+def check_automod_pure() -> None:
+    print("Modulation audio et evenements des automations (#349) : core/automod.py")
+    import math
+    from core import automod as am
+    from core.audio_layers import layer_levels
+    check(am.MOD_SOURCES == ("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare") and am.MOD_MODES == ("mul", "add")
+          and am.EVENT_SOURCES == ("kick", "drop", "build", "snare") and am.TRIGGER_LENGTHS == (0.25, 0.5, 1.0, 2.0, 4.0), "tables : sources, modes, evenements, durees", "")
+    # modulation
+    check(am.apply_mod(0.6, 0.3, "mul", 0.0) == 0.6 and am.apply_mod(0.6, 0.3, "add", 0.0) == 0.6, "modulation : profondeur 0 = aucun effet (mul et add)", "")
+    check(am.apply_mod(0.8, 0.0, "mul", 1.0) == 0.0 and abs(am.apply_mod(0.8, 1.0, "mul", 1.0) - 0.8) < 1e-12 and abs(am.apply_mod(0.8, 0.5, "mul", 1.0) - 0.4) < 1e-12,
+          "modulation mul : profondeur 1 = courbe x niveau", "")
+    check(abs(am.apply_mod(0.8, 0.5, "mul", 0.5) - 0.8 * 0.75) < 1e-12, "modulation mul : (1 - profondeur + profondeur x niveau)", "")
+    check(am.apply_mod(0.8, 0.5, "add", 1.0) == 1.0 and abs(am.apply_mod(0.2, 0.5, "add", 0.5) - 0.45) < 1e-12, "modulation add : v + profondeur x niveau, borne a 1", "")
+    check(am.apply_mod(0.4, 0.5, "inconnu", 1.0) == 0.4 and 0.0 <= am.apply_mod(2.0, 3.0, "add", 5.0) <= 1.0 and am.apply_mod(-1.0, -1.0, "mul", 1.0) == 0.0,
+          "modulation : mode inconnu = identite, valeurs hors 0..1 bornees", "")
+    # niveaux d'une source
+    st = {"bass": 0.7, "mid": 0.4, "high": 0.2, "beat": 0.9, "since_beat": 0.05, "hit": 0.3, "since_hit": 0.1, "snare": 0.6, "since_snare": 0.2}
+    check(am.mod_level(st, "basses") == layer_levels(st, "basses")[0] == 0.7 and am.mod_level(st, "aigus") == 0.2 and am.mod_level(st, "mediums") == 0.4,
+          "niveau : basses / mediums / aigus suivent leur bande", str([am.mod_level(st, s) for s in ("basses", "mediums", "aigus")]))
+    check(am.mod_level(st, "kick") == 0.9 and am.mod_level(st, "frappes") == 0.3 and am.mod_level(st, "snare") == 0.6, "niveau : kick, frappes et caisse claire suivent leur attaque", "")
+    check(am.mod_level(st, "tout") == 0.9, "niveau : tout = le plus fort de grave, aigu et attaque", str(am.mod_level(st, "tout")))
+    check(am.mod_level({}, "basses") == 0.0 and am.mod_level(st, "inconnue") == 0.0 and am.mod_level({"bass": 5.0}, "basses") == 1.0, "niveau : etat vide ou source inconnue = 0, borne a 1", "")
+    # compteurs d'evenements
+    ec = am.EventCounters()
+    seq = [0.5, 0.6, 0.7, 0.02, 0.1, 0.2, 0.03]
+    counts = [ec.update({"since_beat": v}, {})["kick"] for v in seq]
+    check(counts == [0, 0, 0, 1, 1, 1, 2], "evenements : un kick = une baisse de since_beat, la premiere image ne compte pas", str(counts))
+    ec = am.EventCounters()
+    ec.update({"since_beat": 5.0, "since_snare": 9.0}, {})
+    out = ec.update({"since_beat": 0.01, "since_snare": 0.02}, {})
+    check(out["kick"] == 1 and out["snare"] == 1, "evenements : kick et caisse claire dans la meme image = un de chaque", str(out))
+    out = ec.update({"since_beat": 0.01}, {})
+    check(out["kick"] == 1, "evenements : since_beat qui ne baisse pas (egal) ne compte pas", str(out))
+    ec = am.EventCounters()
+    outs = [ec.update({}, {"drop_fx": v})["drop"] for v in (3, 3, 4, 4, 0, 1)]
+    check(outs == [0, 0, 1, 1, 1, 2], "evenements : drop = le compteur drop_fx augmente (un compteur qui recule se resynchronise sans compter)", str(outs))
+    ec = am.EventCounters()
+    outs = [ec.update({}, {"build": v})["build"] for v in (0.0, 0.2, 0.5, 0.0, 0.1)]
+    check(outs == [0, 1, 1, 1, 2], "evenements : une montee = build passe de 0 a plus de 0", str(outs))
+    first = am.EventCounters().update({"since_beat": 0.0, "since_snare": 0.0}, {"drop_fx": 9, "build": 0.7})
+    check(first == {"kick": 0, "snare": 0, "drop": 0, "build": 0}, "evenements : premiere image = aucun evenement, meme avec un drop et une montee deja la", str(first))
+    check(am.EventCounters().update({}, {}) == {"kick": 0, "snare": 0, "drop": 0, "build": 0}, "evenements : etat et reglages vides = rien", "")
+    # entrees de l'etat du rendu
+    levels, events = am.audio_inputs(st, {"drop_fx": 0}, am.EventCounters())
+    check(set(levels) == set(am.MOD_SOURCES) and set(events) == {"kick", "snare", "drop", "build"} and levels["kick"] == 0.9, "audio_inputs : un niveau par source, un compteur par evenement", str(levels))
+    # enveloppe
+    env = am.Envelope()
+    seq = [(0, 0.0), (0, 0.5), (1, 1.0), (1, 1.25), (1, 1.6), (1, 2.1), (1, 2.5)]
+    got = [env.update(c, t, 1.0, False) for c, t in seq]
+    check(got[0] is None and got[1] is None and got[2] == 0.0 and abs(got[3] - 0.25) < 1e-9 and abs(got[4] - 0.6) < 1e-9 and got[5] is None and got[6] is None,
+          "enveloppe : repos, depart sur l'evenement, fraction qui avance, retour au repos a la fin", str(got))
+    env = am.Envelope()
+    env.update(0, 0.0, 1.0, False)
+    env.update(1, 1.0, 1.0, False)
+    ignored = env.update(2, 1.5, 1.0, False)
+    check(abs(ignored - 0.5) < 1e-9, "enveloppe : un evenement en cours est ignore sans retrigger (elle continue)", str(ignored))
+    env = am.Envelope()
+    env.update(0, 0.0, 1.0, True)
+    env.update(1, 1.0, 1.0, True)
+    restarted = env.update(2, 1.5, 1.0, True)
+    check(restarted == 0.0, "enveloppe : avec retrigger un evenement en cours la relance", str(restarted))
+    env = am.Envelope()
+    env.update(5, 0.0, 1.0, False)
+    check(env.update(2, 0.1, 1.0, False) is None and env.update(3, 0.2, 1.0, False) == 0.0, "enveloppe : un compteur qui recule se resynchronise sans depart, le suivant demarre", "")
+    env = am.Envelope()
+    env.update(0, 0.0, 0.25, False)
+    env.update(1, 0.0, 0.25, False)
+    check(env.update(1, 0.3, 0.25, False) is None, "enveloppe : une duree courte se termine", "")
+    check(am.envelope_value([0.0, 1.0, 0.0], 0.5) == 1.0 and am.envelope_value([0.0, 1.0, 0.0], 1.0) == 0.0 and am.envelope_value([0.0, 1.0, 0.0], 0.0) == 0.0
+          and abs(am.envelope_value([0.0, 1.0, 0.0], 0.25) - 0.5) < 1e-12 and am.envelope_value([0.2, 0.8], 7.0) == 0.8, "enveloppe ouverte : interpolation sur n - 1 intervalles, bornee", "")
+
+    def old_formula(points, phase):
+        n = len(points)
+        pos = (phase % 1.0) * n
+        i0, frac = int(pos) % n, pos - int(pos)
+        return points[i0] + (points[(i0 + 1) % n] - points[i0]) * frac
+    pts = [round(0.5 + 0.5 * math.sin(i * 1.3), 6) for i in range(12)]
+    check(all(am.loop_value(pts, k / 997.0) == old_formula(pts, k / 997.0) for k in range(2500)), "loop_value : identique a l'interpolation bouclee d'origine (2500 phases)", "")
+    # validation des champs
+    check(am.clean_mod({"src": "basses", "mode": "mul", "depth": 0.4, "x": 1}) == {"src": "basses", "mode": "mul", "depth": 0.4}
+          and am.clean_mod({"src": "basses", "mode": "add", "depth": 7})["depth"] == 1.0 and am.clean_mod({"src": "basses", "mode": "mul", "depth": 0})["depth"] == 0.0,
+          "mod : champs valides gardes, profondeur bornee (une profondeur nulle est gardee)", "")
+    check(am.clean_mod({"src": "x", "mode": "mul", "depth": 0.5}) is None and am.clean_mod({"src": "kick", "mode": "?", "depth": 0.5}) is None and am.clean_mod("x") is None
+          and am.clean_mod({"src": "kick", "mode": "mul", "depth": "a"}) is None and am.clean_mod({"src": "kick", "mode": "mul"}) is None, "mod : invalide = None", "")
+    check(am.clean_trigger({"src": "drop", "length": 2, "retrigger": True}) == {"src": "drop", "length": 2.0, "retrigger": True}
+          and am.clean_trigger({"src": "kick", "length": 0.5})["retrigger"] is False, "trigger : champs valides, retrigger faux par defaut", "")
+    check(am.clean_trigger({"src": "basses", "length": 1}) is None and am.clean_trigger({"src": "kick", "length": 99}) is None and am.clean_trigger({"src": "kick", "length": 0.01}) is None
+          and am.clean_trigger({"src": "kick"}) is None and am.clean_trigger(None) is None, "trigger : source inconnue ou duree hors 0,1..8 s = None", "")
 
 
 def check_curvelib_pure() -> None:
