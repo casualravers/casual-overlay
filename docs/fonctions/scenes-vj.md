@@ -33,7 +33,10 @@ visuel d'audio2wave, il ne le complete pas) :
   premieres ; les suivantes n'ont pas de touche F mais ont leur bouton dans la barre).
 - **Dossiers de la bibliotheque** : un dossier est le prefixe du nom (`club/neon`, un seul niveau ; `scene_folder`, `library_tree`), deplacement a la
   main par « Ranger » (clic droit). **Rangement automatique par type de fond (#241)** : `scenes.fond_folder(scene)` (palette du fond genere `duo` /
-  `test` / `stochastique` / `labyrinthe`, `video`, ou mode d'audio2wave `live` / `snap` / `ridge` / `sphere` ; repli `fond` / `live`) et
+  `test` / `stochastique` / `labyrinthe`, `video`, ou mode d'audio2wave `live` / `snap` / `ridge` / `sphere` ; repli `background` / `live`). **Dossiers en anglais
+  (#269)** : le dossier d'une palette est son nom affiche en minuscules (`noise field/`, `coral/`, repli `background/`, via `core/labels.py` ; la valeur enregistree de la palette ne
+  change pas) ; `SceneBook._load` relit un fichier d'avant (`stochastique/`, `labyrinthe/`, `fond/`) avec les nouveaux dossiers (`OLD_FOLDERS`), les sets suivent, un nom deja pris garde
+  l'ancien dossier, le fichier est reecrit au prochain enregistrement. Test : « dossiers en anglais (#269) ». Et
   `scenes.auto_name(nom, scene)` (`neon` -> `snap/neon`, un nom deja range est respecte). `capture_scene_now` range une scene **nouvelle** si le
   reglage de salle `scene_auto_folder` est actif (**actif par defaut**, case « Ranger auto » dans l'en-tete de la bibliotheque ; jamais capture
   par une scene) ; une mise a jour (nom deja connu) ne bouge pas. Bouton « Ranger par type » = `SceneBook.organize()` : seules les scenes **a la

@@ -8390,13 +8390,13 @@ def check_sets_pure(sc, tmp) -> None:
           and sc.library_tree(fl, order="type")["root"] == ["zeta", "Alpha"] and sc.library_tree(fl, order="type")["folders"]["club"] == ["club/neon", "club/Acid"]
           and sc.library_tree(fl, order="nimporte")["root"] == ["Alpha", "zeta"],
           "bibliotheque: tri Recentes (ordre de la bibliotheque inverse), Type de fond, tri inconnu = nom", str(sc.library_tree(fl, order="recent")))
-    check(sc.library_kinds(fl) == ["duo", "labyrinthe", "snap", "video"] and sc.library_kinds([]) == [],
+    check(sc.library_kinds(fl) == ["coral", "duo", "snap", "video"] and sc.library_kinds([]) == [],
           "bibliotheque: types de fond presents (pour le menu Filtre)", str(sc.library_kinds(fl)))
     # rangement automatique par type de fond (#241) : le dossier est le prefixe du nom
-    check(sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "stochastique"}}) == "stochastique"
-          and sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "labyrinthe"}}) == "labyrinthe"
+    check(sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "stochastique"}}) == "noise field"
+          and sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "labyrinthe"}}) == "coral"
           and sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "duo"}}) == "duo"
-          and sc.fond_folder({"bg": "pattern", "fond": {}}) == "fond" and sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "x"}}) == "fond"
+          and sc.fond_folder({"bg": "pattern", "fond": {}}) == "background" and sc.fond_folder({"bg": "pattern", "fond": {"bg_palette": "x"}}) == "background"
           and sc.fond_folder({"bg": "video"}) == "video"
           and [sc.fond_folder({"bg": "live", "mode": m}) for m in ("live", "snap", "ridge", "sphere")] == ["live", "snap", "ridge", "sphere"]
           and sc.fond_folder({"bg": "live", "mode": None}) == "live" and sc.fond_folder({"bg": "live", "mode": "inconnu"}) == "live"
@@ -8414,11 +8414,29 @@ def check_sets_pure(sc, tmp) -> None:
     obook.put({"name": "ridge/vague", "bg": "live", "mode": "ridge", "overlay": {}})            # prend la place du rangement de « vague »
     n_moved, n_kept = obook.organize()
     names_o = obook.names()
-    check(n_moved == 3 and n_kept == 1 and {"snap/neon", "video/ciel", "stochastique/points", "club/acid", "snap/neon2", "ridge/vague", "vague"} <= set(names_o)
+    check(n_moved == 3 and n_kept == 1 and {"snap/neon", "video/ciel", "noise field/points", "club/acid", "snap/neon2", "ridge/vague", "vague"} <= set(names_o)
           and "neon" not in names_o and "ciel" not in names_o,
           "rangement auto: seules les scenes de la racine sont rangees, un dossier de l'utilisateur est intact, un nom deja pris laisse la scene a la racine",
           str(sorted(names_o)))
     check(obook.organize() == (0, 1), "rangement auto: relancer ne change plus rien (la scene en collision reste signalee)")
+    # dossiers automatiques en anglais (#269) : un fichier d'avant (stochastique / labyrinthe / fond) est relu avec les nouveaux noms, les sets suivent
+    import json
+    old_path = tmp.with_name("old_folders.json")
+    mk = lambda n: {"name": n, "bg": "live", "mode": "snap", "overlay": {}}
+    old_path.write_text(json.dumps({"version": 2, "scenes": [mk("stochastique/Points"), mk("labyrinthe/Losange RD"), mk("fond/Vieux"), mk("club/neon"), mk("snap/x"),
+                                                              mk("coral/Pris"), mk("labyrinthe/Pris")],
+                                    "sets": [{"name": "S", "entries": [{"scene": "labyrinthe/Losange RD"}, {"scene": "stochastique/points"}, {"scene": "labyrinthe/Pris"}]}],
+                                    "active_set": "S"}), encoding="utf-8")
+    fbook = sc.SceneBook(lambda: old_path)
+    fnames = fbook.names()
+    check(fnames == ["noise field/Points", "coral/Losange RD", "background/Vieux", "club/neon", "snap/x", "coral/Pris", "labyrinthe/Pris"]
+          and fbook.row_names() == ["coral/Losange RD", "noise field/Points", "labyrinthe/Pris"],
+          "dossiers en anglais (#269): stochastique -> noise field, labyrinthe -> coral, fond -> background ; les sets suivent (meme sans casse), un dossier de l'utilisateur est intact, "
+          "un nom deja pris garde son ancien dossier", str((fnames, fbook.row_names())))
+    fbook.rename_scene("club/neon", "club/neon2")                      # une ecriture : le fichier est reecrit avec les nouveaux noms
+    check("stochastique/Points" not in old_path.read_text(encoding="utf-8") and "noise field/Points" in old_path.read_text(encoding="utf-8")
+          and sc.SceneBook(lambda: old_path).names() == fnames[:3] + ["club/neon2"] + fnames[4:],
+          "dossiers en anglais (#269): relire un fichier deja migre ne change rien")
     sbook = sc.SceneBook(lambda: tmp.with_name("stars.json"))
     sbook.put({"name": "S1", "bg": "live", "overlay": {}})
     check(sbook.set_star("S1", True) and sbook.get("S1").get("star") is True and sbook.set_star("S1", False) and "star" not in sbook.get("S1")
