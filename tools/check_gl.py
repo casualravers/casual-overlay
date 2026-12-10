@@ -12852,6 +12852,67 @@ def check_curve_gestes() -> None:
         check(len(st["points"]) == 3, "recharger une courbe de 3 points la garde aussi", str(len(st["points"])))
         mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 500, "period": 9.0}})
         check(len(st["points"]) == 3, "une courbe de 500 points est refusee (la courbe en place reste)", str(len(st["points"])))
+        # ---- 4.3 : copier, coller, bibliotheque
+        from core import curvelib as cl
+        with tempfile.TemporaryDirectory() as tmp:
+            old_lib, old_clip = cl.LIBRARY_PATH, gc.CLIPBOARD
+            cl.LIBRARY_PATH = Path(tmp) / "curve_library.json"
+            try:
+                mgr.register(tk.Frame(root), "bg_hue", "Other", 0.0, 360.0)
+                st2 = mgr.state["bg_hue"]
+                st2["offset"].set(1.5)
+                win2 = mgr.open_editor("bg_hue")
+                root.update()
+                mark = [round(i / 11, 6) for i in range(12)]
+                st["points"] = list(mark)
+                win.set_gesture("bars")
+                win.set_loop(8.0)
+                win.copy()
+                before_paste = list(st2["points"])
+                gc.CLIPBOARD, saved_clip = None, gc.CLIPBOARD
+                win2.paste()
+                check(st2["points"] == before_paste and win2.gesture() == "sec", "coller sans copie : rien ne change", "")
+                gc.CLIPBOARD = saved_clip
+                was_enabled = st2["enabled"].get()
+                win2.paste()
+                root.update()
+                check(st2["points"] == mark and win2.gesture() == "bars" and float(st2["bars"].get()) == 8.0,
+                      "copier / coller : la forme et le geste passent d'un reglage a l'autre (plages differentes)", str(st2["points"][:3]))
+                check(st2["enabled"].get() == was_enabled and st2["offset"].get() == 1.5 and before_paste != mark,
+                      "coller n'allume ni ne coupe l'automation et ne touche pas au decalage enregistre", "")
+                win.set_gesture("gate")
+                win.copy()
+                win2.paste()
+                check(win2.gesture() == "gate" and st2["gate"] == st["gate"] and float(st2["bars"].get()) == float(st["gate"]["phrase"]),
+                      "coller un Phrase hit : creneau et tour = phrase", str(st2["gate"]))
+                # bibliotheque
+                check(win.library_names()[:4] == list(cl.factory()), "bibliotheque : les formes d'origine d'abord", str(win.library_names()))
+                win.set_gesture("bars")
+                win.set_loop(2.0)
+                st["points"] = list(mark)
+                check(win.library_save("Ma montee") == "Ma montee" and "Ma montee" in cl.load(), "bibliotheque : enregistrer la courbe courante", str(cl.load().keys()))
+                st["points"] = [0.1] * 12
+                win.set_gesture("sec")
+                win.library_apply("Ma montee")
+                check(st["points"] == mark and win.gesture() == "bars" and float(st["bars"].get()) == 2.0, "bibliotheque : une forme enregistree se recharge avec son geste", win.gesture())
+                win.library_apply("Hit end of 8")
+                check(win.gesture() == "gate" and st["gate"] == {"phrase": 8, "last": 2.0}, "bibliotheque : une forme d'origine en creneau", str(st["gate"]))
+                win.library_apply("Slow drift")
+                check(win.gesture() == "sec" and float(st["period"].get()) == 60.0, "bibliotheque : une forme d'origine en secondes (periode 60)", win.gesture())
+                check(win.library_save("") is None and win.library_save("Rise 8 bars") is None, "bibliotheque : nom vide ou d'origine refuse, sans exception", "")
+                check(not win.library_apply("n'existe pas"), "bibliotheque : une forme inconnue ne fait rien", "")
+                check(win.library_delete("Ma montee") and not win.library_delete("Ma montee") and not win.library_delete("Rise 8 bars"), "bibliotheque : supprimer une fois, jamais une forme d'origine", "")
+                cl.LIBRARY_PATH.write_text("{pas du json", encoding="utf-8")
+                check(win.library_names() == list(cl.factory()), "bibliotheque : fichier abime = formes d'origine seulement", str(win.library_names()))
+                win.library_save("Autre")
+                win.rebuild_library_menu()
+                labels = [win.library_menu.entrycget(i, "label") for i in range(win.library_menu.index("end") + 1) if win.library_menu.type(i) in ("command", "cascade")]
+                check(labels[:4] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
+                      "bibliotheque : le menu liste les formes d'origine, les formes de l'utilisateur, Save current... et Delete", str(labels))
+                check({"Copy", "Paste"} <= set(win.buttons), "boutons Copy et Paste presents", str(list(win.buttons)))
+                win2.buttons["Close"].invoke()
+            finally:
+                cl.LIBRARY_PATH, gc.CLIPBOARD = old_lib, old_clip
         win.buttons["Close"].invoke()
     finally:
         _curve_cleanup(tk, root)
@@ -12864,6 +12925,12 @@ def check_curve_gestes() -> None:
         win = mgr.state["bg_rd_void"]["_window"]
         check(win is not None and win.gesture_buttons == {} and list(win.fields) == ["sec"], "panneau d'audio2wave : pas de rangee de gestes, seulement Free loop", "")
         check(win.points_buttons == {} and win.grid_buttons == {}, "panneau d'audio2wave : pas de rangee Points ni Grid (12 points, comme leur moteur)", "")
+        pst = mgr.state["bg_rd_void"]
+        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}, "period": 9999.0}
+        win.paste()
+        check(len(pst["points"]) == 12 and "unit" not in pst and "gate" not in pst and 0.3 <= float(pst["period"].get()) <= 400.0,
+              "panneau d'audio2wave : coller une courbe de 24 points en creneau la ramene a 12 points en secondes (periode bornee), sans creneau", f"{len(pst['points'])} {pst['period'].get()}")
+        gc.CLIPBOARD = None
         win.buttons["Close"].invoke()
     finally:
         lv.AutomationManager.default_open_editor = None

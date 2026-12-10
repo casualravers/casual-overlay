@@ -23,6 +23,7 @@ import tkinter as tk
 import skin
 import theme as T
 from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, _merge_bars, gesture_of, resample_points
+from core import curvelib
 from core.barclock import gate_value
 from core.labels import label as ui_name
 
@@ -44,6 +45,7 @@ LIVE_MS = 100                                    # rafraichissement : valeur act
 GRID_STEPS = (0, 25, 50, 75, 100)
 SPEED_LEN = 320
 IDLE_TEXT = "Clique ou glisse dans le cadre pour dessiner la courbe."
+CLIPBOARD: dict | None = None                    # presse-papier de courbe (Copy / Paste) : en memoire seulement, partage par toutes les fenetres
 
 
 def _mix(a: str, b: str, t: float) -> str:
@@ -69,6 +71,38 @@ def grid_marks(gesture: str, bars: float, phrase: int, period: float) -> list[tu
     if gesture == "gate":
         return [(i / phrase, i in (0, phrase), f"bar {i + 1}" if i < phrase else "") for i in range(phrase + 1)]
     return [(i / 4, i in (0, 4), f"{period * i / 4:g} s" if i < 4 else "") for i in range(5)]
+
+
+def entry_of_state(state: dict) -> dict | None:
+    """La courbe d'un etat sous la forme d'une entree de bibliotheque (points, periode et, pour l'overlay / le fond, unite, tour, creneau ; jamais enabled ni offset)."""
+    raw: dict = {"points": list(state["points"]), "period": float(state["period"].get())}
+    if "unit" in state:
+        raw["unit"], raw["bars"] = state["unit"].get(), float(state["bars"].get())
+        if state.get("gate"):
+            raw["gate"] = dict(state["gate"])
+    return curvelib.clean_entry(raw)
+
+
+def apply_entry(state: dict, entry: dict) -> bool:
+    """Pose une entree de bibliotheque sur un etat : la forme ET le geste, sans toucher a `enabled` ni a `offset`. Un etat de panneau d'audio2wave (sans unite)
+    ne recoit que les points (re-echantillonnes a sa longueur) et la periode : ni mesures ni creneau, son moteur ne les joue pas."""
+    entry = curvelib.clean_entry(entry)
+    if entry is None:
+        return False
+    if "unit" in state:
+        state["points"] = list(entry["points"])
+        gate = entry.get("gate")
+        state["gate"] = dict(gate) if gate else None
+        state["unit"].set("bars" if gate or entry.get("unit") == "bars" else "s")
+        if gate:
+            state["bars"].set(float(gate["phrase"]))
+        elif "bars" in entry:
+            state["bars"].set(entry["bars"])
+    else:
+        state["points"] = resample_points(entry["points"], len(state["points"]))
+    if "period" in entry:
+        state["period"].set(entry["period"])
+    return True
 
 
 def invert_points(points) -> list[float]:
@@ -289,6 +323,7 @@ class CurveWindow:
         tk.Label(self.tools["gate"], text=GATE_NOTE, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W
                  ).pack(fill="x", pady=(12, 0))
         self.tool_stack = tstack
+        self._build_library(body)
 
         foot = tk.Frame(body, bg=bg)
         foot.pack(fill="x", pady=(16, 0))
@@ -386,6 +421,17 @@ class CurveWindow:
         label.pack(fill="x", pady=(10, 0))
         self.clock_labels.append(label)
 
+    def _build_library(self, body) -> None:
+        row = self._row(body, ui_name("curve.library").upper(), (8, 0))
+        self.Tooltip(self._button(row, ui_name("curve.copy"), self.copy), "Copie la courbe et son geste : a coller sur un autre reglage.")
+        self.Tooltip(self._button(row, ui_name("curve.paste"), self.paste),
+                     "Colle la courbe copiee (forme et geste). N'allume ni ne coupe l'automation.")
+        mb = tk.Menubutton(row, text=ui_name("curve.library"), relief="raised", padx=8)
+        mb.pack(side="left", padx=(0, 4))
+        self.library_menu = tk.Menu(mb, tearoff=0, postcommand=self.rebuild_library_menu)
+        mb["menu"] = self.library_menu
+        self.Tooltip(mb, "Formes toutes faites et formes enregistrees. Choisir une forme la pose sur cette courbe, avec son geste.")
+
     def _build_tools(self, frame) -> None:
         state, live = self.state, self.live
         n = len(state["points"])
@@ -405,6 +451,93 @@ class CurveWindow:
             for n in POINT_CHOICES:
                 self.points_buttons[n] = self._choice(row, str(n), self.points_var, n, lambda v=n: self.set_point_count(v), padx=6)
             self.Tooltip(self.points_buttons[12], "Nombre de points de la courbe. Plus de points = un dessin plus fin ; la forme deja dessinee est gardee.")
+
+    # ---- copier / coller / bibliotheque (les methodes sans dialogue sont celles que testent les verifications)
+    def _apply_entry(self, entry: dict) -> bool:
+        entry = dict(entry)
+        if "period" in entry:                                            # la periode reste dans la plage du curseur d'audio2wave
+            entry["period"] = min(max(float(entry["period"]), float(getattr(self.live, "AUTOMATE_PERIOD_MIN_S", 0.3))),
+                                  float(getattr(self.live, "AUTOMATE_PERIOD_MAX_S", 400.0)))
+        if not apply_entry(self.state, entry):
+            return False
+        self.grid_mode = "free"
+        self.hot = None
+        self.sync_ui()
+        return True
+
+    def copy(self) -> None:
+        global CLIPBOARD
+        CLIPBOARD = entry_of_state(self.state)
+
+    def paste(self) -> bool:
+        return CLIPBOARD is not None and self._apply_entry(CLIPBOARD)
+
+    def library_names(self) -> list[str]:
+        return list(curvelib.all_shapes())
+
+    def library_apply(self, name: str) -> bool:
+        entry = curvelib.all_shapes().get(name)
+        return entry is not None and self._apply_entry(entry)
+
+    def library_save(self, name: str) -> str | None:
+        return curvelib.save(name, entry_of_state(self.state))
+
+    def library_delete(self, name: str) -> bool:
+        return curvelib.delete(name)
+
+    def rebuild_library_menu(self) -> None:
+        """Formes d'origine, formes de l'utilisateur, puis Save current... et Delete (liste de l'utilisateur, avec confirmation)."""
+        menu = self.library_menu
+        menu.delete(0, "end")
+        factory = curvelib.factory()
+        for name in factory:
+            menu.add_command(label=name, command=lambda n=name: self.library_apply(n))
+        mine = [n for n in curvelib.all_shapes() if n not in factory]
+        if mine:
+            menu.add_separator()
+            for name in mine:
+                menu.add_command(label=name, command=lambda n=name: self.library_apply(n))
+        menu.add_separator()
+        menu.add_command(label=ui_name("curve.save_current"), command=self._ask_save)
+        if mine:
+            sub = tk.Menu(menu, tearoff=0)
+            for name in mine:
+                sub.add_command(label=name, command=lambda n=name: self._confirm_delete(n))
+            menu.add_cascade(label=ui_name("curve.delete"), menu=sub)
+
+    def _ask_save(self) -> None:
+        """Petite fenetre de nom : Entree enregistre, Echap annule."""
+        dlg = tk.Toplevel(self.win)
+        dlg.title(ui_name("curve.save_current"))
+        dlg.transient(self.win)
+        dlg.resizable(False, False)
+        dlg.configure(bg=T.PANEL)
+        box = tk.Frame(dlg, bg=T.PANEL)
+        box.pack(padx=14, pady=12)
+        tk.Label(box, text="Nom de la forme", bg=T.PANEL, fg=T.FG).pack(anchor="w")
+        var = tk.StringVar()
+        entry = tk.Entry(box, textvariable=var, width=30)
+        entry.pack(pady=(4, 2))
+        note = tk.Label(box, text="", bg=T.PANEL, fg=T.MUTED, font=T.FONT_SMALL, anchor="w")
+        note.pack(fill="x")
+
+        def save(_e=None) -> None:
+            if self.library_save(var.get()) is None:
+                note.configure(text="Nom vide, deja pris par une forme d'origine, ou fichier illisible.")
+            else:
+                dlg.destroy()
+        buttons = tk.Frame(box, bg=T.PANEL)
+        buttons.pack(fill="x", pady=(8, 0))
+        tk.Button(buttons, text=ui_name("curve.save_current").rstrip("."), command=save, padx=10).pack(side="right")
+        tk.Button(buttons, text=ui_name("curve.close"), command=dlg.destroy, padx=10).pack(side="right", padx=(0, 6))
+        entry.bind("<Return>", save)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        skin.apply(dlg)
+        entry.focus_set()
+
+    def _confirm_delete(self, name: str) -> None:
+        self.live.confirm_dialog(self.win, ui_name("curve.delete"), f"Supprimer la forme « {name} » ? Cette action est definitive.",
+                                 lambda: self.library_delete(name))
 
     # ---- mise a jour de l'interface depuis l'etat (apres un changement de geste, ou une scene chargee ailleurs)
     def sync_ui(self) -> None:
