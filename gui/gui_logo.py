@@ -12,6 +12,7 @@ import audio2wave_gl as gl
 import time
 import tkinter as tk
 from core import schedule, textcycle
+from core.labels import label as ui_name
 
 
 def install(c):
@@ -349,7 +350,7 @@ def install(c):
 
     add_separator(zone_aura, "Reaction a l'audio")
     routing = getattr(c, "routing", None)          # routage audio par effet (#198) : pastille de source a cote de chaque reaction
-    param_slider(zone_aura, "Pulsation", "logo_pulse", 0.0, 0.5, 0.01,
+    param_slider(zone_aura, ui_name("fx.pulse"), "logo_pulse", 0.0, 0.5, 0.01,
                  "Zoom du logo a chaque kick (0,12 = +12 %). Jamais coupe hors cadre.")
     if routing is not None:
         routing.pill_after(zone_aura, "lg_pulse", padx=ROW_PADX, pady=ROW_PADY)

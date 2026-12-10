@@ -13,6 +13,7 @@ import os
 import skin
 import time
 import tkinter as tk
+from core.labels import label as ui_name
 
 
 def install(c):
@@ -289,7 +290,7 @@ def install(c):
         btn = panel_state.get("lib_btn")
         if btn is not None:
             try:
-                btn.configure(text="Bibliotheque " + ("\u25c0" if s.library_open else "\u25b6"))
+                btn.configure(text="Library " + ("\u25c0" if s.library_open else "\u25b6"))
             except tk.TclError:
                 pass
 
@@ -396,7 +397,7 @@ def install(c):
         names.sort(key=str.lower)
         lib["names"][:] = names
         shown_n, total = tree["shown"], tree["total"]
-        lib["title"].configure(text=f"BIBLIOTHEQUE  ({shown_n}" + (f" / {total})" if shown_n != total else ")"))
+        lib["title"].configure(text=f"LIBRARY  ({shown_n}" + (f" / {total})" if shown_n != total else ")"))
         try:
             tv.yview_moveto(top)
         except tk.TclError:
@@ -422,7 +423,7 @@ def install(c):
         else:
             box.pack(side="left", fill="y", padx=(0, 2))
         box.pack_propagate(False)
-        title = tk.Label(box, text="BIBLIOTHEQUE", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, font=("Segoe UI", 8, "bold"), anchor="w")
+        title = tk.Label(box, text=ui_name("ui.library_caps"), bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, font=("Segoe UI", 8, "bold"), anchor="w")
         title.pack(fill="x", padx=6, pady=(3, 0))
         filter_var = tk.StringVar(value="")
         search = tk.Entry(box, textvariable=filter_var)
@@ -660,7 +661,7 @@ def install(c):
         panel_state["sel_var"] = var
         # Bouton « Bibliotheque ◀ / ▶ » pose EN PREMIER (#327) : en pack le premier arrive est le premier servi ; pose en dernier, les boutons de la barre le repoussaient
         # hors de la fenetre des que celle-ci etait etroite (demi-ecran) et la bibliotheque ne se repliait plus.
-        lib_btn = tk.Button(bar_, text="Bibliotheque " + ("◀" if getattr(s, "library_open", LIBRARY_DEFAULT) else "▶"), command=toggle_library,
+        lib_btn = tk.Button(bar_, text="Library " + ("◀" if getattr(s, "library_open", LIBRARY_DEFAULT) else "▶"), command=toggle_library,
                             relief="flat", bd=0, padx=8, cursor="hand2", bg=SCENE_COLOR, fg=BANNER_FG, font=BOLD)
         lib_btn.pack(side="right", padx=8, pady=3)
         panel_state["lib_btn"] = lib_btn
@@ -1049,7 +1050,7 @@ def install(c):
         bank_block("overlay", "BANQUE OVERLAY", "Dossiers d'images, d'animations et de videos : ils servent de logo (le dossier decide, "
                                                 "pas l'extension : un .mov peut etre une animation).")
         # ---- fond
-        fr = line("FOND")
+        fr = line(ui_name("ui.background_caps"))
         for key, label, tip in (("preset", "preset de fond", "Un preset de fond genere (section PRESETS FOND)."),
                                 ("a2w", "preset audio2wave", "Un preset du mode audio2wave courant (Live / Snap / Ridge / Sphere) : le mode ne change pas."),
                                 ("video", "video de la banque FOND", "Une video de la banque FOND, en fond video."),

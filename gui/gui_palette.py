@@ -10,6 +10,7 @@ import tkinter as tk
 import types
 
 from core import palette
+from core.labels import label as ui_name
 
 MAX_SHOWN = 12
 
@@ -38,19 +39,19 @@ def install(c):
     def items() -> list[tuple[str, str, object]]:
         """[(libelle, mots-cles, action)] : les actions fixes d'abord, puis scenes du set actif, sets, presets overlay et fond."""
         out: list[tuple[str, str, object]] = [
-            ("Panique", "stop couper effets", c.do_panic),
-            ("Verrou de scene : verrouiller / deverrouiller", "lock geler", c.toggle_scene_lock),
+            (ui_name("ui.panic"), "panique stop couper effets", c.do_panic),
+            ("Scene lock : verrouiller / deverrouiller", "verrou lock geler", c.toggle_scene_lock),
             ("VJ : lecture / pause", "play enchainer", c.vj_toggle),
             ("Scene suivante", "next vj", c.vj_advance),
             ("Scene precedente", "retour back", c.back_scene),
-            ("Montee", "build", c.start_build),
+            (ui_name("vj.build_up"), "montee build", c.start_build),
             ("Drop", "impact lacher", c.do_drop),
             ("Strobe : un eclair", "flash blanc", strobe_flash),
             ("Tap tempo", "bpm rythme", c.do_tap),
             ("Temps 1 : le temps qui tombe est le premier", "grille mesure phase", c.do_one),
             ("Panneau etendu : ouvrir / fermer", "vj liste scenes etendre reduire", lambda: c.set_expanded(not getattr(c.s, "scenes_expanded", False))),
             ("Console VJ", "grosses commandes", c.console_window),
-            ("Mode scene : scenes en grosses touches, plein ecran", "stage portable penombre", c.open_stage),
+            ("Stage mode : scenes en grosses touches, plein ecran", "mode scene stage portable penombre", c.open_stage),
             ("Aide : raccourcis clavier", "help ?", c.help_window),
             ("Projection : demarrer / fermer", "ecran fenetre gl", c.toggle_projection),
             ("Enregistrement : demarrer / arreter", "rec video audio clip film enregistrer", rec_toggle),

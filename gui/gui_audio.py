@@ -10,6 +10,7 @@ import audio2wave_gl as gl
 from core import params_schema
 from engine import diagnostics
 import tkinter as tk
+from core.labels import label as ui_name
 
 ALERT_FG = "#ff5a4d"          # rouge des alertes du statut (meme rouge que la barre des basses)
 STATUS_LINES = 5              # lignes du statut (alerte comprise) : hauteur FIXE de la rangee des mesures
@@ -38,7 +39,7 @@ def install(c):
     tab_sync = c.tab_sync                 # entree audio et synchro : onglet « Son » de l'espace VJ (#250)
     zone_sync = c.zone_sync
 
-    add_separator(zone_sync, "Entree audio")
+    add_separator(zone_sync, ui_name("ui.audio_input"))
     audio_choices = gl.AudioController.input_choices(s.audio.name) if not s.audio.synthetic else []
     if not audio_choices:
         tk.Label(tab_sync, text=s.audio.name, fg=a2w.GUI_MUTED_FG, wraplength=300, justify="left").grid(
@@ -92,7 +93,7 @@ def install(c):
 
         trace_id[0] = audio_var.trace_add("write", on_audio_change)
 
-    add_separator(zone_sync, "Synchro son / image")
+    add_separator(zone_sync, ui_name("ui.sync"))
     # Avance : automatique (estimee en direct, core.latency) par defaut, ou manuelle (curseur). Plus de calibration au telephone dans l'interface
     # (tools/calibrer_avance.py reste un outil de developpement).
     lead_mode = tk.StringVar(value="auto" if float(params.get("sync_lead_auto", 1.0)) >= 0.5 else "manuel")
@@ -108,7 +109,7 @@ def install(c):
 
     for text, val in (("Auto", "auto"), ("Manuelle", "manuel")):
         tk.Radiobutton(mode_row, text=text, value=val, variable=lead_mode, command=on_lead_mode).pack(side="left", padx=(0, 10))
-    lead_var = c.param_slider(zone_sync, "Avance", "sync_lead_ms", 0, 200, 5,
+    lead_var = c.param_slider(zone_sync, ui_name("ui.lead"), "sync_lead_ms", 0, 200, 5,
                    "Avance manuelle (ms), utilisee en mode Manuelle : sur un morceau regulier, les effets Â« sur kick Â» partent ce temps AVANT le kick detecte pour "
                    "que la lumiere tombe avec le son. 0 = on reagit a la detection. Sans pulsation calee (voyant ci-dessous) ou pendant une montee / cassure / drop, "
                    "rien n'est predit : la reaction reste a la detection.")
@@ -142,7 +143,7 @@ def install(c):
     pulse_label.grid(row=zone_sync.next_row(), column=0, columnspan=2, sticky="we", padx=ROW_PADX, pady=(0, 2))
     lead_gate(lead_mode.get() == "auto")
 
-    add_separator(zone_aff, "Affichage")
+    add_separator(zone_aff, ui_name("tab.display"))
     frame = tk.Frame(tab_aff)                      # barres debug (H) et rechargement des shaders (R) : touches de la fenetre de rendu seulement
     frame.grid(row=zone_aff.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     for text, cmd in (("Plein ecran", "fullscreen"), ("Sauver reglages", "save")):

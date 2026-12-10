@@ -13,6 +13,7 @@ import types
 
 import theme as T
 from core import routing as rt
+from core.labels import label as ui_name
 
 DOSES = (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)          # dosages proposes dans le menu de la pastille (le tableau a un curseur)
 LEVEL_W, LEVEL_H = 54, 8                                      # temoin de niveau d'une ligne
@@ -154,7 +155,7 @@ class Routing:
         self.spectrum = tk.Canvas(tab, width=SPEC_W, height=SPEC_H, bg=T.PANEL, highlightthickness=0)
         self.spectrum.grid(row=zone.next_row(), column=0, columnspan=5, sticky="w", padx=row_padx, pady=(4, 6))
         self.draw_spectrum()
-        for zname, title in (("fond", "Fond"), ("logo", "Logo"), ("global", "Global")):
+        for zname, title in (("fond", ui_name("ui.background")), ("logo", "Logo"), ("global", "Global")):
             add_separator(zone, title)
             for r in rt.ROUTES:
                 if r.zone == zname:

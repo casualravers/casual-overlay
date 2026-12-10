@@ -153,7 +153,7 @@ def install(c):
                              command=lambda: set_vj_option(on_drop=bool(drop_var.get())))
         menu.add_separator()
         menu.add_command(label="Console VJ (grosses commandes)...", command=console_window)
-        menu.add_command(label="Mode scene (scenes en grosses touches, plein ecran)...", command=lambda: stage_ref["open"]())
+        menu.add_command(label="Stage mode (scenes en grosses touches, plein ecran)...", command=lambda: stage_ref["open"]())
         menu.add_command(label="Raccourcis clavier (?)...", command=help_window)
         menu.add_command(label="Rapport de fluidite de l'interface...", command=lambda: choice_dialog(
             root, "Fluidite de l'interface", "\n".join(STATS.report(12)), ["Fermer"]))
@@ -177,7 +177,7 @@ def install(c):
         # Verrou actif : bien visible dans la barre (sinon Play, Suivante et les scenes semblent « mortes » sans qu'on sache pourquoi).
         # La place est TOUJOURS reservee (bouton invisible quand il n'y a pas de verrou) : l'apparition du verrou ne decale rien.
         locked = bool(getattr(s, "scene_lock", False))
-        lockbar = tk.Button(scene_bar, text="​Verrou ●", command=toggle_scene_lock if locked else (lambda: None), relief="flat", bd=0, padx=10, pady=3,
+        lockbar = tk.Button(scene_bar, text="​Lock ●", command=toggle_scene_lock if locked else (lambda: None), relief="flat", bd=0, padx=10, pady=3,
                             cursor="hand2" if locked else "arrow", font=("Segoe UI", 9, "bold"), bg=SCENE_COLOR if locked else a2w.GUI_PANEL_BG,
                             fg=BANNER_FG if locked else a2w.GUI_PANEL_BG,
                             activebackground=SCENE_COLOR if locked else a2w.GUI_PANEL_BG, activeforeground=BANNER_FG if locked else a2w.GUI_PANEL_BG,

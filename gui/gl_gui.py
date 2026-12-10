@@ -69,6 +69,7 @@ from core import controls as core_controls
 from core import params as core_params
 from core import explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
+from core.labels import label as ui_name
 
 STATS = uistats.Stats(log=sessionlog.event)           # duree des operations de l'interface et gels du fil Tk (rapport : menu « reglages VJ »)
 MSG_SHOW_MS = 6000                # un message de scene (bandeau sous la barre) reste affiche ce temps (#324)
@@ -1151,9 +1152,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     tab_fond = tk.Frame(live_wrap)                 # en-tete : le choix Audio2wave / Fond genere (toujours visible)
     tab_fond.pack(side="top", fill="x", before=canvas)
     tab_fx, tab_logo = new_tab("Effets"), new_tab("Logo")
-    tab_aura, tab_melt = new_tab("Aura du logo"), new_tab("Fonte du logo")
-    tab_cell, tab_noise = new_tab("Cellules"), new_tab("Noise")
-    tab_routing = new_tab("Routage")                # routage audio par effet (#198) : tout ce qui reagit au son, ligne par ligne
+    tab_aura, tab_melt = new_tab(ui_name("fx.logo_aura")), new_tab(ui_name("fx.acid_melt"))
+    tab_cell, tab_noise = new_tab(ui_name("fx.cells")), new_tab("Noise")
+    tab_routing = new_tab(ui_name("tab.routing"))                # routage audio par effet (#198) : tout ce qui reagit au son, ligne par ligne
     # « Affichage et analyse » (entree d'analyse, plein ecran, diagnostic, mesures...) est un reglage de la projection, pas de l'overlay :
     # onglet « Affichage » de l'espace de controle global du Mode VJ. Le contenu est construit ici (parent persistant : la barre) puis
     # pose dans l'onglet a sa premiere selection (`pack(in_=...)`, comme le panneau lui-meme).
@@ -1180,7 +1181,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             return
         nb = tabs[0]
         for t in nb.tabs():
-            if nb.tab(t, "text") == "Affichage":
+            if nb.tab(t, "text") == ui_name("tab.display"):
                 nb.select(t)
                 break
     zone_p, zone_f, zone_fx = Zone(preset_bar), Zone(tab_fond), Zone(tab_fx)
@@ -1579,7 +1580,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(sto_rows("Direction du front"), lambda: sto_tex_var.get() == "tiling" and (sto_front_var.get() == "straight" or front_side()))
     gates.add(sto_rows("Courbure du front"), lambda: sto_tex_var.get() == "tiling" and front_side())
     gates.add(sto_rows("Irregularite du front", "Origine du front"), lambda: sto_tex_var.get() == "tiling" and sto_front_var.get() == "organic")
-    gates.add(pal_rows("Teinte", "Vitesse", "Reaction a l'audio"), lambda: palette_var.get() != "test")
+    gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: palette_var.get() != "test")
     gates.add(pal_rows("Taille des carreaux", "Contraste du damier", "Cadence du damier"), lambda: palette_var.get() in ("classic", "duo"))
     rd_sym_var = synced["bg_rd_sym"]
     # cherche dans rd_box : dans pattern_box, la ligne de Branches serait rd_box entier (tout le bloc grise, symetrie comprise)
@@ -1946,7 +1947,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             return
         try:
             on = bool(getattr(s, "scene_lock", False))
-            btn.config(text="Verrou ●" if on else "Verrou", bg=SCENE_COLOR if on else a2w.GUI_BG, fg=BANNER_FG if on else a2w.GUI_FG)
+            btn.config(text="Lock ●" if on else ui_name("ui.lock"), bg=SCENE_COLOR if on else a2w.GUI_BG, fg=BANNER_FG if on else a2w.GUI_FG)
         except tk.TclError:
             vj_ui.pop("lock", None)
 

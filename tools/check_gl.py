@@ -27,6 +27,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import audio2wave_gl as gl
 from core import autosave as core_autosave
 from core import params as core_params
+from core.labels import label as ui_name
 
 gl.require_deps()
 np = gl.np
@@ -635,7 +636,7 @@ def check_gui() -> None:
             for pal in ("classic", "duo", "test", "stochastique", "labyrinthe"):
                 c["palette_var"].set(pal)
                 root.update_idletasks()
-                out["g_pal"][pal] = {lb: row_states(lb) for lb in ("Couleurs 1 / 2", "Angle du degrade", "Teinte", "Vitesse",
+                out["g_pal"][pal] = {lb: row_states(lb) for lb in ("Couleurs 1 / 2", "Angle du degrade", ui_name("fx.hue"), "Vitesse",
                                                                     "Taille des carreaux", "Contraste du damier", "Cadence du damier",
                                                                     "Reaction a l'audio")}
                 out["sto_shown"][pal] = c["sto_box"].winfo_ismapped()
@@ -670,7 +671,7 @@ def check_gui() -> None:
             out["rd_tips"] = (len(rd_labels), shown, [], len(rd_ctrl))
             out["rd_written"] = params["bg_rd_scale"]
             out["rd_rows"] = {lb: bool(gg.row_of_label(c["rd_box"], lb, panels=False))
-                              for lb in ("Variete", "Vide", "Apparitions", "Derive", "Epaisseur des couches", "Symetrie", "Branches", "Liberte")}
+                              for lb in ("Variete", "Vide", "Apparitions", "Derive", "Epaisseur des couches", ui_name("fx.symmetry"), "Branches", "Liberte")}
             out["rd_bud_cb"] = any(w.winfo_class() == "Checkbutton" and w.cget("text") == "Seulement contre le motif" for w in _walk(c["rd_box"]))
             # Vitesse du motif (#319) : le curseur existe, la ligne du maximum possible suit la finesse et la symetrie sans changer de largeur
             notes = [w for w in _walk(c["rd_box"]) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Max possible")]
@@ -710,7 +711,7 @@ def check_gui() -> None:
 
             c["synced"]["bg_rd_sym"].set("none")
             root.update_idletasks()
-            out["rd_others_none"] = {lb: rd_states(lb) for lb in ("Variete", "Symetrie", "Forme")}
+            out["rd_others_none"] = {lb: rd_states(lb) for lb in ("Variete", ui_name("fx.symmetry"), "Forme")}
             c["synced"]["bg_rd_sym"].set("mirror_lr")
             root.update_idletasks()
             out["rd_branch_mirror"] = rd_states("Branches")
@@ -1594,7 +1595,7 @@ def check_gui() -> None:
     check(out.get("x_help") is True and out.get("x_help_once") is True, "aide des raccourcis: une seule fenetre, liste X / K / S / Retour arriere",
           str((out.get("x_help"), out.get("x_help_once"))))
     check(out.get("x_row_icons") == (True, True), "liste des scenes (VJ): Renommer et Retirer en icone seule (libelle inchange)", str(out.get("x_row_icons")))
-    check(out.get("x_console_icons") == ["Drop", "Montee", "PANIQUE", "Strobe", "Tap tempo", "Verrou"],
+    check(out.get("x_console_icons") == sorted(["Drop", ui_name("vj.build_up"), ui_name("ui.panic_caps"), "Strobe", "Tap tempo", ui_name("ui.lock")]),
           "console VJ: icones sur Strobe, Montee, Drop, Verrou, Tap tempo et PANIQUE (libelles inchanges)", str(out.get("x_console_icons")))
     check(out.get("x_console") == (True, True, True), "console VJ: grosses commandes (PANIQUE, Drop, Suivante) et ligne d'etat", str(out.get("x_console")))
     check(out.get("x_title") is True, "titre de la fenetre: l'etat du spectacle (scene, VJ) lisible dans la barre des taches")
@@ -1693,7 +1694,7 @@ def check_gui() -> None:
     check(hs[0] == hs[1], "onglet Affichage: un voyant de pulsation ou un statut tres long ne change pas la hauteur de l'onglet (rien ne decale)", str(hs))
     print(f"  (information) hauteur voulue de l'onglet Affichage : {hs[0][0]} px")
     ms = (out.get("macro_scroll") or ({}, 0))[0]
-    check(ms.get("Masters") == (True, True, True) and ms.get("Son") == (True, True, True) and ms.get("Affichage") == (True, True, True) and ms.get("grand") is True,
+    check(ms.get("Masters") == (True, True, True) and ms.get(ui_name("tab.sound")) == (True, True, True) and ms.get(ui_name("tab.display")) == (True, True, True) and ms.get("grand") is True,
           "reglages macro (GUI): liste reduite par la poignee = ascenseur vertical dans l'onglet (Masters, Son (#326), Affichage), la molette le fait defiler ; agrandie, plus d'ascenseur",
           str(out.get("macro_scroll")))
     check(ms.get("son_haut_dans_zone") is True and ms.get("son_zone_posee") is True,
@@ -1843,12 +1844,12 @@ def check_gui() -> None:
           "fonte et cellules coupees: leurs curseurs sont grises, actifs une fois cochees", f"{out.get('g_fx_off')} {out.get('g_fx_on')}")
     gp = out.get("g_pal", {})
     check(gp.get("classic", {}).get("Couleurs 1 / 2") == off and gp.get("classic", {}).get("Angle du degrade") == off
-          and gp.get("classic", {}).get("Teinte") == on and gp.get("duo", {}).get("Couleurs 1 / 2") == on
-          and gp.get("duo", {}).get("Angle du degrade") == on and gp.get("test", {}).get("Teinte") == off
+          and gp.get("classic", {}).get(ui_name("fx.hue")) == on and gp.get("duo", {}).get("Couleurs 1 / 2") == on
+          and gp.get("duo", {}).get("Angle du degrade") == on and gp.get("test", {}).get(ui_name("fx.hue")) == off
           and gp.get("test", {}).get("Vitesse") == off and gp.get("test", {}).get("Couleurs 1 / 2") == off,
           "palette du fond: couleurs et angle seulement en Duo ; en Banc de test tous les reglages du motif sont grises", str(gp))
     gs = gp.get("stochastique", {})
-    check(gs.get("Couleurs 1 / 2") == on and gs.get("Teinte") == on and gs.get("Angle du degrade") == off
+    check(gs.get("Couleurs 1 / 2") == on and gs.get(ui_name("fx.hue")) == on and gs.get("Angle du degrade") == off
           and out.get("sto_angle_waves") == on and all(gs.get(lb) == off for lb in ("Taille des carreaux", "Contraste du damier", "Cadence du damier"))
           and all(gp.get(pl, {}).get("Taille des carreaux") == on for pl in ("classic", "duo")),
           "palette stochastique: couleurs et teinte actives, damier grise, angle actif seulement pour les vagues et le degrade",
@@ -1863,7 +1864,7 @@ def check_gui() -> None:
     check(out.get("rd_shown") == {"classic": False, "duo": False, "test": False, "stochastique": False, "labyrinthe": True},
           "palette labyrinthe: ses reglages ne s'affichent que pour elle", str(out.get("rd_shown")))
     gl_ = gp.get("labyrinthe", {})
-    check(all(gl_.get(lb) == on for lb in ("Teinte", "Vitesse", "Reaction a l'audio"))
+    check(all(gl_.get(lb) == on for lb in (ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"))
           and all(gl_.get(lb) == off for lb in ("Couleurs 1 / 2", "Angle du degrade", "Taille des carreaux", "Contraste du damier", "Cadence du damier")),
           "palette labyrinthe: teinte, vitesse et reaction actives, couleurs du duo, angle et damier grises", str(gl_))
     n_tip, n_shown, _unused, n_ctrl = out.get("rd_tips", (0, 0, [], 0))
@@ -1983,7 +1984,7 @@ def check_gui() -> None:
     check(out.get("route_pills") == (True, True, True), "routage (#198): pastilles a cote des 8 effets et des 6 reactions du logo, meme variable que le "
           "tableau de l'onglet Routage (motif du fond et globales : seulement dans l'onglet)",
           str(out.get("route_pills")))
-    check(out.get("tabs") == ["Effets", "Logo", "Aura du logo", "Fonte du logo", "Cellules", "Noise", "Routage"],
+    check(out.get("tabs") == ["Effets", "Logo", ui_name("fx.logo_aura"), ui_name("fx.acid_melt"), ui_name("fx.cells"), "Noise", ui_name("tab.routing")],
           "partie OVERLAY rangee en onglets (Affichage et analyse n'est plus un onglet d'effets)", str(out.get("tabs")))
     check(out.get("win_height", 9999) <= 700, "GUI compacte: fenetre sous 700 px de haut (dans le pire cas: motif + effets du logo delies)",
           str(out.get("win_height")) + " " + str(out.get("win_dbg")))
@@ -3772,7 +3773,7 @@ def check_holo_contour() -> None:
 
 
 def check_holo() -> None:
-    print("Halo holographique")
+    print(ui_name("fx.holo_halo"))
     d = gl.DEFAULT_PARAMS
     check(HOLO_DEFAULT_ON == 1.0 and d["holo_react"] == 0.0 and (d["holo_intensity"], d["holo_reach"], d["holo_warp"],
                                                                    d["holo_dust"], d["holo_speed"]) == (1.0, 1.3, 1.0, 1.0, 0.15),
@@ -6975,12 +6976,12 @@ def check_palette() -> None:
     print("Palette de commandes (core/palette.py)")
     from core import palette as pal
     items = [("Scene : Neon Comete", "scene"), ("Scene : Acid", "scene"), ("Set : Club", "set"), ("Preset overlay : club/neon", "preset overlay"),
-             ("Panique", "stop couper effets"), ("Strobe : un eclair", "flash blanc"), ("Scène : Électro", "scene")]
+             (ui_name("ui.panic"), "stop couper effets"), ("Strobe : un eclair", "flash blanc"), ("Scène : Électro", "scene")]
     names = lambda q: [items[i][0] for i in pal.rank(q, items)]
     check(pal.fold("Scène Néon") == "scene neon", "palette: accents et casse ignores")
     check(names("neon")[:2] == ["Scene : Neon Comete", "Preset overlay : club/neon"] or names("neon")[0] == "Scene : Neon Comete",
           "palette: « neon » trouve la scene et le preset, debut de mot d'abord", str(names("neon")))
-    check(names("club") == ["Set : Club", "Preset overlay : club/neon"] and names("panique") == ["Panique"] and names("flash") == ["Strobe : un eclair"],
+    check(names("club") == ["Set : Club", "Preset overlay : club/neon"] and names("panic") == [ui_name("ui.panic")] and names("flash") == ["Strobe : un eclair"],
           "palette: debut de libelle avant sous-chaine, mots-cles utilises", str((names("club"), names("flash"))))
     check(names("scene neon") == ["Scene : Neon Comete"] and names("zzz") == [] and len(names("")) == len(items) and names("electro") == ["Scène : Électro"],
           "palette: tous les mots doivent correspondre, requete vide = tout, accents des libelles ignores", str(names("scene neon")))
@@ -8792,7 +8793,7 @@ def gui_expand_steps(c, s, out) -> None:
         time.sleep(0.05)
     aff = c["aff_frame"]
     nb_aff = c["vj"]["master_box"]().winfo_children()[0]
-    out["x_aff_scroll"] = (aff.winfo_ismapped(), nb_aff.tab(nb_aff.select(), "text") == "Affichage",
+    out["x_aff_scroll"] = (aff.winfo_ismapped(), nb_aff.tab(nb_aff.select(), "text") == ui_name("tab.display"),
                            str(aff.pack_info().get("in")).startswith(str(c["vj"]["master_box"]())))
     root.update()    # espace de controle global (a droite de la liste) : onglets, curseurs des masters, strobe, verrou ; plus rien dans la barre
     mpanel = c["vj"]["master_box"]()                       # construit une fois, parent = la barre (pas la liste)
@@ -8806,8 +8807,8 @@ def gui_expand_steps(c, s, out) -> None:
     ui = c["vj_ui"]
     ui["tabs"][0].select(1)                                                               # onglet Live : un curseur n'appelle sa commande que s'il est affiche
     root.update()
-    rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Radiobutton" and w.cget("text") in ("Strobe", "Foudre")}
-    rb["Foudre"].invoke()
+    rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Radiobutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
+    rb[ui_name("fx.lightning")].invoke()
     root.update()
     st = lambda ws: {str(w.cget("state")) for w in ws}
     in_foudre = (params["strobe_kind"] == "foudre", st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
@@ -8840,11 +8841,11 @@ def gui_expand_steps(c, s, out) -> None:
     tabs = [nb for nb in walk_(mpanel) if nb.winfo_class() == "TNotebook"]
     tab_names = [tabs[0].tab(i, "text") for i in range(tabs[0].index("end"))] if tabs else []
     bar_texts = [w.cget("text") for w in walk_(c["scene_bar"]) if w.winfo_class() in ("Button", "Menubutton")]
-    out["x_master_panel"] = (tab_names == ["Masters", "Live", "Son", "Look", "Rappel", "Affichage", "Rec"] and len(knobs) >= 18,
+    out["x_master_panel"] = (tab_names == ["Masters", "Live", ui_name("tab.sound"), "Look", ui_name("tab.recall"), ui_name("tab.display"), "Rec"] and len(knobs) >= 18,
                              got == (1.5, 0.5, 0.4, 0.3, 90.0), list_right,
-                             not any(t.startswith(("Strobe", "Verrou", "Teinte", "Reac", "Tempo", "Overlay", "Fond", "Montee")) for t in bar_texts),
+                             not any(t.startswith(("Strobe", ui_name("ui.lock"), ui_name("fx.hue"), "Reac", "Tempo", "Overlay", ui_name("ui.background"), ui_name("vj.build_up"))) for t in bar_texts),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith("Strobe") for w in walk_(mpanel)),
-                             any(w.winfo_class() == "Button" and w.cget("text").startswith("Verrou") for w in walk_(mpanel)))
+                             any(w.winfo_class() == "Button" and w.cget("text").startswith(ui_name("ui.lock")) for w in walk_(mpanel)))
     # #250 : 7 onglets ; Son (3 blocs lisibles + entree audio + synchro), Look, Rappel (memoires + historique), Affichage sans l'entree ni la synchro
     def vis(w) -> bool:
         """Visible = chaque parent (la fenetre racine exceptee) est affiche : le flag d un enfant reste vrai quand son parent est cache."""
@@ -8865,11 +8866,11 @@ def gui_expand_steps(c, s, out) -> None:
     aff_l = [t for t, _ in shown("Label", 5)]
     aff_b = [t for t, _ in shown("Button", 5)]
     out["calm_react_ui"] = "Reactivite IDLE" in son_l and "Reactivite du calme" not in son_l   # (#255) le curseur est dans l'onglet Son des reglages VJ
-    out["x_tabs250"] = (all(x in son_l for x in ("Sources", "Effets des phases", "Mesures", "SYNCHRO SON / IMAGE")),
-                        "ENTREE AUDIO" in son_l,
-                        any(t.startswith("Segments") for t in look_l) and any(t.startswith("Cycle") for t in look_l),
+    out["x_tabs250"] = (all(x in son_l for x in ("Sources", "Effets des phases", "Mesures", ui_name("ui.sync").upper())),
+                        ui_name("ui.audio_input").upper() in son_l,
+                        any(t.startswith("Segments") for t in look_l) and any(t.startswith("Hue cycle") for t in look_l),
                         any(t.startswith("1  ") for t in rap_b) and any("Retour" in t for t in rap_b) and rap_lb,
-                        not any(t in ("SYNCHRO SON / IMAGE", "ENTREE AUDIO") for t in aff_l) and any("Plein" in t for t in aff_b))
+                        not any(t in (ui_name("ui.sync").upper(), ui_name("ui.audio_input").upper()) for t in aff_l) and any("Plein" in t for t in aff_b))
     tabs[0].select(0)
     root.update()
     # #280 : les onglets occupent toute la largeur du carnet, et ne bougent pas d'un onglet a l'autre
@@ -8926,7 +8927,7 @@ def gui_expand_steps(c, s, out) -> None:
     vjc["back"]()
     def lock_visible() -> bool:
         """Le bouton « Verrou ● » de la barre est toujours la (place reservee : rien ne se decale) ; il n'est visible que verrou actif."""
-        slot = [w for w in walk_(c["scene_bar"]) if w.winfo_class() == "Button" and w.cget("text").endswith("Verrou ●")]
+        slot = [w for w in walk_(c["scene_bar"]) if w.winfo_class() == "Button" and w.cget("text").endswith("Lock ●")]
         return len(slot) == 1 and str(slot[0].cget("fg")).lower() != str(slot[0].cget("bg")).lower()
     out["x_history_lock"] = (s.active_scene == first_name, "verrouillee" in sc["msg"].get(), lock_visible())
     vjc["lock"]()
@@ -8960,7 +8961,7 @@ def gui_expand_steps(c, s, out) -> None:
         sent.append(s.commands.get_nowait())
     out["x_drop_foudre"] = (params["foudre_drop"] == drops1 + 1, "flash" not in sent)
     params["strobe_kind"] = "strobe"
-    sil = next((w for w in (*walk_(mpanel), *walk_(c["sync_frame"])) if w.winfo_class() == "Checkbutton" and w.cget("text") == "Phases auto"), None)   # #326 : le haut de Son est dans la zone `sync_frame`
+    sil = next((w for w in (*walk_(mpanel), *walk_(c["sync_frame"])) if w.winfo_class() == "Checkbutton" and w.cget("text") == ui_name("ui.auto_phases")), None)   # #326 : le haut de Son est dans la zone `sync_frame`
     start_ = params["auto_phase"]
     sil.invoke() if sil is not None else None
     flipped = params["auto_phase"] == 1.0 - start_
@@ -8975,7 +8976,7 @@ def gui_expand_steps(c, s, out) -> None:
     bar_texts_ = [w.cget("text") for w in walk_(c["scene_bar"]) if w.winfo_class() == "Button"]
     c["palette"].choose("panique")                    # le bouton de la barre est maintenant REC : la panique passe par la palette (Ctrl+K), la console, le mode scene et la touche X
     root.update()
-    out["x_panic"] = ("PANIQUE" not in bar_texts_ and "\u25cf REC" in bar_texts_,
+    out["x_panic"] = (ui_name("ui.panic_caps") not in bar_texts_ and "\u25cf REC" in bar_texts_,
                       params["comp_sym"] == 0 and params["hue_master"] == 0.0 and params["build"] == 0.0 and params["strobe_on"] == 0.0
                       and params["auto_phase"] == 0.0 and params["holo_on"] == 0.0 and params["fx_on"] == [0] * 5,
                       vjc["state"]["running"] is False and not s.scene_lock, "PANIQUE" in c["scenes"]["msg"].get())
@@ -9268,10 +9269,10 @@ def gui_expand_steps(c, s, out) -> None:
     root.update()
     opened_ = pc.state["win"] is not None
     pc.close()
-    out["x_palette"] = ("Panique" in labels_ and any(l.startswith("Set : ") for l in labels_) and any(l.startswith("Preset overlay : ") for l in labels_)
+    out["x_palette"] = (ui_name("ui.panic") in labels_ and any(l.startswith("Set : ") for l in labels_) and any(l.startswith("Preset overlay : ") for l in labels_)
                         and any(l.startswith("Preset fond : ") for l in labels_) and (first_scene is None or f"Scene : {first_scene}" in labels_),
-                        chosen_ is not None and chosen_.startswith("Verrou") and before_lock != after_lock,
-                        chosen_p == "Panique" and params["comp_sym"] == 0, opened_, pc.state["win"] is None, pc.choose("introuvable-xyz") is None,
+                        chosen_ is not None and chosen_.startswith("Scene lock") and before_lock != after_lock,
+                        chosen_p == ui_name("ui.panic") and params["comp_sym"] == 0, opened_, pc.state["win"] is None, pc.choose("introuvable-xyz") is None,
                         bool(pc.matches("")))
     # mode scene
     st_ = c["stage"]
@@ -9295,7 +9296,7 @@ def gui_expand_steps(c, s, out) -> None:
     params["comp_sym"] = 3
     for frame in st_.state["win"].winfo_children():
         for b in frame.winfo_children() if frame.winfo_class() == "Frame" else []:
-            if b.winfo_class() == "Button" and b.cget("text") == "PANIQUE":
+            if b.winfo_class() == "Button" and b.cget("text") == ui_name("ui.panic_caps"):
                 b.invoke()
     root.update()
     params["overlay_master"], params["bg_master"] = 1.0, 1.0
@@ -9362,7 +9363,7 @@ def gui_expand_steps(c, s, out) -> None:
     cons = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
     cbtn = [w.cget("text") for top in cons for w in walk_(top) if w.winfo_class() == "Button"]
     clab = [w.cget("text") for top in cons for w in walk_(top) if w.winfo_class() == "Label"]
-    out["x_console"] = (len(cons) == 1, "PANIQUE" in cbtn and "Drop" in cbtn and any(t_.startswith("Suivante") for t_ in cbtn),
+    out["x_console"] = (len(cons) == 1, ui_name("ui.panic_caps") in cbtn and "Drop" in cbtn and any(t_.startswith("Suivante") for t_ in cbtn),
                         any("VJ" in t_ for t_ in clab))
     rows_ = [w for w in walk_(root) if w.winfo_class() == "Button" and w.cget("text") in ("Renommer", "Retirer")]
     out["x_row_icons"] = (len(rows_) >= 2, all(getattr(w, "_sk", {}).get("icon_only") for w in rows_))
@@ -9836,9 +9837,9 @@ def gui_expand_steps(c, s, out) -> None:
                            small >= 80 and small == floor)     # la fenetre suit tant qu'elle tient dans l'ecran ; au plus petit, la liste remplit toujours sa rangee
     out["x_grip_back"] = (body.winfo_height(), g0, root.winfo_height(), gw0)
     # issue #128 : apres un clic sur l'onglet Affichage (plus haut que la liste), la poignee agit des le premier pixel
-    vjnb = next(w for w in walk_(root) if w.winfo_class() == "TNotebook" and "Affichage" in [w.tab(t_, "text") for t_ in w.tabs()])
+    vjnb = next(w for w in walk_(root) if w.winfo_class() == "TNotebook" and ui_name("tab.display") in [w.tab(t_, "text") for t_ in w.tabs()])
     tab_before = vjnb.select()
-    vjnb.select([t_ for t_ in vjnb.tabs() if vjnb.tab(t_, "text") == "Affichage"][0])
+    vjnb.select([t_ for t_ in vjnb.tabs() if vjnb.tab(t_, "text") == ui_name("tab.display")][0])
     root.update()
     root.update()
     a0, aw0 = body.winfo_height(), root.winfo_height()
@@ -10167,7 +10168,7 @@ def gui_lib_btn_steps(c, s, out) -> None:
         yield w
         for ch in w.winfo_children():
             yield from walk_(ch)
-    btn = next((w for w in walk_(sc["panel"]) if w.winfo_class() == "Button" and str(w.cget("text")).startswith("Bibliotheque")), None)
+    btn = next((w for w in walk_(sc["panel"]) if w.winfo_class() == "Button" and str(w.cget("text")).startswith(ui_name("ui.library"))), None)
     res = {"found": btn is not None}
     if btn is not None:
         right_edge = root.winfo_rootx() + root.winfo_width()
@@ -10454,12 +10455,12 @@ def gui_macro_scroll_steps(c, s, out) -> None:
     res = {}
     grip = next(w for w in _walk_all(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "\u22ef")
     body_h = None
-    for name in ("Masters", "Son", "Affichage"):
+    for name in ("Masters", ui_name("tab.sound"), ui_name("tab.display")):
         nb.select([t_ for t_ in nb.tabs() if nb.tab(t_, "text") == name][0])
         root.update()
         root.update()
         f = nb.nametowidget(nb.select())
-        if name == "Son":
+        if name == ui_name("tab.sound"):
             # #326 : l'onglet Son defile EN ENTIER, par UNE zone (celle de l'entree audio / synchro, enfant de la barre, posee dans l'onglet) ; le haut (blocs
             # Sources...) est construit DANS elle : un widget n'est coupe que par son parent Tk (pas par un canvas ou `pack(in_=)` le place), une zone imbriquee
             # debordait par-dessus le bandeau
@@ -11438,7 +11439,7 @@ def check_routage_gui() -> None:
                      lambda parent, lo, hi, step, var, length=120: tk.Scale(parent, from_=lo, to=hi, resolution=step, orient="horizontal", variable=var, length=length))
         root.update_idletasks()
         routable = [r.id for r in rt.ROUTES if r.kind != "info"]
-        check(titles == ["Fond", "Logo", "Global"] and all(rid in ui.rows for rid in rt.BY_ID) and all("pill" in ui.rows[rid] for rid in routable)
+        check(titles == [ui_name("ui.background"), "Logo", "Global"] and all(rid in ui.rows for rid in rt.BY_ID) and all("pill" in ui.rows[rid] for rid in routable)
               and not any("pill" in ui.rows[r.id] for r in rt.ROUTES if r.kind == "info"),
               "routage gui: l'onglet a une ligne par entree de la table (Fond / Logo / Global), sans menu pour les lignes informatives")
         tab_pill = ui.rows["bg_wobble"]["pill"]
@@ -11583,7 +11584,7 @@ def check_effets_auto() -> None:
     check(not bad, "effets auto: aller-retour rapide repos / plein: aucune valeur negative, hors plage ou NaN")
     from core import explain
     txt = explain.fx_line({"bg": [("wobble", "basses", 0.6), ("ripple", "kick", 0.5)], "logo": []})
-    check("fond : ondulation <- basses 60 %, choc <- kick 50 %" in txt and "logo : tout au repos" in txt, "effets auto: le voyant nomme les effets actifs avec leur source et leur dosage", txt)
+    check("fond : wobble <- basses 60 %, ripple <- kick 50 %" in txt and "logo : tout au repos" in txt, "effets auto: le voyant nomme les effets actifs avec leur source et leur dosage", txt)
     check("derive lente" in explain.fx_line({"bg": [("wobble", "derive", 0.1)], "logo": None}) and "logo" not in explain.fx_line({"bg": [("wobble", "derive", 0.1)], "logo": None}),
           "effets auto: la derive est dite, une couche qui n'est pas en auto par effet n'est pas citee")
     check("source de la couche" in explain.fx_line(None) and "source de la couche" in explain.fx_line({"bg": None, "logo": None}),
@@ -12549,7 +12550,7 @@ def check_automation_plage() -> None:
     from core import automation as au_
     here = Path(__file__).resolve().parent.parent
     src = "".join(path.read_text(encoding="utf-8") for path in sorted((here / "gui").glob("gui_*.py")))
-    sliders = {m.group(1): (float(m.group(2)), float(m.group(3))) for m in re.finditer(r'param_slider\(\w+, "[^"]*", "(\w+)", ([-\d.]+), ([-\d.]+),', src)}
+    sliders = {m.group(1): (float(m.group(2)), float(m.group(3))) for m in re.finditer(r'param_slider\(\w+, (?:"[^"]*"|ui_name\("[^"]*"\)), "(\w+)", ([-\d.]+), ([-\d.]+),', src)}
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
     lists = [k for k in au_.AUTOMATION_SPECS if k.startswith(("fx_int", "fxl_int"))]
     check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists)
@@ -14640,7 +14641,7 @@ def check_icons() -> None:
             if img.size != (size, size) or img.getbbox() is None:
                 bad.append((name, size))
     check(not bad, f"icones: les {len(icons.ICONS)} icones se dessinent a toutes les tailles, jamais vides", str(bad[:3]))
-    check(icons.for_text("Sauvegarder") == "save" and icons.for_text("  PANIQUE ") == "alert" and icons.for_text("▶ VJ") is None
+    check(icons.for_text("Sauvegarder") == "save" and icons.for_text("  PANIC ") == "alert" and icons.for_text("▶ VJ") is None
           and icons.for_text("1  Devil Kinky") is None and icons.for_text("") is None, "icones: libelle -> icone (casse ignoree, glyphe existant et noms libres sans icone)")
     try:
         root = tk.Tk()
@@ -14653,10 +14654,10 @@ def check_icons() -> None:
         btn = tk.Button(root, text="Supprimer", font=T.FONT_BOLD)
         plain = tk.Button(root, text="Kick TV", font=T.FONT_BOLD)
         multi = tk.Button(root, text="Deux\nlignes", font=T.FONT_BOLD)
-        chk = tk.Checkbutton(root, text="Cellules")
+        chk = tk.Checkbutton(root, text=ui_name("fx.cells"))
         rad = tk.Radiobutton(root, text="Video", value=1)
         other = tk.Checkbutton(root, text="Stereo")
-        lab = tk.Label(root, text="FOND")
+        lab = tk.Label(root, text=ui_name("ui.background_caps"))
         nb = ttk.Notebook(root)
         for label in ("Effets", "Autre"):
             nb.add(tk.Frame(nb), text=label)
@@ -14670,7 +14671,7 @@ def check_icons() -> None:
         check(str(plain.cget("compound")) == "center" and plain.cget("text") == "Kick TV", "icones: un bouton sans icone reste comme avant")
         check(str(multi.cget("compound")) == "center", "icones: un libelle sur plusieurs lignes n'a pas d'icone")
         check(chk._sk["key"][2] == "grid" and rad._sk["key"][2] == "video" and other._sk["key"][2] is None, "icones: cases et radios choisies ont une icone, les autres non")
-        check(lab.cget("text") == "FOND" and str(lab.cget("image")) != "", "icones: le titre garde son texte et porte repere + icone")
+        check(lab.cget("text") == ui_name("ui.background_caps") and str(lab.cget("image")) != "", "icones: le titre garde son texte et porte repere + icone")
         check(nb.tab(0, "text") == "Effets" and nb.tab(0, "image") and not nb.tab(1, "image"), "icones: onglet connu = icone, texte inchange ; onglet inconnu = rien",
               str((nb.tab(0, "text"), nb.tab(0, "image"), nb.tab(1, "image"))))
         # menus deroulants du VJ (SET, ordre, duree, reglages) : icone a gauche du texte
@@ -14846,7 +14847,7 @@ def check_params_schema() -> None:
     src = "".join(path.read_text(encoding="utf-8") for path in [here / "gui" / "gl_gui.py", *sorted((here / "gui").glob("gui_*.py"))])     # la GUI est repartie en plusieurs modules
     out_of = []
     n_sliders = 0
-    for m in re.finditer(r'param_slider\(\w+, "[^"]*", "(\w+)", ([-\d.]+), ([-\d.]+),', src):
+    for m in re.finditer(r'param_slider\(\w+, (?:"[^"]*"|ui_name\("[^"]*"\)), "(\w+)", ([-\d.]+), ([-\d.]+),', src):
         n_sliders += 1
         key, lo, hi = m.group(1), float(m.group(2)), float(m.group(3))
         p = ps.BY_KEY.get(key)
@@ -19617,7 +19618,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure")
 
 
 SUITE = (
@@ -19632,7 +19633,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_labels_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -19840,10 +19841,10 @@ def check_menu_titres() -> None:
         hi, lo = sorted((lum(hover_fg), lum(theme.LIVE)), reverse=True)
         contrast = (hi + 0.05) / (lo + 0.05)
         menu = tk.Menu(root, tearoff=0, activebackground=theme.LIVE, activeforeground=hover_fg)
-        skin.section_title(menu, "Miroirs")
-        menu.add_radiobutton(label="Miroir gauche")
+        skin.section_title(menu, ui_name("fx.mirrors"))
+        menu.add_radiobutton(label=ui_name("fx.mirror_l"))
         title = {key: menu.entrycget(0, key) for key in ("label", "state", "font", "background", "activebackground")}
-        check(title["label"] == "MIROIRS" and str(title["background"]) == theme.LIVE
+        check(title["label"] == "MIRRORS" and str(title["background"]) == theme.LIVE
               and str(title["activebackground"]) == theme.LIVE and "bold" not in str(title["font"]),
               "titre de section : en majuscules, sur le fond de survol (accent), sans gras", str(title))
         check(str(title["state"]) == "normal" and str(menu.entrycget(0, "foreground")) == hover_fg and str(menu.entrycget(1, "state")) == "normal",
@@ -19870,6 +19871,33 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_labels_pure() -> None:
+    print("Interface en anglais (#269) : table des noms affiches (core/labels.py), plus d'ancien nom francais dans l'interface")
+    import ast
+    from core import labels as lb
+    keys = [k for k, _n, _o in lb.RENAMED]
+    olds = [o for _k, _n, os_ in lb.RENAMED for o in os_]
+    check(len(keys) == len(set(keys)) and len(olds) == len(set(olds)), "table : cles et anciens noms uniques", "")
+    check(all(lb.label(k) == lb.LABELS[k] and lb.LABELS[k].strip() for k in keys), "table : chaque cle donne un nom non vide", "")
+    try:
+        lb.label("n'existe.pas")
+        raised = False
+    except KeyError:
+        raised = True
+    check(raised, "table : une cle inconnue leve KeyError (jamais un nom vide a l'ecran)", "")
+    check(not (set(olds) & set(lb.LABELS.values())), "table : aucun ancien nom francais n'est aussi un nouveau nom", str(set(olds) & set(lb.LABELS.values())))
+    # aucun ancien nom francais ne reste comme libelle entier dans les modules qui affichent (une chaine ENTIERE : les infobulles restent en francais)
+    left: list[str] = []
+    for rel in ("gui", "core/explain.py", "core/routing.py", "core/automation.py", "core/palette.py"):
+        base = Path(ROOT, rel)
+        for path in ([base] if base.is_file() else sorted(base.glob("*.py"))):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in lb.OLD_NAMES:
+                    left.append(f"{path.name}:{node.lineno} {node.value!r}")
+    check(not left, "interface : plus aucun ancien nom francais (Ondulation, Verrou, Routage...) comme libelle entier dans gui/ et les textes de core/", "; ".join(left[:12]) + (f" (+{len(left) - 12})" if len(left) > 12 else ""))
 
 
 def check_barclock_pure() -> None:

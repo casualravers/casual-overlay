@@ -14,6 +14,7 @@ import tkinter as tk
 import skin
 import theme as T
 from core import reaction, sto_fields
+from core.labels import label as ui_name
 
 MASK_PREVIEW = (32, 18)                                  # vignette du masque (#178) : echantillons, agrandis MASK_ZOOM fois (96 x 54 pixels)
 MASK_ZOOM = 3
@@ -93,7 +94,7 @@ def install(c):
     # ---- colonne A : FOND. Un choix en haut ; dessous, UNE des deux faces : le panneau d'audio2wave, ou le fond genere.
     bg_var = tk.StringVar(value=params["bg_mode"])
     r = zone_f.next_row()
-    bg_title = tk.Label(tab_fond, text="FOND")
+    bg_title = tk.Label(tab_fond, text=ui_name("ui.background_caps"))
     bg_title.grid(row=r, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     style_band(bg_title, a2w, color=OVERLAY_COLOR)
     Tooltip(bg_title, "Audio2wave = le visuel du mode choisi dessous (Live, Snap ou Ridge). Fond genere = degrades et damier "
@@ -101,7 +102,7 @@ def install(c):
                       "passe de l'un a l'autre. Un seul des trois est affiche a la fois.")
     bg_frame = tk.Frame(tab_fond)
     bg_frame.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    for text, value in (("Audio2wave", "live"), ("Fond genere", "pattern"), ("Video", "video")):
+    for text, value in (("Audio2wave", "live"), (ui_name("ui.generated_bg"), "pattern"), ("Video", "video")):
         tk.Radiobutton(bg_frame, text=text, variable=bg_var, value=value).pack(side="left")
     bind_param("bg_mode", bg_var, str)
 
@@ -115,10 +116,10 @@ def install(c):
     pattern_box.pack(fill="x")
     pattern_box.columnconfigure(2, weight=1)         # le bandeau "Fond genere" prend toute la largeur
     pz = Zone(pattern_box)
-    add_section_title(pz, "Fond genere")
+    add_section_title(pz, ui_name("ui.generated_bg"))
     palette_var = param_radio(pz, "Palette", "bg_palette",
-                              (("Arc-en-ciel", "classic"), ("Duo", "duo"), ("Banc de test", "test"), ("Stochastique", "stochastique"),
-                               ("Labyrinthe", "labyrinthe")),
+                              (("Arc-en-ciel", "classic"), ("Duo", "duo"), ("Banc de test", "test"), (ui_name("bg.noise_field"), "stochastique"),
+                               (ui_name("bg.coral"), "labyrinthe")),
                               tooltip="Arc-en-ciel: le visuel d'origine (canaux R/V/B qui defilent). "
                                       "Duo: degrade lisse entre deux couleurs. "
                                       "Banc de test: copie EXACTE du motif de test (carreaux de 80 px, 30 images/s) ; "
@@ -133,7 +134,7 @@ def install(c):
     bg_color1_var = color_row(pz, "Couleur 1", "bg_color1", into=pair)
     bg_color2_var = color_row(pz, "Couleur 2", "bg_color2", into=pair)
     param_slider(pz, "Angle du degrade", "bg_angle", 0, 360, 5, "Direction du degrade de la palette Duo, en degres.")
-    param_slider(pz, "Teinte", "bg_hue", 0.0, 1.0, 0.01, "Rotation des couleurs (0 = d'origine).")
+    param_slider(pz, ui_name("fx.hue"), "bg_hue", 0.0, 1.0, 0.01, "Rotation des couleurs (0 = d'origine).")
     bg_speed_var = param_slider(pz, "Vitesse", "bg_speed", 0.0, 4.0, 0.05, "Vitesse de defilement des degrades (et du motif du labyrinthe, avec sa propre Vitesse du motif).")
     param_slider(pz, "Taille des carreaux", "bg_tile", 20, 300, 5,
                  "Cote d'un carreau du damier, en pixels pour une image de 720 px de haut.")
@@ -217,7 +218,7 @@ def install(c):
     param_slider(rz, "Epaisseur des couches", "bg_rd_layers", 0.0, 1.0, 0.05, "Couche 1 large dessous, couche 3 fine dessus.")
     param_slider(rz, "Fluidite", "bg_rd_smooth", 0.0, 1.0, 0.05,
                  "Naissances, soudures et ruptures sans saut d'une image a l'autre (0 = rendu brut, 1 = tres coulant).")
-    rd_sym_var = param_radio(rz, "Symetrie", "bg_rd_sym", (("Aucune", "none"), ("Miroir G-D", "mirror_lr"), ("Miroir H-B", "mirror_tb"),
+    rd_sym_var = param_radio(rz, ui_name("fx.symmetry"), "bg_rd_sym", (("Aucune", "none"), (ui_name("fx.mirror_lr"), "mirror_lr"), (ui_name("fx.mirror_tb"), "mirror_tb"),
                                                              ("Quadrants", "quad"), ("Rotation", "rot")),
                              tooltip="Symetrie de la croissance. Changer ce reglage relance le motif.")
 
@@ -308,7 +309,7 @@ def install(c):
     param_slider(rz, "Portee de la densite", "bg_rd_dens_reach", 0.1, 1.0, 0.05, "Etendue d'un foyer, ou taille des zones.")
     param_slider(rz, "Nombre de foyers", "bg_rd_dens_count", 1, 4, 1, "Nombre de foyers de l'aimant.")
     param_slider(rz, "Derive de la densite", "bg_rd_dens_drift", 0.0, 2.0, 0.05, "Vitesse de deplacement des foyers ou des zones (lente a dessein).")
-    for label, key in (("Couche 1", "bg_rd_color1"), ("Couche 2", "bg_rd_color2"), ("Couche 3", "bg_rd_color3"), ("Fond", "bg_rd_ground")):
+    for label, key in (("Couche 1", "bg_rd_color1"), ("Couche 2", "bg_rd_color2"), ("Couche 3", "bg_rd_color3"), (ui_name("ui.background"), "bg_rd_ground")):
         color_row(rz, label, key)
 
     def show_palette_blocks(*_a) -> None:
