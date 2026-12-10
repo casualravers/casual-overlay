@@ -66,6 +66,7 @@ import gui_brain
 import gui_colors
 import gui_gates
 from core import controls as core_controls
+from core import halo_types
 from core import params as core_params
 from core import explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
@@ -1447,6 +1448,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                                                            ui_every=ui_every))
     gui_effects_ctl = gui_effects.install(types.SimpleNamespace(
         routing=routing_ui,
+        add_label=add_label,
         ROW_PADX=ROW_PADX,
         ROW_PADY=ROW_PADY,
         SECTION_GAP=SECTION_GAP,
@@ -1478,7 +1480,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     fxl_on_vars = gui_effects_ctl.fxl_on_vars
     holo_box = gui_effects_ctl.holo_box
     holo_var = gui_effects_ctl.holo_var
-    legacy_var = gui_effects_ctl.legacy_var
+    halo_type_var = gui_effects_ctl.type_var
     link_var = gui_effects_ctl.link_var
     logo_fx_box = gui_effects_ctl.logo_fx_box
     master_var = gui_effects_ctl.master_var
@@ -1561,7 +1563,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     # ---- Reglages incompatibles grises : un effet coupe, ou une palette qui ignore ces curseurs
     gates = gui_gates.Gates(a2w.GUI_MUTED_FG)
     gates.add([holo_box], lambda: holo_var.get() == 1)
-    gates.add([w for lb in ("Irregularite", "Vitesse irregul.") for w in gui_gates.row_of_label(holo_box, lb, panels=False)], lambda: legacy_var.get() == 0)     # absentes du halo d'origine (#291)
+    gates.add([w for lb in ("Irregularite", "Vitesse irregul.") for w in gui_gates.row_of_label(holo_box, lb, panels=False)], lambda: halo_type_var.get() != halo_types.LEGACY_VALUE)     # absentes du halo d'origine (#291)
+    gates.add(gui_effects_ctl.holo_ab_widgets, lambda: halo_types.has_ab(halo_type_var.get()))     # reglages A / B : seulement les types qui en ont (#353)
     gates.add(gui_gates.rows_after(tab_melt, melt_row), lambda: melt_var.get() == 1)
     gates.add(gui_gates.rows_after(tab_cell, cell_row), lambda: cell_var.get() == 1)
     palette_var = synced["bg_palette"]
@@ -1596,7 +1599,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     text_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(text_box, lb, panels=False)]
     gates.add(text_rows("Duree du balayage", "Periode", "Fondu d'une lettre"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
     gates.add(text_rows("Duree par lettre", "Ecart de depart", "Finesse", "Contraste", "Bord", "Ligne du front", "Scintillement", "Remise a zero"), lambda: gui_logo_ctl.fill_var.get() == 1)
-    for var in (holo_var, legacy_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var):
+    for var in (holo_var, halo_type_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()
 
@@ -1643,7 +1646,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                     var.set(params[name][i])
             link_var.set(int(float(params["fx_link"]) >= 0.5))
             holo_var.set(int(float(params["holo_on"]) >= 0.5))
-            legacy_var.set(int(float(params["holo_legacy"]) >= 0.5))
+            halo_type_var.set(params["holo_type"])
             melt_var.set(int(float(params["melt_on"]) >= 0.5))
             cell_var.set(int(float(params["cell_on"]) >= 0.5))
             logo_var.set(params["logo_path"])
@@ -2553,8 +2556,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             melt_var.set(int(float(params["melt_on"]) >= 0.5))
         if holo_var.get() != int(float(params["holo_on"]) >= 0.5):
             holo_var.set(int(float(params["holo_on"]) >= 0.5))
-        if legacy_var.get() != int(float(params["holo_legacy"]) >= 0.5):
-            legacy_var.set(int(float(params["holo_legacy"]) >= 0.5))
+        if halo_type_var.get() != params["holo_type"]:
+            halo_type_var.set(params["holo_type"])
         for var, key in ((gui_logo_ctl.ola_var, "text_ola_on"), (gui_logo_ctl.fill_var, "text_fill_on"), (gui_logo_ctl.clear_var, "text_fill_clear")):   # cases du panneau Masters, panique
             if var.get() != int(float(params[key]) >= 0.5):
                 var.set(int(float(params[key]) >= 0.5))
@@ -2758,7 +2761,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
-            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
+            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
             "live_wrap": live_wrap, "right_panel": right_wrap, "overlay_var": overlay_var,
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,
             "save_overlay_preset": save_overlay_preset, "update_overlay_preset": update_overlay_preset,

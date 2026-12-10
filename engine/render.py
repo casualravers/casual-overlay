@@ -29,6 +29,7 @@ from core.drop import NEUTRAL as DROP_NEUTRAL, DropFx
 from core.brain import FxEdge
 from core import textfx
 from core import stotex
+from core import halo_types
 from core import holo as core_holo
 from core import gpu_level as core_gpu
 from core import routing
@@ -1579,7 +1580,7 @@ class Renderer:
             # (#240) La distance au contour du sujet vient d'un jump flooding : graines (couche non vide) puis passes de pas decroissant
             # (core.holo.jfa_steps), a la resolution du champ ; holo.frag en tire v (anneaux = copies du contour, arrondis loin du sujet).
             hw, hh = self.holo_tex.size
-            if float(p["holo_legacy"]) >= 0.5:
+            if p["holo_type"] == halo_types.LEGACY_VALUE:
                 # Halo d'origine (#291) : l'ancien champ (mipmaps du logo, pas de jump flooding), memes uniforms qu'avant #240.
                 lp = self.holo_legacy_prog
                 self._set(lp, "u_logo", 0)
@@ -1731,7 +1732,9 @@ class Renderer:
         self._set(pp, "u_since_beat", float(state["since_beat"]))
         self._set(pp, "u_holo", (1.0 + h_react * float(lg_beat) * 1.5) * ov if holo_on else 0.0)
         self._set(pp, "u_holo_light", float(p["holo_intensity"]) * ov)
-        self._set(pp, "u_holo_legacy", 1.0 if float(p["holo_legacy"]) >= 0.5 else 0.0)
+        self._set(pp, "u_holo_type", float(halo_types.index(p["holo_type"])))              # type de halo (#353) et ses deux reglages
+        self._set(pp, "u_holo_a", float(p["holo_a"]))
+        self._set(pp, "u_holo_b", float(p["holo_b"]))
         self._set(pp, "u_holo_reach", max(float(p["holo_reach"]), 0.05))
         self._set(pp, "u_holo_warp", float(p["holo_warp"]))
         self._set(pp, "u_holo_dust", float(p["holo_dust"]))

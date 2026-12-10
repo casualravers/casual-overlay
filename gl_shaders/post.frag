@@ -71,7 +71,9 @@ uniform float u_layer_on;   // 1 si la couche logo contient quelque chose (logo 
 // intact) et y traine de la poussiere d'etoiles. u_holo = 0 => coupe.
 uniform float u_holo;         // interrupteur x reaction a l'audio (1 = normal, 0 = coupe)
 uniform float u_holo_light;   // intensite de la lumiere irisee
-uniform float u_holo_legacy;  // 1 = halo d'origine (#291) : ancienne formule de lumiere (le champ vient alors de holo_legacy.frag)
+uniform float u_holo_type;    // type de halo (#353, core/halo_types.py) : 0 contour, 1 oval (halo d'origine, champ de holo_legacy.frag), 2 sonar, 3 neon, 4 rays, 5 echo, 6 prism
+uniform float u_holo_a;       // reglage A du type (0..1) : sonar ondes, neon tubes, rays rais, echo copies, prism ecart
+uniform float u_holo_b;       // reglage B du type (0..1) : sonar largeur, neon ecart, rays longueur, echo espacement, prism rotation
 uniform float u_holo_reach;   // portee (multiplicateur de l'etendue)
 uniform float u_holo_warp;    // deformation du fond
 uniform float u_holo_dust;    // quantite de poussiere d'etoiles
@@ -199,6 +201,85 @@ float dust_layer(vec2 px, vec2 c, float cell, float stretch, float speed, float 
     float twinkle = 0.45 + 0.55 * sin(u_time * (1.5 + 3.0 * h) + h * 40.0);
     return present * core * twinkle;
 }
+// ---- Types de halo (#353) : memes formules que core/halo_types.py. Chacun rend la lumiere de base (intensite 1) a partir du champ : v = 1 contre le sujet, 0 a la portee.
+bool holo_is(float t) { return abs(u_holo_type - t) < 0.5; }
+
+vec3 halo_sonar(float v, vec3 irid) {                      // une onde (ou quelques-unes) qui part du contour et s'eteint en s'eloignant
+    float n = 1.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 2.0 + 0.5);
+    float w = 0.02 + 0.08 * clamp(u_holo_b, 0.0, 1.0);
+    float s = 0.0;
+    for (int k = 0; k < 3; k++) {
+        if (float(k) >= n) break;
+        float age = fract(u_holo_phase * 0.35 + float(k) / n);
+        float d = (v - (1.0 - age)) / w;
+        s += exp(-d * d) * pow(1.0 - age, 1.5);
+    }
+    return irid * s * 1.6;
+}
+
+vec3 halo_neon(float v, float hue) {                       // tubes fins a distance croissante du contour : coeur blanc, lueur coloree
+    float n = 1.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 4.0 + 0.5);
+    float gap = 0.06 + 0.18 * clamp(u_holo_b, 0.0, 1.0);
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 5; i++) {
+        if (float(i) >= n) break;
+        float lv = 1.0 - gap * float(i + 1);
+        if (lv <= 0.02) break;
+        float d = v - lv;
+        float core = exp(-(d / 0.012) * (d / 0.012));
+        float glow = 0.5 * exp(-(d / 0.05) * (d / 0.05));
+        vec3 col = holo_palette(hue + float(i) * 0.15);
+        acc += mix(col, vec3(1.0), 0.75) * core + col * glow;
+    }
+    return acc * 1.1;
+}
+
+vec3 halo_rays(vec2 uv, float v, vec3 irid) {              // rais partant du sujet : flou radial de la couche logo, module par des rais angulaires
+    float count = 6.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 42.0 + 0.5);
+    float len = 0.35 + 0.65 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 d = (uv - u_holo_center) * vec2(u_res.x / u_res.y, 1.0);
+    float m = pow(0.5 + 0.5 * sin(count * atan(d.y, d.x) + u_holo_phase * 0.6), 3.0);
+    float acc = 0.0;
+    for (int i = 0; i < 12; i++) {
+        float t = (float(i) + 0.5) / 12.0 * 0.9;
+        acc += textureLod(u_logo, uv + (u_holo_center - uv) * t, 0.0).a;
+    }
+    float vis = smoothstep(0.0, 0.35, v - (1.0 - len));
+    return irid * m * (0.25 + 1.4 * acc / 12.0) * vis;
+}
+
+vec3 halo_echo(vec2 uv, float v, float hue) {              // copies decalees et attenuees du sujet, sur un cercle qui tourne
+    float n = 2.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 6.0 + 0.5);
+    float sp = 0.015 + 0.075 * clamp(u_holo_b, 0.0, 1.0);
+    float aspect = u_res.x / u_res.y;
+    vec3 acc = vec3(0.0);
+    for (int k = 1; k <= 8; k++) {
+        if (float(k) > n) break;
+        float th = u_holo_phase * 0.7 + float(k) * 0.45;
+        vec2 q = uv - sp * float(k) * vec2(cos(th), sin(th)) / vec2(aspect, 1.0);
+        if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) continue;
+        float fade = pow(1.0 - float(k) / (n + 1.0), 1.5);
+        acc += holo_palette(hue + float(k) * 0.12) * textureLod(u_logo, q, 0.0).a * fade;
+    }
+    return acc * 0.7;
+}
+
+vec3 halo_prism(vec2 uv, vec2 toward, float env, vec3 irid) {   // spectre le long du contour : la silhouette lue a 6 decalages vers le sujet, une couleur par bande
+    float split = 0.006 + 0.04 * clamp(u_holo_a, 0.0, 1.0);
+    float spin = (clamp(u_holo_b, 0.0, 1.0) - 0.5) * 6.2831853;
+    vec2 dir = vec2(cos(spin) * toward.x - sin(spin) * toward.y, sin(spin) * toward.x + cos(spin) * toward.y);
+    vec2 step_uv = dir * vec2(1.0, u_res.x / u_res.y) * split / 6.0;     // meme convention que la deformation du fond : isotrope a l'ecran
+    vec3 acc = vec3(0.0);
+    float prev = 0.0;
+    for (int j = 0; j < 6; j++) {
+        float al = textureLod(u_logo, clamp(uv + step_uv * float(j + 1), 0.0, 1.0), 0.0).a;
+        float band = max(al - prev, 0.0);                                // 1 seulement dans la bande j (au-dela de la bande j - 1)
+        prev = max(prev, al);
+        acc += (0.5 + 0.5 * cos(6.2831853 * (float(j) / 6.0 * 0.8 + vec3(0.0, 0.33, 0.67)))) * band;
+    }
+    return acc * 1.5 + irid * env * 0.1;
+}
+
 void holo(vec2 uv, out vec2 disp, out vec3 light) {
     vec4 field = texture(u_holo_tex, uv);
     float v = field.r;
@@ -219,7 +300,7 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
     // direction (sans coupure d'angle) + temps.
     float hue = v * 1.4 + u_holo_phase * 1.5 + toward.x * 0.22 + toward.y * 0.12;
     vec3 irid = holo_palette(hue);
-    if (u_holo_legacy > 0.5) {                       // halo d'origine (#291) : formule d'avant #240 / #278, sans plafond ni compression
+    if (holo_is(1.0)) {                              // Oval : le halo d'origine (#291), formule d'avant #240 / #278, sans plafond ni compression
         float fringe0 = pow(0.5 + 0.5 * sin(v * 30.0 - ph * 3.0), 3.0);
         light = irid * (0.32 * env + 1.5 * fringe0 * env * env) * u_holo_light * u_holo * open_;
     } else {
@@ -230,8 +311,19 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
         // Hautes intensites (#278, core.holo.halo_extra / fringe_power / halo_light) : franges plus creusees, couleur plus saturee, puis genou doux sur le
         // canal le plus fort (teinte conservee) : plus de blanc sature. Tout est nul jusqu'au gain 1.
         float extra = clamp((gain - 1.0) / 2.0, 0.0, 1.0);
-        float fringe = pow(0.5 + 0.5 * sin(v * 30.0 - ph * 3.0), 3.0 + 2.0 * extra);
-        vec3 hl = irid * (0.32 * env + 1.5 * fringe * env * env) * gain;
+        vec3 hl;
+        if (holo_is(0.0)) {                          // Contour : le halo actuel
+            float fringe = pow(0.5 + 0.5 * sin(v * 30.0 - ph * 3.0), 3.0 + 2.0 * extra);
+            hl = irid * (0.32 * env + 1.5 * fringe * env * env) * gain;
+        } else {                                     // types de #353 : lumiere de base du type, puis la meme queue (gain, plafond, compression) ; rien hors de la portee
+            vec3 base;
+            if (holo_is(2.0)) base = halo_sonar(v, irid);
+            else if (holo_is(3.0)) base = halo_neon(v, hue);
+            else if (holo_is(4.0)) base = halo_rays(uv, v, irid);
+            else if (holo_is(5.0)) base = halo_echo(uv, v, hue);
+            else base = halo_prism(uv, toward, env, irid);
+            hl = base * smoothstep(0.0, 0.1, v) * gain;
+        }
         if (extra > 0.0) {
             float lum = dot(hl, vec3(0.299, 0.587, 0.114));
             hl = max(vec3(lum) + (hl - lum) * (1.0 + 0.4 * extra), 0.0);

@@ -35,7 +35,7 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import sto_fields
+from core import halo_types, sto_fields
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXT = (".gif", ".webm", ".mp4", ".mov", ".mkv", ".avi", ".webp", ".apng")
@@ -298,6 +298,10 @@ def _hex(rgb) -> str:
     return "#%02x%02x%02x" % tuple(round(c * 255) for c in rgb)
 
 
+RANDOM_HALO_TYPES = tuple(v for v in halo_types.VALUES if v != halo_types.LEGACY_VALUE)       # Oval (halo d'avant #240) n'est jamais tire
+RANDOM_HALO_WEIGHTS = tuple(5.0 if v == halo_types.DEFAULT else 1.0 for v in RANDOM_HALO_TYPES)
+
+
 def random_effects(rng: random.Random) -> dict:
     """Effets du logo allumes au hasard (au plus MAX_COSTLY couteux) avec des reglages moderes. Les effets non tires sont coupes
     explicitement : le tirage ne depend pas de l'etat d'avant."""
@@ -310,6 +314,8 @@ def random_effects(rng: random.Random) -> dict:
             out.update(holo_on=1.0, holo_intensity=round(rng.uniform(0.6, 1.6), 2), holo_reach=round(rng.uniform(1.0, 1.8), 2),
                        holo_warp=round(rng.uniform(0.5, 1.4), 2), holo_dust=round(rng.uniform(0.5, 1.5), 2),
                        holo_speed=round(rng.uniform(0.08, 0.3), 3))
+            # Type de halo (#353) : Contour une fois sur deux, chacun des cinq autres types (jamais Oval) un dixieme ; reglages propres au type moderes
+            out.update(holo_type=rng.choices(RANDOM_HALO_TYPES, weights=RANDOM_HALO_WEIGHTS)[0], holo_a=round(rng.uniform(0.2, 0.9), 2), holo_b=round(rng.uniform(0.2, 0.9), 2))
         elif name == "melt":
             out.update(melt_on=1.0, melt_depth=round(rng.uniform(0.5, 0.95), 2), melt_period=round(rng.uniform(8, 20), 1),
                        melt_scale=round(rng.uniform(0.7, 1.6), 2), melt_color=rng.choice(ACID_COLORS))

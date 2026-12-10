@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-from core import params_schema
+from core import halo_types, params_schema
 from core.automation import AUTOMATION_SPECS, merge_automation, set_param
 from core.routing import migrate_halo_reactions
 
@@ -52,6 +52,8 @@ def coerce_params(saved: dict, base: dict | None = None) -> dict:
     fusionne avec l'ambiance par defaut (merge_automation) s'il est present. Les anciennes reactions par reglage du halo (`holo_react_<nom>`, #247)
     sont converties en source + dosage de leur ligne de routage (#259, `routing.migrate_halo_reactions`)."""
     params = json.loads(json.dumps(base if base is not None else DEFAULT_PARAMS))
+    if "holo_legacy" in saved:                                    # #353 : la case « Halo d'origine » (#291) est devenue le type « oval »
+        saved = halo_types.migrate_legacy(dict(saved))
     if any(f"holo_react_{n}" in saved for n in ("intensity", "reach", "warp", "dust", "speed", "wobble")):
         saved = migrate_halo_reactions(dict(saved))                # copie : le dictionnaire de l'appelant n'est pas touche
     for key in DEFAULT_PARAMS:
