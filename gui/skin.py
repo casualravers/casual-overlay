@@ -237,13 +237,21 @@ def scroll_area(parent: tk.Misc, bg: str) -> tuple:
             elif not need and state["shown"]:
                 bar.place_forget()
                 cv.yview_moveto(0)
+            changed = need != state["shown"]
             state["shown"] = need
+            if changed:
+                fit_width()
         except tk.TclError:
             pass
 
+    def fit_width() -> None:
+        """Le contenu prend toute la largeur, moins la place de l'ascenseur quand il est la (il se pose PAR-DESSUS le bord droit : sans cette
+        marge, les valeurs alignees a droite passaient dessous et etaient coupees, #351)."""
+        cv.itemconfigure(item, width=max(cv.winfo_width() - (SCROLL_WIDTH + 2 if state["shown"] else 0), 1))
+
     def on_canvas(e) -> None:
         try:
-            cv.itemconfigure(item, width=e.width)                       # le contenu prend toute la largeur
+            fit_width()
         except tk.TclError:
             return
         sync()
