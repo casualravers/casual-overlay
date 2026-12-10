@@ -12631,7 +12631,7 @@ def check_automation() -> None:
     check(p["bg_hue"] == value_off, "automation coupee: la valeur n'est plus touchee")
 
     # fusion et persistance
-    merged = gl.merge_automation({"bg_hue": {"points": [1, 2], "period": -3, "enabled": True},
+    merged = gl.merge_automation({"bg_hue": {"points": [1], "period": -3, "enabled": True},
                                   "inconnue": {"points": [0.0] * 12}, "logo_x": {"enabled": True}})
     check(merged["bg_hue"]["points"] == default["bg_hue"]["points"] and merged["bg_hue"]["period"] == specs["bg_hue"][4]
           and "inconnue" not in merged and merged["logo_x"]["enabled"] is True and set(merged) == set(specs),
@@ -12852,6 +12852,36 @@ def check_curve_gestes() -> None:
         check(len(st["points"]) == 3, "recharger une courbe de 3 points la garde aussi", str(len(st["points"])))
         mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 500, "period": 9.0}})
         check(len(st["points"]) == 3, "une courbe de 500 points est refusee (la courbe en place reste)", str(len(st["points"])))
+        # ---- 4.4 : curseur de lecture, valeur en direct, voyant
+        st["points"] = [0.5] * 12
+        win.set_gesture("bars")
+        st["enabled"].set(True)
+        phases = {"bg_rd_void": 0.25}
+        st["phase_reader"] = lambda: phases
+        win.value_reader = lambda attr: 0.25
+        win._tick()
+        root.update()
+        heads = win.canvas.find_withtag("playhead")
+        want_x = gc.PAD_L + 0.25 * (gc.CANVAS_W - gc.PAD_L - gc.PAD_R)
+        check(len(heads) == 1 and abs(win.canvas.coords(heads[0])[0] - want_x) < 1e-6, "apercu : un curseur de lecture a la phase publiee par le moteur", str([win.canvas.coords(h) for h in heads]))
+        check("0,25" in str(win.now_label.cget("text")), "apercu : la valeur actuelle est ecrite (virgule, memes decimales que les graduations)", str(win.now_label.cget("text")))
+        win.set_gesture("gate")
+        win._tick()
+        check(len(win.canvas.find_withtag("playhead")) == 1, "apercu : le curseur de lecture existe aussi en Phrase hit", "")
+        phases.clear()
+        win._tick()
+        check(not win.canvas.find_withtag("playhead"), "apercu : pas de phase publiee = pas de curseur", "")
+        phases["bg_rd_void"] = 0.5
+        st["enabled"].set(False)
+        win._tick()
+        check(not win.canvas.find_withtag("playhead") and str(win.now_label.cget("text")).strip().endswith("-"), "apercu : automation coupee = ni curseur ni valeur", str(win.now_label.cget("text")))
+        st["phase_reader"] = None
+        st["enabled"].set(True)
+        win._tick()
+        check(not win.canvas.find_withtag("playhead"), "apercu : sans lecteur de phase (panneau) = pas de curseur", "")
+        st["clock_reader"] = lambda: ("grille", 128.0, 12.5)
+        check(win._clock_text().startswith("Calee"), "voyant : un tuple (mode, bpm, position) est lu comme (mode, bpm)", win._clock_text())
+        st["enabled"].set(False)
         # ---- 4.3 : copier, coller, bibliotheque
         from core import curvelib as cl
         with tempfile.TemporaryDirectory() as tmp:
@@ -20378,6 +20408,37 @@ def check_curve_gestes_pure() -> None:
     gat = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
                                      "gate": {"phrase": 8, "last": 2.0}}})[key]
     check(g(gat) == "gate" and gat["gate"] == {"phrase": 8, "last": 2.0}, "compat : une entree en creneau s'ouvre en Phrase hit", str(gat))
+    # phase publiee par le moteur (curseur de lecture de la fenetre courbe)
+    import copy
+    import types
+    from core.barclock import cycle_phase
+    p = copy.deepcopy(gl.DEFAULT_PARAMS)
+    p["_automation"] = au.default_automation()
+    for entry in p["_automation"].values():
+        entry["enabled"] = False
+    entry = p["_automation"]["bg_hue"]
+    entry.update(enabled=True, period=8.0)
+    eng = au.AutomationEngine()
+    check(eng.phase == {}, "phase : vide avant le premier pas", str(eng.phase))
+    eng.step(p, 100.0)
+    eng.step(p, 102.0)
+    check(set(eng.phase) == {"bg_hue"} and abs(eng.phase["bg_hue"] - 0.25) < 1e-6, "phase : en secondes = (temps ecoule / periode) % 1, seulement pour les automations allumees", str(eng.phase))
+    entry.update(unit="bars", bars=4.0)
+    clock = types.SimpleNamespace(b=2.0, bpm=120.0)
+    eng.step(p, 103.0, clock=clock)
+    want = cycle_phase(2.0, 4.0, 0.0, 120.0)
+    check(abs(eng.phase["bg_hue"] - want) < 1e-9 and 0.0 < want < 1.0, "phase : en mesures = la phase du tour sur l'horloge musicale", f"{eng.phase} {want}")
+    entry["gate"] = {"phrase": 8, "last": 2.0}
+    eng.step(p, 104.0, clock=clock)
+    want = cycle_phase(2.0, 8.0, 0.0, 120.0)
+    check(abs(eng.phase["bg_hue"] - want) < 1e-9, "phase : en creneau = la phase dans la phrase", f"{eng.phase} {want}")
+    entry["enabled"] = False
+    eng.step(p, 105.0, clock=clock)
+    check(eng.phase == {}, "phase : une automation coupee n'a pas de phase", str(eng.phase))
+    p["auto_master"] = 0.0
+    entry["enabled"] = True
+    eng.step(p, 106.0, clock=clock)
+    check(eng.phase == {}, "phase : tout fige (auto_master = 0) = pas de phase", str(eng.phase))
 
 
 def check_curvelib_pure() -> None:

@@ -142,6 +142,7 @@ class CurveWindow:
         self.hot: int | None = None            # point sous la souris
         self.last: tuple[int, float] | None = None   # dernier point peint pendant un glisser
         self.live_y: float | None = None
+        self.phase: float | None = None        # ou en est la courbe dans son tour (curseur de lecture), None si on ne le sait pas
         self.drawn: tuple | None = None        # points du dernier dessin (detecte un changement fait ailleurs)
         self.after_id = None
         self.gesture_buttons: dict[str, tk.Radiobutton] = {}
@@ -276,6 +277,9 @@ class CurveWindow:
                                      activebackground=bg, selectcolor=T.TROUGH)
         self.active.pack(side="right")
         self.Tooltip(self.active, "Allume / coupe cette automation (meme case que « ~ » a cote du curseur).")
+        self.now_label = tk.Label(head, text=f"{ui_name('curve.now')} -", bg=bg, fg=T.FG, width=14, anchor="e")      # largeur fixe : rien ne bouge quand la valeur change
+        self.now_label.pack(side="right", padx=(0, 12))
+        self.Tooltip(self.now_label, "Valeur que prend le reglage en ce moment (courbe comprise).")
 
         self.buttons: dict[str, tk.Button] = {}
         self.gesture_var = tk.StringVar(value=self.gesture())
@@ -623,6 +627,7 @@ class CurveWindow:
                            text=f"{pct:>3d} %  {value_text(lo + (hi - lo) * pct / 100.0, lo, hi)}")
         if gate:
             self._redraw_gate(cv, left, right, bottom)
+            self._draw_playhead(cv, left, right, bottom)
             self.drawn = tuple(state["points"])
             return
         points = list(state["points"])
@@ -645,7 +650,13 @@ class CurveWindow:
             x, y = coords[2 * i], coords[2 * i + 1]
             r = HANDLE_R + (1 if i == self.hot else 0)
             cv.create_oval(x - r, y - r, x + r, y + r, fill=T.FG if i == self.hot else self.accent, outline=T.TROUGH, width=2)
+        self._draw_playhead(cv, left, right, bottom)
         self.drawn = tuple(points)
+
+    def _draw_playhead(self, cv, left: float, right: float, bottom: float) -> None:
+        if self.phase is not None:
+            x = left + min(max(self.phase, 0.0), 1.0) * (right - left)
+            cv.create_line(x, self.y_of(1.0), x, bottom, fill=T.FG, width=1, tags="playhead")
 
     def _draw_marks(self, cv, marks, left: float, right: float, bottom: float) -> None:
         """Traits verticaux de la grille (fort : un temps de mesure ou une borne) et leur etiquette en bas du trace."""
@@ -754,8 +765,23 @@ class CurveWindow:
             except Exception:
                 frac = None
         y = None if frac is None else self.y_of(frac)
-        if y != self.live_y or tuple(state["points"]) != self.drawn:
+        phase = None
+        reader = state.get("phase_reader")
+        if frac is not None and reader is not None:
+            try:
+                value = (reader() or {}).get(self.attr)
+                phase = None if value is None else float(value)
+            except Exception:
+                phase = None
+        try:
+            lo, hi = state["lo"], state["hi"]
+            self.now_label.configure(text=f"{ui_name('curve.now')} " + ("-" if frac is None else value_text(lo + (hi - lo) * frac, lo, hi)))
+        except tk.TclError:
+            pass
+        moved = (phase is None) != (self.phase is None) or (phase is not None and abs(phase - self.phase) > 0.002)
+        if y != self.live_y or moved or tuple(state["points"]) != self.drawn:
             self.live_y = y
+            self.phase = phase
             self.redraw()
         self.after_id = self.win.after(LIVE_MS, self._tick)
 
@@ -809,12 +835,14 @@ def curve_manager_class(live):
     class CurveManager(base):
         value_reader = None          # callable(cle) -> valeur actuelle du reglage (params, ecrite par le moteur), pose par gl_gui
         clock_reader = None          # callable() -> (mode, bpm) de l'horloge musicale du moteur (voyant du mode mesures, #266), pose par gl_gui
+        phase_reader = None          # callable() -> {cle: phase 0..1} de chaque automation allumee (curseur de lecture, #349), pose par gl_gui
 
         def register(self, holder, attr: str, label: str, lo: float, hi: float) -> None:
             super().register(holder, attr, label, lo, hi)
             st = self.state[attr]
             st["unit"], st["bars"], st["offset"], st["gate"] = tk.StringVar(value="s"), tk.DoubleVar(value=4.0), tk.DoubleVar(value=0.0), None
             st["clock_reader"] = lambda: self.clock_reader() if self.clock_reader is not None else None
+            st["phase_reader"] = lambda: self.phase_reader() if self.phase_reader is not None else None
 
         def capture(self) -> dict:
             out = super().capture()

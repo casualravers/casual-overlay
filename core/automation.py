@@ -273,11 +273,13 @@ class AutomationEngine:
         self._last: float | None = None
         self._clock = 0.0                  # temps des courbes : avance au rythme du tempo (params["tempo"])
         self.gate_since: dict[str, float] = {}      # #337 : secondes depuis le front du creneau, par automation de l'onde de choc a creneau (fx_int1, fxl_int1)
+        self.phase: dict[str, float] = {}           # #349 : ou en est chaque automation allumee dans son tour (0..1) ; en creneau, dans sa phrase : curseur de lecture de la fenetre courbe
 
     def step(self, params: dict, now: float, clock=None) -> None:
         """`clock` (facultatif, voir core/barclock.py : `b` position musicale en temps, `bpm`) : les automations en mesures (`unit == "bars"`) n'en dependent
         que de lui ; sans horloge (tests, anciens appels) elles restent en secondes. Le chemin en secondes n'est pas modifie."""
         self.gate_since = {}
+        self.phase = {}
         gap = 0.0 if self._last is None else max(now - self._last, 0.0)
         self._last = now
         self._clock += gap * effective_tempo(params)
@@ -300,6 +302,7 @@ class AutomationEngine:
                 gate = entry.get("gate")
                 bars = float(gate["phrase"]) if gate else float(entry.get("bars", 4.0))
                 phase = cycle_phase(clock.b, bars, float(entry.get("offset", 0.0)), getattr(clock, "bpm", None))
+                self.phase[key] = phase
                 if gate:
                     set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"])))
                     if key in RIPPLE_KEYS:                # onde de choc programmee (#337) : elle part au front du creneau, une seule fois
@@ -308,6 +311,7 @@ class AutomationEngine:
                 pos = phase * n
             else:
                 pos = ((now - start) / max(MIN_PERIOD_S, float(entry["period"])) % 1.0) * n
+                self.phase[key] = pos / n
             i0 = int(pos) % n
             frac = pos - int(pos)
             v = points[i0] + (points[(i0 + 1) % n] - points[i0]) * frac
