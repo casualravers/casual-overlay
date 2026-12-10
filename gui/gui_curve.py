@@ -47,6 +47,7 @@ POINT_CHOICES = (12, 24, 48)
 HANDLE_MAX = 48                                  # au-dela, seule la poignee survolee est dessinee
 GATE_NOTE = "Phrase hit : rien a dessiner. Regle la phrase et la partie haute ci-dessus ; la zone haute est coloree sur le trace."
 CANVAS_W, CANVAS_H = 560, 200
+KICKER_W = 11                  # largeur (caracteres) de la colonne des libelles : « AUDIO MOD » (9 lettres, police des libelles) tient en entier
 PAD_L, PAD_R, PAD_T, PAD_B = 84, 16, 14, 14      # marges du trace dans le canevas (graduations a gauche)
 HANDLE_R = 5                                     # rayon d'une poignee (6 au survol / pendant le glisser)
 LIVE_MS = 100                                    # rafraichissement : valeur actuelle, points changes ailleurs
@@ -477,7 +478,7 @@ class CurveWindow:
     def _row(self, parent, kicker: str, pady) -> tk.Frame:
         row = tk.Frame(parent, bg=T.PANEL)
         row.pack(fill="x", pady=pady)
-        tk.Label(row, text=kicker, bg=T.PANEL, fg=T.MUTED, font=T.FONT_KICKER, width=8, anchor="w").pack(side="left")
+        tk.Label(row, text=kicker, bg=T.PANEL, fg=T.MUTED, font=T.FONT_KICKER, width=KICKER_W, anchor="w").pack(side="left")
         return row
 
     def _button(self, parent, text: str, command, side: str = "left", padx: int = 8) -> tk.Button:
@@ -564,8 +565,9 @@ class CurveWindow:
         bg = T.PANEL
         row = self._row(frame, ui_name("curve.mod").upper(), (12, 0))
         self.mod_src_var = tk.StringVar(value="off")
-        for src, key in MOD_SOURCE_CHOICES:
-            self.mod_src_buttons[src] = self._choice(row, ui_name(key), self.mod_src_var, src, lambda s=src: self.set_mod(src=s), padx=5)
+        row2 = self._row(frame, "", (2, 0))                    # huit choix sur une rangee debordaient de la fenetre (#357) : quatre et quatre
+        for i, (src, key) in enumerate(MOD_SOURCE_CHOICES):
+            self.mod_src_buttons[src] = self._choice(row if i < 4 else row2, ui_name(key), self.mod_src_var, src, lambda s=src: self.set_mod(src=s), padx=6)
         self.Tooltip(self.mod_src_buttons["basses"], "Le niveau de la source audio anime la courbe en direct. Off : aucune modulation.")
         mode = self._row(frame, ui_name("curve.mode").upper(), (8, 0))
         self.mod_mode_var = tk.StringVar(value=self.memo_mod["mode"])
@@ -591,7 +593,7 @@ class CurveWindow:
         self.Tooltip(self._button(row, ui_name("curve.copy"), self.copy), "Copie la courbe et son geste : a coller sur un autre reglage.")
         self.Tooltip(self._button(row, ui_name("curve.paste"), self.paste),
                      "Colle la courbe copiee (forme et geste). N'allume ni ne coupe l'automation.")
-        mb = tk.Menubutton(row, text=ui_name("curve.library"), relief="raised", padx=8)
+        mb = tk.Menubutton(row, text=ui_name("curve.library") + " \u25be", relief="raised", padx=8)      # la fleche dit que c'est une liste
         mb.pack(side="left", padx=(0, 4))
         self.library_menu = tk.Menu(mb, tearoff=0, postcommand=self.rebuild_library_menu)
         mb["menu"] = self.library_menu

@@ -12904,6 +12904,35 @@ def check_curve_gestes() -> None:
             sizes.append((g, shown(), (win.win.winfo_reqwidth(), win.win.winfo_reqheight())))
         check([s[1] for s in sizes] == [["bars"], ["gate"], ["evt"], ["sec"]], "geste : un seul cadre de champs a la fois", str([s[:2] for s in sizes]))
         check(all(s[2] == size0 for s in sizes) and size0[1] <= 700, "geste : la fenetre garde sa taille d'un geste a l'autre (les boutons ne bougent pas) et tient sous 700 px de haut", str((size0, sizes)))
+        # #357 : aucun texte coupe ni widget qui sort de la fenetre, pour chaque geste
+        import tkinter.font as tkfont
+
+        def cut_or_outside() -> list:
+            bad = []
+            right = win.win.winfo_rootx() + win.win.winfo_width()
+
+            def walk(w):
+                for c in w.winfo_children():
+                    if c.winfo_ismapped() and c.winfo_class() == "Frame" and c.winfo_reqwidth() > win.win.winfo_width():
+                        bad.append(("rangee plus large que la fenetre", c.winfo_reqwidth(), win.win.winfo_width()))
+                    if c.winfo_ismapped() and c.winfo_class() in ("Label", "Button", "Radiobutton", "Checkbutton", "Menubutton"):
+                        text = str(c.cget("text"))
+                        if c.winfo_rootx() + c.winfo_width() > right + 1:
+                            bad.append(("sort de la fenetre", text))
+                        wrapped = c.winfo_class() == "Label" and int(str(c.cget("wraplength")) or 0) > 0       # un texte qui passe a la ligne n'est pas coupe
+                        if text and not wrapped:
+                            need = tkfont.Font(font=c.cget("font")).measure(text)
+                            if need > c.winfo_width():
+                                bad.append(("texte coupe", text, need, c.winfo_width()))
+                    walk(c)
+            walk(win.win)
+            return bad
+        problems = []
+        for g in ("bars", "gate", "evt", "sec"):
+            win.set_gesture(g)
+            root.update()
+            problems += [(g,) + b for b in cut_or_outside()]
+        check(not problems, "fenetre de courbe : aucun texte coupe ni widget hors de la fenetre, pour chaque geste", str(problems[:6]))
         # donnees ecrites
         win.set_gesture("bars")
         win.set_loop(2.0)
