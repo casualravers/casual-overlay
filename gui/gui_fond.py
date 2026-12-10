@@ -118,7 +118,7 @@ def install(c):
     pz = Zone(pattern_box)
     add_section_title(pz, ui_name("ui.generated_bg"))
     palette_var = param_radio(pz, "Palette", "bg_palette",
-                              (("Arc-en-ciel", "classic"), ("Duo", "duo"), ("Banc de test", "test"), (ui_name("bg.noise_field"), "stochastique"),
+                              ((ui_name("bg.rainbow"), "classic"), ("Duo", "duo"), (ui_name("bg.test_bench"), "test"), (ui_name("bg.noise_field"), "stochastique"),
                                (ui_name("bg.coral"), "labyrinthe")),
                               tooltip="Arc-en-ciel: le visuel d'origine (canaux R/V/B qui defilent). "
                                       "Duo: degrade lisse entre deux couleurs. "
@@ -150,48 +150,48 @@ def install(c):
     sto_box.columnconfigure(2, weight=1)
     sz = Zone(sto_box)
     sto_field_menu(sz, sto_box)
-    param_slider(sz, "Taille des points", "bg_sto_size", 3, 60, 1, "Taille des points, en pixels pour une image de 720 px de haut.")
-    param_slider(sz, "Regularite", "bg_sto_regular", 0.0, 1.0, 0.05,
+    param_slider(sz, ui_name("nf.dot_size"), "bg_sto_size", 3, 60, 1, "Taille des points, en pixels pour une image de 720 px de haut.")
+    param_slider(sz, ui_name("nf.regularity"), "bg_sto_regular", 0.0, 1.0, 0.05,
                  "1 = points repartis sans amas ni trous (tramage stochastique) ; 0 = grain aleatoire brut.")
-    param_radio(sz, "Paliers de taille", "bg_sto_levels", (("Continu", "continuous"), ("2", "2"), ("3", "3")),
+    param_radio(sz, ui_name("nf.size_steps"), "bg_sto_levels", (("Continu", "continuous"), ("2", "2"), ("3", "3")),
                 tooltip="Continu = taille qui varie sans palier. 2 ou 3 = chaque point prend l'une des tailles fixes selon le champ "
                         "(rendu facon trame d'imprimerie) ; les basses font passer des points au palier suivant. Remplace la variation de taille.")
-    param_slider(sz, "Variation de taille", "bg_sto_vary", 0.0, 1.0, 0.05,
+    param_slider(sz, ui_name("nf.size_variation"), "bg_sto_vary", 0.0, 1.0, 0.05,
                  "0 = tous les points ont la meme taille ; 1 = gros la ou le champ est fort, fins la ou il est faible.")
-    param_slider(sz, "Densite", "bg_sto_density", 0.0, 1.0, 0.02, "Part de points allumes au repos (0 = aucun, 1 = presque tous).")
-    param_slider(sz, "Douceur", "bg_sto_soft", 0.0, 1.0, 0.05,
+    param_slider(sz, ui_name("nf.density"), "bg_sto_density", 0.0, 1.0, 0.02, "Part de points allumes au repos (0 = aucun, 1 = presque tous).")
+    param_slider(sz, ui_name("nf.softness"), "bg_sto_soft", 0.0, 1.0, 0.05,
                  "Les points naissent et meurent en grossissant / retrecissant (0 = allumage sec ; plus haut = moins de gresillement aux bords des zones).")
-    param_slider(sz, "Arc-en-ciel", "bg_sto_rainbow", 0.0, 1.0, 0.05, "0 = points de la couleur 1 ; plus haut = leur teinte suit le champ.")
-    param_slider(sz, "Taille de bordure", "bg_sto_border", 0.0, 12.0, 0.5,
+    param_slider(sz, ui_name("nf.rainbow"), "bg_sto_rainbow", 0.0, 1.0, 0.05, "0 = points de la couleur 1 ; plus haut = leur teinte suit le champ.")
+    param_slider(sz, ui_name("nf.border_size"), "bg_sto_border", 0.0, 12.0, 0.5,
                  "Contour de chaque point, en pixels pour une image de 720 px de haut, trace dans le point (0 = aucun ; "
                  "au moins le rayon = point entierement de la couleur de bordure).")
-    color_row(sz, "Couleur de bordure", "bg_sto_border_color")
-    param_radio(sz, "Texture de la tache", "bg_sto_tex", (("Aucune", "none"), ("Onde sonore", "wave"), ("Pavage", "tiling")),
+    color_row(sz, ui_name("nf.border_color"), "bg_sto_border_color")
+    param_radio(sz, ui_name("nf.spot_texture"), "bg_sto_tex", (("Aucune", "none"), ("Onde sonore", "wave"), ("Pavage", "tiling")),
                 tooltip="Remplit la zone formee par tous les points qui se touchent. Onde sonore : lignes d'oscilloscope (basses = amplitude, aigus = "
                         "frequence, mediums = vitesse, kick = epaisseur). Pavage : motif de reaction-diffusion, une vague le peint puis l'efface "
                         "a chaque intervalle (forme et direction : reglages du front).")
-    param_slider(sz, "Finesse de la texture", "bg_sto_tex_scale", 0.3, 3.0, 0.1, "Espacement des lignes (onde) ou taille du motif (pavage).")
-    param_slider(sz, "Contraste de la texture", "bg_sto_tex_contrast", 0.0, 1.0, 0.05,
+    param_slider(sz, ui_name("nf.tex_fineness"), "bg_sto_tex_scale", 0.3, 3.0, 0.1, "Espacement des lignes (onde) ou taille du motif (pavage).")
+    param_slider(sz, ui_name("nf.tex_contrast"), "bg_sto_tex_contrast", 0.0, 1.0, 0.05,
                  "Eclaircissement de la couleur 1 sur les lignes / le motif (0 = aplat).")
-    param_slider(sz, "Intervalle des vagues", "bg_sto_tex_every", 2, 30, 1, "Secondes entre deux vagues du pavage (sans calage sur la mesure).")
-    param_radio(sz, "Mesures entre vagues", "bg_sto_tex_bars", (("1", "1"), ("2", "2"), ("4", "4"), ("8", "8")),
+    param_slider(sz, ui_name("nf.wave_interval"), "bg_sto_tex_every", 2, 30, 1, "Secondes entre deux vagues du pavage (sans calage sur la mesure).")
+    param_radio(sz, ui_name("nf.wave_bars"), "bg_sto_tex_bars", (("1", "1"), ("2", "2"), ("4", "4"), ("8", "8")),
                 tooltip="Avec « Caler sur la mesure » : la vague repart toutes les N mesures, sur le temps 1.")
     sto_sync_var = tk.IntVar(value=int(float(params["bg_sto_tex_sync"]) >= 0.5))
     bind_param("bg_sto_tex_sync", sto_sync_var, float)
-    tk.Checkbutton(sto_box, text="Caler la vague sur la mesure (BPM)", variable=sto_sync_var).grid(
+    tk.Checkbutton(sto_box, text=ui_name("nf.sync_wave"), variable=sto_sync_var).grid(
         row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     # front de la vague du pavage (#249) : forme et direction propres (l'angle du degrade ne le fait plus pivoter)
-    param_radio(sz, "Front de la vague", "bg_sto_front", (("Droit", "straight"), ("Cercle", "circle"), ("Arc", "arc"), ("Organique", "organic")),
+    param_radio(sz, ui_name("nf.wave_front"), "bg_sto_front", (("Droit", "straight"), ("Cercle", "circle"), ("Arc", "arc"), ("Organique", "organic")),
                 tooltip="Forme du bord de la vague du pavage. Droit : une ligne. Cercle : un anneau qui grandit du centre. Arc : un bord courbe venu d'un cote. "
                         "Organique : un bord irregulier, different a chaque vague.")
-    param_slider(sz, "Direction du front", "bg_sto_front_angle", 0, 360, 5, "D'ou vient la vague, en degres (0 = de la gauche, 90 = du haut).")
-    param_slider(sz, "Courbure du front", "bg_sto_front_curve", 0.0, 1.0, 0.05, "Arc : 0 = presque droit, 1 = tres arrondi.")
-    param_slider(sz, "Irregularite du front", "bg_sto_front_rough", 0.0, 1.0, 0.05, "Organique : 0 = bord net (cercle ou arc), 1 = bord tres irregulier.")
-    param_radio(sz, "Origine du front", "bg_sto_front_origin", (("Centre", "center"), ("Cote", "side")),
+    param_slider(sz, ui_name("nf.front_direction"), "bg_sto_front_angle", 0, 360, 5, "D'ou vient la vague, en degres (0 = de la gauche, 90 = du haut).")
+    param_slider(sz, ui_name("nf.front_curve"), "bg_sto_front_curve", 0.0, 1.0, 0.05, "Arc : 0 = presque droit, 1 = tres arrondi.")
+    param_slider(sz, ui_name("nf.front_roughness"), "bg_sto_front_rough", 0.0, 1.0, 0.05, "Organique : 0 = bord net (cercle ou arc), 1 = bord tres irregulier.")
+    param_radio(sz, ui_name("nf.front_origin"), "bg_sto_front_origin", (("Centre", "center"), ("Cote", "side")),
                 tooltip="Organique : la vague part du centre ou d'un cote (la direction).")
     sto_inv_var = tk.IntVar(value=int(float(params["bg_sto_invert"]) >= 0.5))
     bind_param("bg_sto_invert", sto_inv_var, float)
-    tk.Checkbutton(sto_box, text="Inverser (couleur 2 sur couleur 1)", variable=sto_inv_var).grid(
+    tk.Checkbutton(sto_box, text=ui_name("nf.invert"), variable=sto_inv_var).grid(
         row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
 
     # ---- palette LABYRINTHE (reaction-diffusion) : ses reglages ne s'affichent que pour elle
@@ -199,24 +199,24 @@ def install(c):
     rd_box.grid(row=pz.next_row(), column=0, columnspan=3, sticky="new")
     rd_box.columnconfigure(2, weight=1)
     rz = Zone(rd_box)
-    param_slider(rz, "Forme", "bg_rd_shape", 0.0, 1.0, 0.05, "Taches (0) ou lignes de labyrinthe (1).")
-    rd_scale_var = param_slider(rz, "Taille du motif", "bg_rd_scale", 0.3, 2.0, 0.05, "Epaisseur des lignes et des taches.")
-    rd_speed_var = param_slider(rz, "Vitesse du motif", "bg_rd_speed", 0.25, 8.0, 0.05,
+    param_slider(rz, ui_name("coral.shape"), "bg_rd_shape", 0.0, 1.0, 0.05, "Taches (0) ou lignes de labyrinthe (1).")
+    rd_scale_var = param_slider(rz, ui_name("coral.pattern_size"), "bg_rd_scale", 0.3, 2.0, 0.05, "Epaisseur des lignes et des taches.")
+    rd_speed_var = param_slider(rz, ui_name("coral.pattern_speed"), "bg_rd_speed", 0.25, 8.0, 0.05,
                                 "Vitesse de croissance du motif (seul reglage de vitesse du motif). Plus vite = plus de calcul : un motif fin ne peut pas aller aussi vite qu'un motif large (voir la ligne en dessous).")
     rd_speed_note = tk.Label(rd_box, text="", anchor="w", width=40)             # largeur fixe : le texte change sans rien decaler (#319)
     rd_speed_note.grid(row=rz.next_row(), column=rz.ctrl_col, sticky="w", padx=ROW_PADX)
-    param_slider(rz, "Ecart des couches", "bg_rd_offset", 0.0, 0.05, 0.002, "Decalage entre les 3 couleurs.")
-    param_slider(rz, "Variete", "bg_rd_mix", 0.0, 1.0, 0.05, "Points, lignes et taches melanges par zones.")
-    param_slider(rz, "Vide", "bg_rd_void", 0.0, 1.0, 0.05, "Zones sans matiere (et zones denses) qui derivent.")
-    param_slider(rz, "Apparitions", "bg_rd_spawn", 0.0, 1.0, 0.05,
+    param_slider(rz, ui_name("coral.layer_offset"), "bg_rd_offset", 0.0, 0.05, 0.002, "Decalage entre les 3 couleurs.")
+    param_slider(rz, ui_name("coral.variety"), "bg_rd_mix", 0.0, 1.0, 0.05, "Points, lignes et taches melanges par zones.")
+    param_slider(rz, ui_name("coral.void"), "bg_rd_void", 0.0, 1.0, 0.05, "Zones sans matiere (et zones denses) qui derivent.")
+    param_slider(rz, ui_name("coral.spawns"), "bg_rd_spawn", 0.0, 1.0, 0.05,
                  "Part des kicks qui font naitre de nouvelles taches (100 % = chaque kick, 0 % = aucune : le motif grandit seul depuis ses bords).")
     rd_bud_var = tk.IntVar(value=int(float(params["bg_rd_bud"]) >= 0.5))
     bind_param("bg_rd_bud", rd_bud_var, float)
-    tk.Checkbutton(rd_box, text="Seulement contre le motif", variable=rd_bud_var).grid(
+    tk.Checkbutton(rd_box, text=ui_name("coral.only_against"), variable=rd_bud_var).grid(
         row=rz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    param_slider(rz, "Derive", "bg_rd_drift", 0.0, 1.0, 0.05, "Vitesse de deplacement des zones (formes et vides).")
-    param_slider(rz, "Epaisseur des couches", "bg_rd_layers", 0.0, 1.0, 0.05, "Couche 1 large dessous, couche 3 fine dessus.")
-    param_slider(rz, "Fluidite", "bg_rd_smooth", 0.0, 1.0, 0.05,
+    param_slider(rz, ui_name("coral.drift"), "bg_rd_drift", 0.0, 1.0, 0.05, "Vitesse de deplacement des zones (formes et vides).")
+    param_slider(rz, ui_name("coral.layer_thickness"), "bg_rd_layers", 0.0, 1.0, 0.05, "Couche 1 large dessous, couche 3 fine dessus.")
+    param_slider(rz, ui_name("coral.smoothness"), "bg_rd_smooth", 0.0, 1.0, 0.05,
                  "Naissances, soudures et ruptures sans saut d'une image a l'autre (0 = rendu brut, 1 = tres coulant).")
     rd_sym_var = param_radio(rz, ui_name("fx.symmetry"), "bg_rd_sym", (("Aucune", "none"), (ui_name("fx.mirror_lr"), "mirror_lr"), (ui_name("fx.mirror_tb"), "mirror_tb"),
                                                              ("Quadrants", "quad"), ("Rotation", "rot")),
@@ -234,12 +234,12 @@ def install(c):
         v.trace_add("write", refresh_speed_note)
     refresh_speed_note()
     param_slider(rz, "Branches", "bg_rd_branches", 2, 8, 1, "Nombre de branches (actif avec Symetrie = Rotation).")
-    param_slider(rz, "Liberte", "bg_rd_free", 0.0, 1.0, 0.05, "0 = symetrie stricte, 1 = motif libre.")
+    param_slider(rz, ui_name("coral.freedom"), "bg_rd_free", 0.0, 1.0, 0.05, "0 = symetrie stricte, 1 = motif libre.")
     # masque d'expansion (#178) : limite ou la matiere vit ; vignette calculee ici par la meme fonction pure que le shader
-    mask_shape_var = param_radio(rz, "Masque", "bg_rd_mask", (("Aucun", "none"), ("Cercles", "circles"), ("Bandes", "bands"), ("Degrade", "gradient"), ("Bruit", "noise")),
+    mask_shape_var = param_radio(rz, ui_name("coral.mask"), "bg_rd_mask", (("Aucun", "none"), ("Cercles", "circles"), ("Bandes", "bands"), ("Degrade", "gradient"), ("Bruit", "noise")),
                 tooltip="Zone ou le motif a le droit de vivre : il se revele dans des formes qui derivent. Les bords s'amincissent avant de disparaitre.")
     mask_row = rz.next_row()
-    add_label(rz, "Apercu du masque", mask_row, "Blanc = la matiere vit, noir = eteinte. Suit les curseurs et la derive de la projection.")
+    add_label(rz, ui_name("coral.mask_preview"), mask_row, "Blanc = la matiere vit, noir = eteinte. Suit les curseurs et la derive de la projection.")
     mask_frame = tk.Frame(rd_box)
     mask_frame.grid(row=mask_row, column=rz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     mask_img = tk.Label(mask_frame, width=MASK_PREVIEW[0] * MASK_ZOOM, height=MASK_PREVIEW[1] * MASK_ZOOM, bd=1, relief="sunken", bg="#000000")
@@ -247,12 +247,12 @@ def install(c):
     rd_mask_inv_var = tk.IntVar(value=int(float(params["bg_rd_mask_invert"]) >= 0.5))
     bind_param("bg_rd_mask_invert", rd_mask_inv_var, float)
     tk.Checkbutton(mask_frame, text="Inverser", variable=rd_mask_inv_var).pack(side="left", padx=(10, 0))
-    param_slider(rz, "Zones du masque", "bg_rd_mask_count", 1, 8, 1, "Nombre de cercles, de bandes ou de periodes par hauteur d'image (finesse pour le bruit).")
-    param_slider(rz, "Taille du masque", "bg_rd_mask_size", 0.1, 0.9, 0.05, "Part de l'image ou la matiere vit.")
-    param_slider(rz, "Angle du masque", "bg_rd_mask_angle", 0.0, 360.0, 5.0, "Rotation de la disposition (degres).")
-    param_slider(rz, "Douceur du masque", "bg_rd_mask_soft", 0.0, 1.0, 0.05, "Bords nets (0) ou tres progressifs (1) : le motif s'amincit avant de disparaitre.")
-    param_slider(rz, "Derive du masque", "bg_rd_mask_drift", 0.0, 2.0, 0.05, "Vitesse de deplacement des zones (lente : le motif doit pouvoir les suivre).")
-    param_slider(rz, "Colonisation instantanee", "bg_rd_instant", 0.0, 1.0, 0.05,
+    param_slider(rz, ui_name("coral.mask_zones"), "bg_rd_mask_count", 1, 8, 1, "Nombre de cercles, de bandes ou de periodes par hauteur d'image (finesse pour le bruit).")
+    param_slider(rz, ui_name("coral.mask_size"), "bg_rd_mask_size", 0.1, 0.9, 0.05, "Part de l'image ou la matiere vit.")
+    param_slider(rz, ui_name("coral.mask_angle"), "bg_rd_mask_angle", 0.0, 360.0, 5.0, "Rotation de la disposition (degres).")
+    param_slider(rz, ui_name("coral.mask_softness"), "bg_rd_mask_soft", 0.0, 1.0, 0.05, "Bords nets (0) ou tres progressifs (1) : le motif s'amincit avant de disparaitre.")
+    param_slider(rz, ui_name("coral.mask_drift"), "bg_rd_mask_drift", 0.0, 2.0, 0.05, "Vitesse de deplacement des zones (lente : le motif doit pouvoir les suivre).")
+    param_slider(rz, ui_name("coral.instant"), "bg_rd_instant", 0.0, 1.0, 0.05,
                  "Une zone qui s'ouvre (masque ou Vide qui derive) apparait deja formee au lieu de se remplir depuis ses bords : le motif suit un masque rapide sans attendre. 0 = desactive (aucun calcul de plus). La premiere fois, les motifs murs se preparent en tache de fond (quelques secondes a une minute) puis restent sur disque.")
     rd_plant_note = tk.Label(rd_box, text="", anchor="w", width=40)             # largeur fixe : le texte change sans rien decaler (#321)
     rd_plant_note.grid(row=rz.next_row(), column=rz.ctrl_col, sticky="w", padx=ROW_PADX)
@@ -302,13 +302,13 @@ def install(c):
     refresh_mask_preview(0.0, force=True)
     mask_shape_var.trace_add("write", lambda *_a: refresh_mask_preview(0.0, force=True))      # changer de forme redessine tout de suite (la derive suit ensuite)
     # densite variable (#160) : lignes plus serrees pres d'un « aimant » (foyers qui derivent) ou dans des zones
-    param_radio(rz, "Densite", "bg_rd_dens", (("Aucune", "none"), ("Aimant", "magnet"), ("Zones", "zones")),
+    param_radio(rz, ui_name("coral.density_map"), "bg_rd_dens", (("Aucune", "none"), ("Aimant", "magnet"), ("Zones", "zones")),
                 tooltip="Espacement des lignes variable dans l'image : serrees pres d'un ou plusieurs foyers (comme un aimant sur un ferrofluide), ou dans des "
                         "zones qui derivent. Le motif met un moment a se reorganiser : la derive est lente.")
-    param_slider(rz, "Intensite de la densite", "bg_rd_dens_amount", 0.0, 1.0, 0.05, "0 = rien, 1 = lignes environ 2 fois plus serrees au plus dense.")
-    param_slider(rz, "Portee de la densite", "bg_rd_dens_reach", 0.1, 1.0, 0.05, "Etendue d'un foyer, ou taille des zones.")
-    param_slider(rz, "Nombre de foyers", "bg_rd_dens_count", 1, 4, 1, "Nombre de foyers de l'aimant.")
-    param_slider(rz, "Derive de la densite", "bg_rd_dens_drift", 0.0, 2.0, 0.05, "Vitesse de deplacement des foyers ou des zones (lente a dessein).")
+    param_slider(rz, ui_name("coral.density_amount"), "bg_rd_dens_amount", 0.0, 1.0, 0.05, "0 = rien, 1 = lignes environ 2 fois plus serrees au plus dense.")
+    param_slider(rz, ui_name("coral.density_reach"), "bg_rd_dens_reach", 0.1, 1.0, 0.05, "Etendue d'un foyer, ou taille des zones.")
+    param_slider(rz, ui_name("coral.focus_count"), "bg_rd_dens_count", 1, 4, 1, "Nombre de foyers de l'aimant.")
+    param_slider(rz, ui_name("coral.density_drift"), "bg_rd_dens_drift", 0.0, 2.0, 0.05, "Vitesse de deplacement des foyers ou des zones (lente a dessein).")
     for label, key in (("Couche 1", "bg_rd_color1"), ("Couche 2", "bg_rd_color2"), ("Couche 3", "bg_rd_color3"), (ui_name("ui.background"), "bg_rd_ground")):
         color_row(rz, label, key)
 

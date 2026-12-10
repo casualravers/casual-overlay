@@ -671,8 +671,8 @@ def check_gui() -> None:
             out["rd_tips"] = (len(rd_labels), shown, [], len(rd_ctrl))
             out["rd_written"] = params["bg_rd_scale"]
             out["rd_rows"] = {lb: bool(gg.row_of_label(c["rd_box"], lb, panels=False))
-                              for lb in ("Variete", "Vide", "Apparitions", "Derive", "Epaisseur des couches", ui_name("fx.symmetry"), "Branches", "Liberte")}
-            out["rd_bud_cb"] = any(w.winfo_class() == "Checkbutton" and w.cget("text") == "Seulement contre le motif" for w in _walk(c["rd_box"]))
+                              for lb in ("Variety", "Void", "Spawns", "Drift", "Layer thickness", ui_name("fx.symmetry"), "Branches", "Freedom")}
+            out["rd_bud_cb"] = any(w.winfo_class() == "Checkbutton" and w.cget("text") == "Only against pattern" for w in _walk(c["rd_box"]))
             # Vitesse du motif (#319) : le curseur existe, la ligne du maximum possible suit la finesse et la symetrie sans changer de largeur
             notes = [w for w in _walk(c["rd_box"]) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Max possible")]
             if notes:
@@ -692,14 +692,14 @@ def check_gui() -> None:
                 c["synced"]["bg_rd_scale"].set(1.5)
                 root.update_idletasks()
                 out["rd_speed_note"] = (len(notes), t_none, t_quad, t_cap, w_none == w_quad == w_cap,
-                                        bool(gg.row_of_label(c["rd_box"], "Vitesse du motif", panels=False)), params["bg_rd_speed"])
+                                        bool(gg.row_of_label(c["rd_box"], "Pattern speed", panels=False)), params["bg_rd_speed"])
             # Colonisation instantanee (#321) : curseur a 0 par defaut, ligne d'avancement a largeur fixe sous lui
             c["synced"]["bg_rd_instant"].set(0.6)
             root.update_idletasks()
-            out["rd_instant"] = (bool(gg.row_of_label(c["rd_box"], "Colonisation instantanee", panels=False)), params["bg_rd_instant"],
+            out["rd_instant"] = (bool(gg.row_of_label(c["rd_box"], "Instant colonization", panels=False)), params["bg_rd_instant"],
                                  sum(1 for w in _walk(c["rd_box"]) if w.winfo_class() == "Label" and str(w.cget("width")) == "40"))
             c["synced"]["bg_rd_instant"].set(0.0)
-            for w in gg.row_of_label(c["rd_box"], "Variete", panels=False):
+            for w in gg.row_of_label(c["rd_box"], "Variety", panels=False):
                 for x in gg.leaves(w):
                     if x.winfo_class() == "Scale":
                         x.set(0.4)
@@ -711,7 +711,7 @@ def check_gui() -> None:
 
             c["synced"]["bg_rd_sym"].set("none")
             root.update_idletasks()
-            out["rd_others_none"] = {lb: rd_states(lb) for lb in ("Variete", ui_name("fx.symmetry"), "Forme")}
+            out["rd_others_none"] = {lb: rd_states(lb) for lb in ("Variety", ui_name("fx.symmetry"), "Shape")}
             c["synced"]["bg_rd_sym"].set("mirror_lr")
             root.update_idletasks()
             out["rd_branch_mirror"] = rd_states("Branches")
@@ -721,7 +721,7 @@ def check_gui() -> None:
             out["rd_sym_written"] = params["bg_rd_sym"]
             c["synced"]["bg_rd_sym"].set("none")
             # masque d'expansion (#178) : curseurs grises sans forme, vignette 96 x 54 qui se redessine avec la forme
-            mask_labels = ("Apercu du masque", "Zones du masque", "Taille du masque", "Angle du masque", "Douceur du masque", "Derive du masque")
+            mask_labels = ("Mask preview", "Mask zones", "Mask size", "Mask angle", "Mask softness", "Mask drift")
             out["rd_mask_rows"] = {lb: bool(gg.row_of_label(c["rd_box"], lb, panels=False)) for lb in mask_labels}
             c["synced"]["bg_rd_mask"].set("none")
             root.update_idletasks()
@@ -736,7 +736,7 @@ def check_gui() -> None:
                                     str(thumbs[0].cget("image")) != img_none if thumbs else False, params["bg_rd_mask"])
             c["synced"]["bg_rd_mask"].set("none")
             # densite variable (#160) : lignes presentes, curseurs grises sans mode, nombre de foyers seulement pour l'aimant
-            dens_labels = ("Intensite de la densite", "Portee de la densite", "Nombre de foyers", "Derive de la densite")
+            dens_labels = ("Density amount", "Density reach", "Focus count", "Density drift")
             out["rd_dens_rows"] = {lb: bool(gg.row_of_label(c["rd_box"], lb, panels=False)) for lb in dens_labels}
             dens_seen = {}
             for mode in ("none", "magnet", "zones"):
@@ -750,7 +750,7 @@ def check_gui() -> None:
             c["synced"]["bg_sto_field"].set("waves")
             out["sto_angle_waves"] = row_states("Angle du degrade")
             # front de la vague du pavage (#249) : lignes presentes, grisees selon la texture et la forme
-            front_labels = ("Front de la vague", "Direction du front", "Courbure du front", "Irregularite du front", "Origine du front")
+            front_labels = ("Wave front", "Front direction", "Front curve", "Front roughness", "Front origin")
             sto_states = lambda lb: {str(x.cget("state")) for w in gg.row_of_label(c["sto_box"], lb, panels=False) for x in gg.leaves(w)
                                      if x.winfo_class() in ("Scale", "Entry", "Radiobutton")}
             out["front_rows"] = {lb: bool(gg.row_of_label(c["sto_box"], lb, panels=False)) for lb in front_labels}
@@ -1914,13 +1914,13 @@ def check_gui() -> None:
           "masque RD: la vignette (96 x 54) existe et se redessine quand la forme change", str(thumb))
     ds_ = out.get("rd_dens_states") or {}
     check(all((out.get("rd_dens_rows") or {"x": False}).values()) and ds_ and all(v == off for v in ds_.get("none", {"x": on}).values())
-          and all(ds_.get("magnet", {}).get(lb) == on for lb in ("Intensite de la densite", "Portee de la densite", "Nombre de foyers", "Derive de la densite"))
-          and ds_.get("zones", {}).get("Nombre de foyers") == off and all(ds_.get("zones", {}).get(lb) == on for lb in ("Intensite de la densite", "Portee de la densite", "Derive de la densite"))
+          and all(ds_.get("magnet", {}).get(lb) == on for lb in ("Density amount", "Density reach", "Focus count", "Density drift"))
+          and ds_.get("zones", {}).get("Focus count") == off and all(ds_.get("zones", {}).get(lb) == on for lb in ("Density amount", "Density reach", "Density drift"))
           and out.get("rd_dens_written") == "zones", "densite RD: ses lignes sont dans la fenetre, grisees sans mode, foyers seulement pour l'aimant", str(ds_))
     fs = out.get("front_states") or {}
-    wanted = {"none": (), "straight": ("Front de la vague", "Direction du front"), "arc": ("Front de la vague", "Direction du front", "Courbure du front"),
-              "org_c": ("Front de la vague", "Irregularite du front", "Origine du front"),
-              "org_s": ("Front de la vague", "Direction du front", "Courbure du front", "Irregularite du front", "Origine du front")}
+    wanted = {"none": (), "straight": ("Wave front", "Front direction"), "arc": ("Wave front", "Front direction", "Front curve"),
+              "org_c": ("Wave front", "Front roughness", "Front origin"),
+              "org_s": ("Wave front", "Front direction", "Front curve", "Front roughness", "Front origin")}
     check(all((out.get("front_rows") or {"x": False}).values()) and fs and all(fs.get(k, {}).get(lb) == (on if lb in lbs else off) for k, lbs in wanted.items() for lb in wanted["org_s"]),
           "front de la vague: ses lignes sont dans la fenetre, grisees sans pavage, puis selon la forme (direction, courbure, irregularite, origine)", str(fs))
     check(out.get("front_angle_tiling") == off, "front de la vague: avec le champ bruit et le pavage, l'angle du degrade reste grise (il ne sert plus au front)", str(out.get("front_angle_tiling")))
