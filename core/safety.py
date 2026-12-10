@@ -13,6 +13,10 @@ EFFECT_COST_MS = (("cell_on", "cellules", 6.7), ("holo_on", "halo", 3.3), ("melt
 # Surcout du fond genere en palette stochastique, en ms a 1080p. Depuis #229 la forme du champ est precalculee une fois par image (quart de la
 # scene) : tous les champs coutent pareil, la boucle des 9 points voisins domine. Mesure a 1280 x 720 (meme session, par rapport au duo) :
 # +1,5 a +2,2 ms selon le champ (taches : +2,9 avant #229), x 2,25 pour 1080p -> 4,5. Le fond n'est jamais coupe : il compte seulement dans l'estimation.
+# Surcout du halo selon son type (#353), en ms a 1080p, en plus de EFFECT_COST_MS["holo_on"] (qui est celui de Contour). Mesure sur AMD Radeon Graphics (integre), rendu
+# 1920 x 1080, 60 images, meilleur de 3 : sans halo 3,19 ms ; Contour +3,70, Oval +3,80, Sonar +3,85 (comme Contour), Neon +4,80, Rays +4,28 (12 lectures de la couche
+# logo), Echo +5,83 (jusqu'a 8 lectures), Prism +4,45 (6 lectures). Ecarts arrondis a 0,1 ms au-dessus de Contour ; precision de la mesure : environ 0,3 ms.
+HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.6, "echo": 2.1, "prism": 0.8}
 BG_STO_COST_MS = {v: 4.5 for v in ("noise", "organic", "cells", "network", "veins", "marble", "waves", "gradient")}
 # Bordure de groupe des points (bg_sto_border > 0) : 12 echantillons autour de chaque pixel proche d'un bord. Mesure a 1080p (AMD, par rapport a
 # sans bordure) : +1,4 ms a 2 px, +2,8 ms a 4 px, +5,2 ms a 12 px -> 1,0 + 0,35 ms par pixel d'epaisseur.
@@ -36,7 +40,10 @@ def _scale(render_size: tuple[int, int] | None) -> float:
 
 def effects_cost(values: dict, render_size: tuple[int, int] | None = None) -> float:
     """Cout estime (ms par image) des effets couteux allumes dans `values` (reglages 0 / 1), a la taille de rendu donnee."""
-    return sum(ms for key, _label, ms in EFFECT_COST_MS if float(values.get(key, 0.0) or 0.0) >= 0.5) * _scale(render_size)
+    total = sum(ms for key, _label, ms in EFFECT_COST_MS if float(values.get(key, 0.0) or 0.0) >= 0.5)
+    if float(values.get("holo_on", 0.0) or 0.0) >= 0.5:
+        total += HALO_TYPE_EXTRA_MS.get(values.get("holo_type"), 0.0)
+    return total * _scale(render_size)
 
 
 def background_cost(values: dict, render_size: tuple[int, int] | None = None) -> float:

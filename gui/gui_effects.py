@@ -7,9 +7,26 @@ from __future__ import annotations
 
 import audio2wave_gl as gl
 import tkinter as tk
-from core import audio_layers
+from pathlib import Path
+
+from core import audio_layers, halo_types
 from core import routing as rt
 from core.labels import label as ui_name
+
+
+ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
+HALO_MENU_PX = 150                                       # largeur fixe de la liste « Type » avec vignettes (pixels)
+HALO_MENU_CHARS = 12                                     # sans vignettes (caracteres)
+
+
+def _halo_icon(w, value: str):
+    """Vignette d'un type de halo (PhotoImage gardee par la racine Tk), ou None si le fichier manque ou est illisible."""
+    try:
+        import skin
+        from PIL import Image
+        return skin.photo(w, Image.open(ICON_ROOT / halo_types.ICON_DIR / f"{value}.png").convert("RGB"))
+    except Exception:          # noqa: BLE001 : dossier absent, Pillow absent, fichier abime -> texte seul
+        return None
 
 
 def install(c):
@@ -204,12 +221,47 @@ def install(c):
     holo_box = tk.Frame(tab_aura)            # les reglages tiennent dans l'onglet: plus besoin de les replier
     holo_box.grid(row=zone_aura.next_row(), column=0, columnspan=3, sticky="nw")
     cz = Zone(holo_box)
-    legacy_var = tk.IntVar(value=int(float(params["holo_legacy"]) >= 0.5))       # halo d'origine (#291)
-    bind_param("holo_legacy", legacy_var, float)
-    legacy_check = tk.Checkbutton(holo_box, text="Halo d'origine (avant #240)", variable=legacy_var)
-    legacy_check.grid(row=cz.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    Tooltip(legacy_check, "Retrouve le halo tel qu'il etait avant les retouches du 27/11 (anneaux ovales centres, lumiere sans plafond ni compression). "
-                          "Les irregularites des anneaux n'existent pas dans ce rendu : leurs curseurs sont grises. Decoche : le halo actuel.")
+    # ---- Type de halo (#353) : liste avec une vignette par type (comme la liste « Champ » du stochastique), puis les deux reglages propres au type
+    add_label = c.add_label
+    type_var = tk.StringVar(value=params["holo_type"])
+    bind_param("holo_type", type_var, str)
+    r_type = cz.next_row()
+    add_label(cz, "Type", r_type, "Type de halo : " + " ; ".join(f"{lab} = {desc}" for _v, lab, _i, desc, _a, _b in halo_types.TYPES) + ".")
+    icons = {value: _halo_icon(holo_box, value) for value in halo_types.VALUES}
+    with_icons = all(icons.values())
+    type_menu = tk.Menubutton(holo_box, relief="flat", borderwidth=0, highlightthickness=0, anchor="w", compound="left", padx=6, pady=2,
+                              indicatoron=0, cursor="hand2", bg=T.PANEL, fg=T.FG, activebackground=T.CARD, activeforeground=T.FG,
+                              width=HALO_MENU_PX if with_icons else HALO_MENU_CHARS)
+    type_menu._noskin = True                           # dessinee ici (le skin en ferait un champ de liste sans image)
+    menu = tk.Menu(type_menu, tearoff=0)
+    for value, lab, _i, _d, _a, _b in halo_types.TYPES:
+        extra = {"image": icons[value], "compound": "left"} if with_icons else {}
+        menu.add_radiobutton(label=f"  {lab}", value=value, variable=type_var, **extra)
+    type_menu.configure(menu=menu)
+    type_menu.grid(row=r_type, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    holo_ab_widgets: list = []
+    holo_ab_labels: list = []
+    for key, which, tip in (("holo_a", 0, "Premier reglage propre au type (sonar : nombre d'ondes ; neon : tubes ; rays : rais ; echo : copies ; prism : ecart des couleurs). Grise pour Contour et Oval."),
+                            ("holo_b", 1, "Second reglage propre au type (sonar : largeur ; neon : ecart ; rays : longueur ; echo : espacement ; prism : rotation). Grise pour Contour et Oval.")):
+        r_ab = cz.next_row()
+        ab_label = add_label(cz, "Option", r_ab, tip)
+        ab_var = tk.DoubleVar(value=params[key])
+        bind_param(key, ab_var)
+        ab_holder = compact_scale(cz.parent, 0.0, 1.0, 0.01, ab_var, 120)
+        ab_holder.grid(row=r_ab, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        Tooltip(ab_holder, tip)
+        holo_ab_labels.append((ab_label, which))
+        holo_ab_widgets += [ab_label, ab_holder]
+
+    def show_halo_type(*_a) -> None:
+        value = type_var.get()
+        type_menu.configure(text=f"  {halo_types.label(value)}  ▾", image=(icons.get(value) or "") if with_icons else "")
+        names = halo_types.names_ab(value)
+        for lab_widget, which in holo_ab_labels:
+            lab_widget.configure(text=names[which] or f"Option {'AB'[which]}")
+    type_var.trace_add("write", show_halo_type)
+    show_halo_type()
+    cz.parent.halo_type_menu = type_menu              # sonde des tests
     Tooltip(holo_check, "Lumiere holographique a grande portee autour du logo (image, texte ou video): elle "
                         "deforme le FOND (lentille, ondes qui se propagent), l'irise, et y traine de la "
                         "poussiere d'etoiles. Le logo reste intact. Anime par le temps seulement (reaction a "
@@ -325,4 +377,4 @@ def install(c):
         noise_bars[name] = noise_meter.create_rectangle(52, y0, 52, y0 + 10, fill=color, width=0)
 
     import types
-    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, legacy_var=legacy_var, link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)
+    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)

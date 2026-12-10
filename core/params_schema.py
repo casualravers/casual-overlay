@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, recording, routing, spout, sto_fields
+from core import audio_layers, halo_types, recording, routing, spout, sto_fields
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -215,7 +215,10 @@ TABLE: tuple[Param, ...] = (
     # Irregularites des anneaux (#256) : bruit ajoute au champ du halo (core.holo.wobble_v) ; 0 = anneaux parfaits, comme avant
     _p("holo_wobble", 0.0, 0.0, 3.0, doc="Halo : irregularite des anneaux (0 = parfaits, comme avant ; chaque anneau a sa propre deformation ; jusqu'a 1 : irregularites discretes, de 1 a 3 : formes fluides puis psychedeliques)."),
     _p("holo_wobble_speed", 1.0, 0.0, 2.0, doc="Halo : vitesse des irregularites des anneaux (0 = figees)."),
-    _p("holo_legacy", 0.0, 0.0, 1.0, doc="Halo d'origine (#291) : 1 = le rendu d'avant #240 (champ par mipmaps, lumiere sans plafond ni compression ; sans irregularites) ; 0 = le halo actuel."),
+    _p("holo_type", "contour", choices=halo_types.VALUES,
+       doc="Type de halo (#353) : contour (anneaux qui suivent le contour du sujet, le halo actuel), oval (anneaux ovales centres, le halo d'avant #240), sonar, neon, rays, echo, prism. Remplace l'ancienne case holo_legacy (#291)."),
+    _p("holo_a", 0.5, 0.0, 1.0, doc="Halo : premier reglage propre au type (sonar : nombre d'ondes ; neon : tubes ; rays : rais ; echo : copies ; prism : ecart des couleurs). Sans effet pour contour et oval."),
+    _p("holo_b", 0.5, 0.0, 1.0, doc="Halo : second reglage propre au type (sonar : largeur ; neon : ecart ; rays : longueur ; echo : espacement ; prism : rotation). Sans effet pour contour et oval."),
     # La reaction au son de chaque reglage du halo (#247) est sa ligne de routage `lg_holo_<nom>` (pastille a droite du curseur, #259) : plus de reglage a part
     # Fonte acide du logo
     _p("melt_on", 0.0, 0.0, 1.0, doc="Fonte acide : interrupteur (coupee par defaut : une marque ne doit pas disparaitre sans l'avoir voulu)."),

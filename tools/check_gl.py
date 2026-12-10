@@ -608,7 +608,26 @@ def check_gui() -> None:
             out["g_holo_off"] = scales(c["holo_box"])
             c["holo_var"].set(1)
             out["holo_on"] = params["holo_on"]
+            c["halo_type_var"].set("sonar")                       # un type avec reglages A / B : tous les curseurs du halo sont actifs
             out["g_holo_on"] = scales(c["holo_box"])
+            out["halo_types"] = {}
+            wob = lambda: {str(x.cget("state")) for lb in ("Irregularite", "Vitesse irregul.") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
+                           for x in gg.leaves(w) if x.winfo_class() == "Scale"}
+            ab = lambda: {str(x.cget("state")) for w in c["halo_ab"] for x in gg.leaves(w) if x.winfo_class() == "Scale"}
+            for tp_ in ("contour", "oval", "sonar", "prism"):
+                c["halo_type_var"].set(tp_)
+                root.update_idletasks()
+                labs = [w.cget("text") for w in c["halo_ab"] if w.winfo_class() == "Label"]
+                out["halo_types"][tp_] = (ab(), wob(), params["holo_type"], labs)
+            hm = getattr(c["holo_box"], "halo_type_menu", None)
+            if hm is not None:                                    # liste « Type » (#353) : 7 entrees avec vignette, choisir ecrit le reglage, la largeur ne bouge pas
+                hmenu = root.nametowidget(hm.cget("menu"))
+                h_entries = [(hmenu.entrycget(i, "label").strip(), bool(str(hmenu.entrycget(i, "image")))) for i in range(hmenu.index("end") + 1)]
+                h_w = hm.winfo_reqwidth()
+                hmenu.invoke(4)                                   # Rays
+                root.update_idletasks()
+                out["halo_menu"] = (h_entries, params["holo_type"], hm.winfo_reqwidth() == h_w, "Rays" in hm.cget("text"))
+            c["halo_type_var"].set("contour")
             tab_m, tab_c = c["tabs"][4], c["tabs"][5]
             c["melt_var"].set(0)
             c["cell_var"].set(0)
@@ -1855,6 +1874,16 @@ def check_gui() -> None:
           and lv["g_live_line"].get("Forme") == on, "Live, analyzer en ligne: l'espace entre barres est grise, le reste actif")
     check(out.get("g_holo_off") == off and out.get("g_holo_on") == on, "halo coupe: ses curseurs sont grises, rallumes avec la case",
           f"{out.get('g_holo_off')} {out.get('g_holo_on')}")
+    from core import halo_types as ht_
+    ht_g = out.get("halo_types") or {}
+    check(ht_g.get("contour", (None,))[:3] == (off, on, "contour") and ht_g.get("oval", (None,))[:3] == (off, off, "oval")
+          and ht_g.get("sonar", (None,))[:3] == (on, on, "sonar") and ht_g.get("prism", (None,))[:3] == (on, on, "prism"),
+          "halo, type: Contour grise A / B, Oval grise A / B et les irregularites, Sonar et Prism les laissent actifs (#353)", str(ht_g))
+    check(ht_g.get("sonar", (0, 0, 0, []))[3] == ["Waves", "Width"] and ht_g.get("prism", (0, 0, 0, []))[3] == ["Split", "Spin"] and ht_g.get("contour", (0, 0, 0, []))[3] == ["Option A", "Option B"],
+          "halo, type: les noms des deux curseurs suivent le type (Waves / Width, Split / Spin ; Option A / B sans reglage)", str({k: v[3] for k, v in ht_g.items()}))
+    hmn = out.get("halo_menu") or ([], None, False, False)
+    check([e[0] for e in hmn[0]] == [lab for _v, lab, _i, _d, _a, _b in ht_.TYPES] and all(e[1] for e in hmn[0]) and hmn[1] == "rays" and hmn[2] and hmn[3],
+          "halo, liste « Type » : 7 types dans l'ordre, chacun avec sa vignette ; choisir Rays ecrit le reglage, la largeur ne bouge pas (#353)", str(hmn))
     gto, gta, gtn = out.get("g_text_off"), out.get("g_text_ola"), out.get("g_text_on")
     check(gto == (off, off, 0.0, 0.0) and gta == (on, off, 1.0) and gtn == (on, on, 1.0),
           "texte: curseurs de la vague et du remplissage gris tant que leur case est decochee, actifs une fois cochee (chacune la sienne)",
@@ -3662,6 +3691,94 @@ def check_holo_flux() -> None:
           "halo (#263): a 3 le logo reste intact et le halo deforme bien le fond autour")
 
 
+def check_halo_types() -> None:
+    """Types de halo (#353) : table, migration de `holo_legacy`, formules (miroirs du shader), Randomizer, securite GPU, vignettes."""
+    print("Halo holographique : types de halo")
+    import math
+    import random
+    from core import halo_types as ht
+    from core import params_schema as ps
+    from core import randomizer, safety
+    v = ht.VALUES
+    check(v == ("contour", "oval", "sonar", "neon", "rays", "echo", "prism") and ht.DEFAULT == "contour" and len(set(v)) == len(v) and [ht.index(x) for x in v] == list(range(7)),
+          "types de halo: sept types dans l'ordre de la liste, defaut Contour, numeros de shader 0 a 6", str(v))
+    check(ht.label("contour") == "Contour" and ht.label("oval") == "Oval" and ht.label("???") == "Contour" and ht.index("???") == 0 and ht.describe("sonar"),
+          "types de halo: noms affiches (Contour, Oval...), valeur inconnue = Contour")
+    check(ht.names_ab("sonar") == ("Waves", "Width") and ht.names_ab("prism") == ("Split", "Spin") and not ht.has_ab("contour") and not ht.has_ab("oval")
+          and all(ht.has_ab(x) for x in v[2:]) and ht.uses_field("contour") and not ht.uses_field("oval"),
+          "types de halo: les cinq nouveaux ont deux reglages nommes, Contour et Oval aucun ; Oval est le seul a ne pas lire le champ du jump flooding")
+    check(gl.DEFAULT_PARAMS["holo_type"] == "contour" and "holo_legacy" not in gl.DEFAULT_PARAMS and ps.validate("holo_type", "sonar") == (True, "sonar")
+          and not ps.validate("holo_type", "nimporte")[0] and gl.DEFAULT_PARAMS["holo_a"] == 0.5 == gl.DEFAULT_PARAMS["holo_b"]
+          and ps.validate("holo_a", 3.0) == (True, 1.0),
+          "types de halo: reglage holo_type (defaut contour, valeur inconnue refusee), holo_a / holo_b 0..1 par defaut 0,5, holo_legacy retire de la table")
+    # ---- migration des anciennes scenes (case « Halo d'origine » de #291)
+    from core.params import coerce_params
+    old = {"holo_legacy": 1.0, "holo_on": 1.0}
+    got = coerce_params(old)
+    check(got["holo_type"] == "oval" and "holo_legacy" not in got and old == {"holo_legacy": 1.0, "holo_on": 1.0},
+          "migration: holo_legacy = 1 devient le type oval, la cle disparait, le dictionnaire de l'appelant n'est pas touche")
+    check(coerce_params({"holo_legacy": 0.0})["holo_type"] == "contour" and coerce_params({"holo_legacy": "x"})["holo_type"] == "contour"
+          and coerce_params({"holo_legacy": float("nan")})["holo_type"] == "contour" and coerce_params({"holo_legacy": 1.0, "holo_type": "neon"})["holo_type"] == "neon"
+          and coerce_params({"bg_hue": 0.3})["holo_type"] == "contour",
+          "migration: holo_legacy = 0, illisible ou NaN = contour ; un holo_type deja present gagne ; une scene sans halo reste en contour")
+    # ---- reglages A / B -> valeurs reelles (memes arrondis que le shader : floor(x + 0.5))
+    check([ht.sonar_waves(x) for x in (0.0, 0.5, 1.0)] == [1, 2, 3] and ht.sonar_waves(float("nan")) == 2 and ht.sonar_waves(9.0) == 3 and ht.sonar_waves(-1.0) == 1,
+          "sonar: 1 a 3 ondes selon A (milieu = 2), NaN = milieu, hors plage ramene dedans")
+    fronts = [ht.sonar_front(p, k, 2) for p in (0.0, 0.7, 3.3, 11.0) for k in (0, 1)]
+    check(all(0.0 < f <= 1.0 for f in fronts) and ht.sonar_front(0.0, 0, 2) == 1.0 and ht.sonar_front(0.0, 1, 2) == 0.5,
+          "sonar: chaque onde part du contour (v = 1) et s'eloigne vers la portee (v -> 0), les ondes sont espacees regulierement")
+    check(all(ht.sonar_light(0.0, p / 7.0, 0.5, 0.5) < 0.05 for p in range(60)) and ht.sonar_light(ht.sonar_front(0.0, 0, 2), 0.0, 0.5, 0.5) >= 1.0,
+          "sonar: aucune lumiere a la portee (v = 0), maximum sur le front de l'onde")
+    check(ht.neon_tubes(0.5) == 3 and [round(x, 6) for x in ht.neon_levels(0.5, 0.5)] == [0.85, 0.7, 0.55],
+          "neon: A = 3 tubes au milieu, B = ecart (0,15) : tubes a v = 0,85 / 0,70 / 0,55")
+    check(len(ht.neon_levels(1.0, 1.0)) == 4 and len(ht.neon_levels(0.0, 0.0)) == 1 and all(lv > 0.02 for lv in ht.neon_levels(1.0, 1.0)),
+          "neon: un tube au-dela de la portee disparait (5 tubes ecartes au maximum n'en gardent que 4)")
+    lv0 = ht.neon_levels(0.5, 0.5)[0]
+    check(ht.neon_light(lv0, 0.5, 0.5) >= 1.5 and ht.neon_light(0.0, 0.5, 0.5) < 0.01 and ht.neon_light(lv0, 0.5, 0.5) > ht.neon_light(lv0 + 0.05, 0.5, 0.5),
+          "neon: coeur lumineux sur le tube (1 + lueur), rien a la portee, la lumiere decroit de part et d'autre")
+    check(ht.rays_count(0.0) == 6 and ht.rays_count(1.0) == 48 and ht.rays_length(0.0) == 0.35 and ht.rays_length(1.0) == 1.0
+          and abs(ht.rays_mask(math.pi / 12.0, 6, 0.0) - 1.0) < 1e-9 and all(0.0 <= ht.rays_mask(a / 10.0, 12, 1.3) <= 1.0 for a in range(63)),
+          "rays: 6 a 48 rais, longueur 0,35 a 1 de la portee, masque angulaire entre 0 et 1 (plein sur un rai)")
+    check(ht.echo_copies(0.0) == 2 and ht.echo_copies(1.0) == 8 and abs(math.hypot(*ht.echo_offset(1, 0.0, 0.5)) - ht.echo_spacing(0.5)) < 1e-12
+          and math.hypot(*ht.echo_offset(3, 0.0, 0.5)) > math.hypot(*ht.echo_offset(1, 0.0, 0.5)) and ht.echo_fade(1, 4) > ht.echo_fade(4, 4) > 0.0,
+          "echo: 2 a 8 copies, chaque copie plus loin que la precedente et plus pale")
+    check(ht.prism_spin(0.5) == 0.0 and ht.prism_spin(0.0) < 0.0 < ht.prism_spin(1.0) and abs(ht.prism_band_offset(ht.PRISM_TAPS - 1, 1.0) - ht.prism_split(1.0)) < 1e-12
+          and abs(ht.prism_band_offset(0, 1.0) * ht.PRISM_TAPS - ht.prism_split(1.0)) < 1e-12 and ht.PRISM_TAPS == 6,
+          "prism: milieu de course = dispersion vers l'exterieur, 6 bandes de spectre dont la derniere couvre l'ecart total")
+    check(ht.range_mask(0.0) == 0.0 and ht.range_mask(0.1) == 1.0 and abs(ht.range_mask(0.05) - 0.5) < 1e-12 and ht.range_mask(-3.0) == 0.0 and ht.range_mask(2.0) == 1.0,
+          "types de halo: masque de portee (rien a v = 0, plein des v = 0,1)")
+    # ---- Full Randomizer : jamais Oval, chaque autre type est tire, Contour le plus souvent
+    seen: dict = {}
+    for seed in range(1200):
+        out = randomizer.random_effects(random.Random(seed))
+        if out.get("holo_on"):
+            seen[out["holo_type"]] = seen.get(out["holo_type"], 0) + 1
+            if not (0.2 <= out["holo_a"] <= 0.9 and 0.2 <= out["holo_b"] <= 0.9):
+                seen["__hors_plage__"] = 1
+    check("oval" not in seen and "__hors_plage__" not in seen and set(seen) == set(v) - {"oval"} and max(seen, key=seen.get) == "contour",
+          "Full Randomizer: tire Contour une fois sur deux et les cinq nouveaux types, jamais Oval ; reglages A / B moderes", str(seen))
+    # ---- securite GPU
+    base = {"holo_on": 1.0, "holo_type": "contour"}
+    ec = lambda **kw: safety.effects_cost(dict(base, **kw))
+    check(all(ec(holo_type=tp) > ec() for tp in ("neon", "rays", "echo", "prism")) and ec(holo_type="echo") == max(ec(holo_type=tp) for tp in ht.VALUES)
+          and ec(holo_type="sonar") == ec() == ec(holo_type="oval") and ec(holo_on=0.0, holo_type="rays") == 0.0,
+          "securite GPU: Neon, Rays, Echo et Prism coutent plus que Contour (valeurs mesurees), Echo le plus cher ; Sonar et Oval comme Contour ; halo coupe = rien")
+    # ---- vignettes de la liste (asset/halo_types, tools/make_halo_icons.py)
+    import struct
+    ok, bad = 0, []
+    for val in v:
+        f = ROOT / ht.ICON_DIR / f"{val}.png"
+        try:
+            head = f.read_bytes()[:24]
+            if head[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", head[16:24]) == ht.ICON_SIZE:
+                ok += 1
+                continue
+        except OSError:
+            pass
+        bad.append(val)
+    check(ok == len(v), "types de halo: une vignette PNG 48 x 27 par type (asset/halo_types)", str(bad))
+
+
 def check_holo_contour() -> None:
     """Halo holographique (#240), en pixels : le champ est la distance au contour du sujet (anneaux = copies du contour), la lumiere lointaine est
     plafonnee a forte intensite. On lit aussi le champ lui-meme (`holo_tex`, v en r, direction en gb)."""
@@ -3777,20 +3894,45 @@ def check_holo_contour() -> None:
           f"milieu {mid:.2f} (attendu {max(expect, 0.0):.2f})")
     check(np.array_equal(shot(r, holo_on=0.0), off), "halo: coupe = image d'origine")
     # ---- halo d'origine (#291) : l'ancien champ (mipmaps), la lumiere sans plafond ; decoche = le halo actuel, inchange
-    check(gl.DEFAULT_PARAMS["holo_legacy"] == 0.0, "halo d'origine: decoche par defaut (le halo actuel ne change pas)")
+    check(gl.DEFAULT_PARAMS["holo_type"] == "contour", "halo d'origine: le type par defaut est Contour (le halo actuel ne change pas)")
     cur = shot(r, holo_on=1.0, holo_intensity=1.0)
-    check(np.array_equal(shot(renderer(square), holo_on=1.0, holo_intensity=1.0), shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_legacy=0.0)),
-          "halo d'origine: legacy=0 = rendu actuel, image pour image (deux rendus neufs, meme phase)")
-    leg1 = shot(r, holo_on=1.0, holo_intensity=1.0, holo_legacy=1.0)
+    check(np.array_equal(shot(renderer(square), holo_on=1.0, holo_intensity=1.0), shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_type="contour")),
+          "halo d'origine: type contour explicite = rendu actuel, image pour image (deux rendus neufs, meme phase)")
+    leg1 = shot(r, holo_on=1.0, holo_intensity=1.0, holo_type="oval")
     check(int((np.abs(leg1 - off).max(axis=2) > 12).sum()) > 500 and not np.array_equal(leg1, cur),
           "halo d'origine: la case cochee dessine un halo (l'ancien champ) different de l'actuel")
-    leg3 = lum(shot(r, holo_on=1.0, holo_intensity=3.0, holo_legacy=1.0)) - lum(off)
+    leg3 = lum(shot(r, holo_on=1.0, holo_intensity=3.0, holo_type="oval")) - lum(off)
     leg_far = float(leg3[far].sum() / max(float(lum(leg1)[far].sum() - lum(off)[far].sum()), 1.0))
     check(leg_far > 1.8, "halo d'origine: a l'intensite 3 la lumiere lointaine monte (pas de plafond #240, contrairement au halo actuel x1,25 au plus)", f"lointains x{leg_far:.2f}")
     r_leg = renderer(square)
-    shot(r_leg, holo_on=1.0, holo_legacy=1.0)
+    shot(r_leg, holo_on=1.0, holo_type="oval")
     check(float(field(r_leg)[:, :, 0].max()) > 0.9 and field(r_leg).shape == f.shape, "halo d'origine: le champ legacy est ecrit (v proche de 1 contre le sujet)")
-    check(np.array_equal(shot(r, holo_on=0.0, holo_legacy=1.0), off), "halo d'origine: coupe = image d'origine, case cochee ou non")
+    check(np.array_equal(shot(r, holo_on=0.0, holo_type="oval"), off), "halo d'origine: coupe = image d'origine, case cochee ou non")
+    # ---- types de halo (#353) : chacun dessine un halo visible et different, rien hors de la portee, A / B changent l'image
+    from core import halo_types as ht
+    off_t = shot(renderer(square), holo_on=0.0)
+    imgs = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_type=tp) for tp in ht.VALUES}
+    lit = {tp: int((np.abs(imgs[tp] - off_t).max(axis=2) > 12).sum()) for tp in ht.VALUES}
+    check(all(n > 300 for n in lit.values()), "types de halo: chacun dessine un halo visible", str(lit))
+    check(all(not np.array_equal(imgs[a_], imgs[b_]) for i_, a_ in enumerate(ht.VALUES) for b_ in ht.VALUES[i_ + 1:]),
+          "types de halo: deux types differents ne donnent jamais la meme image")
+    h_, w_ = size[1], size[0]
+    corners = lambda im: [im[:24, :24], im[:24, -24:], im[-24:, :24], im[-24:, -24:]]
+    check(all(np.array_equal(c1, c0) for tp in ht.VALUES for c1, c0 in zip(corners(imgs[tp]), corners(off_t))),
+          "types de halo: loin du sujet (hors de la portee) aucun type n'ajoute de lumiere : les quatre coins sont ceux de l'image sans halo")
+    check(all(np.array_equal(shot(renderer(square), holo_on=0.0, holo_type=tp), off_t) for tp in ht.VALUES), "types de halo: halo coupe = image d'origine, quel que soit le type")
+    moved = {}
+    for tp in ("sonar", "neon", "rays", "echo", "prism"):
+        base_img = shot(renderer(square), holo_on=1.0, holo_type=tp, holo_a=0.2, holo_b=0.2)
+        moved[tp] = (not np.array_equal(base_img, shot(renderer(square), holo_on=1.0, holo_type=tp, holo_a=0.9, holo_b=0.2)),
+                     not np.array_equal(base_img, shot(renderer(square), holo_on=1.0, holo_type=tp, holo_a=0.2, holo_b=0.9)))
+    check(all(a_ and b_ for a_, b_ in moved.values()), "types de halo: les reglages A et B de chaque nouveau type changent l'image", str(moved))
+    cont_ab = shot(renderer(square), holo_on=1.0, holo_type="contour", holo_a=0.0, holo_b=1.0)
+    check(np.array_equal(cont_ab, imgs["contour"]) and np.array_equal(shot(renderer(square), holo_on=1.0, holo_type="oval", holo_a=0.0, holo_b=1.0), imgs["oval"]),
+          "types de halo: A et B sont sans effet sur Contour et sur Oval")
+    hi = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=3.0, holo_type=tp) for tp in ("sonar", "neon", "rays", "echo", "prism")}
+    check(all(int(im.max()) <= 255 and not np.array_equal(im, imgs[tp]) for tp, im in hi.items()),
+          "types de halo: l'intensite 3 passe par la meme queue (plafond, compression) sans casser le rendu")
 
 
 def check_holo() -> None:
@@ -19774,12 +19916,12 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
-    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
+    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
