@@ -19752,7 +19752,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -19767,7 +19767,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_modes", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -20157,6 +20157,47 @@ def check_curve_gestes_pure() -> None:
     gat = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
                                      "gate": {"phrase": 8, "last": 2.0}}})[key]
     check(g(gat) == "gate" and gat["gate"] == {"phrase": 8, "last": 2.0}, "compat : une entree en creneau s'ouvre en Phrase hit", str(gat))
+
+
+def check_curvelib_pure() -> None:
+    print("Bibliotheque de formes de courbe (#349) : core/curvelib.py")
+    import json
+    from core import automation as au
+    from core import curvelib as cl
+    check(cl.normalize_name("  ma   montee ") == "ma montee" and cl.normalize_name("   ") == "" and len(cl.normalize_name("x" * 90)) == 40,
+          "nom : espaces fusionnes et rognes, vide refuse, 40 caracteres au plus", repr(cl.normalize_name("  ma   montee ")))
+    raw = {"points": [0.0, 2.0, -1.0, 0.5], "unit": "bars", "bars": 4, "period": 9.0, "enabled": True, "offset": 1.5, "v": 2, "x": 1}
+    cleaned = cl.clean_entry(raw)
+    check(cleaned == {"points": [0.0, 1.0, 0.0, 0.5], "unit": "bars", "bars": 4.0, "period": 9.0},
+          "entree : points bornes, enabled / offset / v et le reste retires", str(cleaned))
+    check(cl.clean_entry({"points": [0.5]}) is None and cl.clean_entry({"points": [0.5] * 129}) is None and cl.clean_entry({}) is None
+          and cl.clean_entry("x") is None and cl.clean_entry({"points": [0.5, "a"]}) is None, "entree : sans 2..128 points valides = refusee", "")
+    gate = cl.clean_entry({"points": [0.5] * 12, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 2.0}})
+    check(gate["gate"] == {"phrase": 8, "last": 2.0}, "entree : un creneau valide est garde", str(gate))
+    bad = cl.clean_entry({"points": [0.5] * 12, "unit": "bars", "bars": 8, "gate": {"phrase": 8, "last": 8.0}, "period": -3})
+    check("gate" not in bad and "period" not in bad, "entree : un creneau invalide et une periode negative sont ecartes", str(bad))
+    shapes = cl.factory()
+    check(len(shapes) >= 4 and all(cl.clean_entry(e) == e for e in shapes.values()), "formes d'origine : chacune passe clean_entry inchangee", str(list(shapes)))
+    check(au.gesture_of(shapes["Hit end of 8"]) == "gate" and au.gesture_of(shapes["Rise 8 bars"]) == "bars" and au.gesture_of(shapes["Slow drift"]) == "sec",
+          "formes d'origine : le geste de chacune est le bon", "")
+    with tempfile.TemporaryDirectory() as tmp:
+        old_path = cl.LIBRARY_PATH
+        cl.LIBRARY_PATH = Path(tmp) / "sub" / "curve_library.json"
+        try:
+            check(cl.load() == {}, "fichier absent : bibliotheque vide", "")
+            check(cl.save("Ma montee", raw) == "Ma montee", "enregistrer rend le nom enregistre", "")
+            check(cl.load() == {"Ma montee": cleaned}, "aller-retour : la forme relue est l'entree nettoyee", str(cl.load()))
+            check(cl.save("  ", raw) is None and cl.save("Rise 8 bars", raw) is None and cl.save("Ok", {"points": [1.0]}) is None,
+                  "enregistrer refuse un nom vide, un nom d'origine, une entree invalide", "")
+            check(list(cl.all_shapes())[: len(shapes)] == list(shapes) and "Ma montee" in cl.all_shapes(), "toutes les formes : origine d'abord, puis l'utilisateur", "")
+            check(cl.delete("Ma montee") and not cl.delete("Ma montee") and not cl.delete("Rise 8 bars") and cl.load() == {}, "supprimer : une fois, jamais une forme d'origine", "")
+            for content in ("", "{pas du json", "[1, 2]", json.dumps({"A": "x", "B": {"points": [0.5]}, "C": {"points": [0.2, 0.8]}})):
+                cl.LIBRARY_PATH.write_text(content, encoding="utf-8")
+                loaded = cl.load()
+                check(isinstance(loaded, dict) and all(cl.clean_entry(e) == e for e in loaded.values()), "fichier abime : jamais d'exception, entrees valides seulement", repr(content[:20]))
+            check(list(cl.load()) == ["C"], "fichier partiel : seules les entrees valides sont gardees", str(cl.load()))
+        finally:
+            cl.LIBRARY_PATH = old_path
 
 
 def check_barclock_pure() -> None:
