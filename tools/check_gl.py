@@ -13013,6 +13013,31 @@ def check_curve_gestes() -> None:
         check(len(st["points"]) == 3, "recharger une courbe de 3 points la garde aussi", str(len(st["points"])))
         mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 500, "period": 9.0}})
         check(len(st["points"]) == 3, "une courbe de 500 points est refusee (la courbe en place reste)", str(len(st["points"])))
+        # ---- mineurs de la revue de la PR 1
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [1.5] * 12, "period": 9.0}})
+        check(st["points"] == [1.0] * 12, "mineur : un chargement borne les valeurs a 0..1 (la base d'audio2wave ne le fait pas)", str(st["points"][:2]))
+        win.set_gesture("bars")
+        win.set_loop(2.0)
+        win.set_gesture("gate")
+        win.set_gesture("bars")
+        check(float(st["bars"].get()) == 2.0, "mineur : Bars loop -> Phrase hit -> Bars loop garde le tour (2 mesures)", str(st["bars"].get()))
+        win.set_point_count(48)
+        win.last = (47, 0.5)
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2}})
+        check(win.last is None, "mineur : une scene chargee pendant un glisser oublie le glisser", str(win.last))
+        win.last = (47, 0.5)
+        try:
+            win.on_drag(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
+            win.on_motion(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
+            ok_last = True
+        except Exception as exc:
+            ok_last = repr(exc)
+        win.on_release()
+        check(ok_last is True, "mineur : un glisser perime ne leve aucune exception", str(ok_last))
+        win.set_gesture("bars")
+        win.set_grid("beat")
+        mgr.apply({"bg_rd_void": {"enabled": False, "points": [0.5] * 12, "period": 9.0, "unit": "bars", "bars": 2}})
+        check(win.grid_mode == "free" and win.grid_var.get() == "free", "mineur : une scene chargee remet la grille en Free", f"{win.grid_mode} {win.grid_var.get()}")
         # ---- 4.4 : curseur de lecture, valeur en direct, voyant
         st["points"] = [0.5] * 12
         win.set_gesture("bars")
@@ -13117,10 +13142,15 @@ def check_curve_gestes() -> None:
         check(win is not None and win.gesture_buttons == {} and list(win.fields) == ["sec"], "panneau d'audio2wave : pas de rangee de gestes, seulement Free loop", "")
         check(win.points_buttons == {} and win.grid_buttons == {}, "panneau d'audio2wave : pas de rangee Points ni Grid (12 points, comme leur moteur)", "")
         pst = mgr.state["bg_rd_void"]
-        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}, "period": 9999.0}
+        before_panel = (list(pst["points"]), float(pst["period"].get()))
+        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "bars", "bars": 8.0, "gate": {"phrase": 8, "last": 2.0}, "period": 9.0}
+        refused = win.paste()
+        check(refused is False and (list(pst["points"]), float(pst["period"].get())) == before_panel,
+              "mineur : un Phrase hit colle sur un panneau d'audio2wave est refuse (rien ne change)", str(refused))
+        gc.CLIPBOARD = {"points": [round(i / 23, 6) for i in range(24)], "unit": "s", "period": 9999.0}
         win.paste()
         check(len(pst["points"]) == 12 and "unit" not in pst and "gate" not in pst and 0.3 <= float(pst["period"].get()) <= 400.0,
-              "panneau d'audio2wave : coller une courbe de 24 points en creneau la ramene a 12 points en secondes (periode bornee), sans creneau", f"{len(pst['points'])} {pst['period'].get()}")
+              "panneau d'audio2wave : coller une courbe de 24 points en secondes la ramene a 12 points (periode bornee)", f"{len(pst['points'])} {pst['period'].get()}")
         gc.CLIPBOARD = None
         win.buttons["Close"].invoke()
     finally:
@@ -20622,6 +20652,25 @@ def check_curve_gestes_pure() -> None:
     entry["enabled"] = True
     eng.step(p, 106.0, clock=clock)
     check(eng.phase == {}, "phase : tout fige (auto_master = 0) = pas de phase", str(eng.phase))
+    # mineurs de la revue de la PR 1 (#349)
+    only_gate = au.merge_automation({key: {"enabled": True, "points": default, "period": 9.0, "v": au.CURVE_VERSION, "gate": {"phrase": 8, "last": 2.0}}})[key]
+    check(only_gate.get("unit") == "bars" and g(only_gate) == "gate", "mineur : un creneau sans unite ecrite est lu en mesures (le moteur le joue)", str(only_gate))
+    p2 = copy.deepcopy(gl.DEFAULT_PARAMS)
+    p2["_automation"] = au.default_automation()
+    for entry2 in p2["_automation"].values():
+        entry2["enabled"] = False
+    p2["_automation"][key] = dict(only_gate, enabled=True)
+    lo2, hi2 = au.AUTOMATION_SPECS[key][1], au.AUTOMATION_SPECS[key][2]
+    eng2 = au.AutomationEngine()
+    from core.barclock import gate_value
+    eng2.step(p2, 10.0, clock=types.SimpleNamespace(b=30.0, bpm=120.0))
+    want_gate = lo2 + (hi2 - lo2) * gate_value(cycle_phase(30.0, 8.0, 0.0, 120.0), 8.0, 2.0)
+    check(abs(gl.get_param(p2, key) - want_gate) < 1e-9, "mineur : le creneau sans unite ecrite est joue par le moteur", f"{gl.get_param(p2, key)} {want_gate}")
+    status = {"auto_clock": 1, "auto_phase": 2, "auto_audio": 3, "msg": "x", "phase": 4}
+    au.clear_status(status)
+    check(status == {"msg": "x", "phase": 4} and set(au.AUTO_STATUS_KEYS) == {"auto_clock", "auto_phase", "auto_audio"},
+          "mineur : clear_status retire les publications d'automation et rien d'autre", str(status))
+    au.clear_status(status)
 
 
 def check_curvelib_pure() -> None:

@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from core import gpu_level as core_gpu, gpulog, params as core_params, params_schema, sessionlog
-from core.automation import AutomationEngine, set_fx_link
+from core.automation import AutomationEngine, clear_status, set_fx_link
 from core.barclock import BarClock
 from core import phase as core_phase
 from core.latency import LeadEstimator, effective_lead_ms
@@ -241,6 +241,7 @@ def _gl_main(s: Session) -> None:
                 sessionlog.event(f"Sortie Spout : erreur a la fermeture : {exc}")
             s.spout = None
         s.status.pop("gpu_level", None)                  # budget GPU visible (#318) : plus de projection, le voyant redevient gris
+        clear_status(s.status)                           # curseur de lecture des courbes (#349) : plus de projection, plus de phase
         if s.renderer is not None:
             s.renderer.gpu_level = None
         if getattr(s, "bgvideo", None) is not None:

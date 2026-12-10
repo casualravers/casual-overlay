@@ -89,6 +89,8 @@ def apply_entry(state: dict, entry: dict) -> bool:
     entry = curvelib.clean_entry(entry)
     if entry is None:
         return False
+    if "unit" not in state and (entry.get("gate") or entry.get("unit") == "bars"):
+        return False                                             # un panneau ne joue ni mesures ni creneau : rien n'est colle plutot qu'une courbe qui ne fait pas ce qu'elle montre
     if "unit" in state:
         state["points"] = list(entry["points"])
         gate = entry.get("gate")
@@ -187,6 +189,9 @@ class CurveWindow:
         state = self.state
         if not self.has_unit or name not in GESTURES:
             return
+        before = self.gesture()
+        if before == "bars":
+            self.memo["bars"] = float(state["bars"].get())          # le tour de Bars loop survit a un passage par Phrase hit
         if name == "gate":
             phrase, last = int(self.memo["phrase"]), float(self.memo["last"])
             state["gate"] = {"phrase": phrase, "last": last}
@@ -195,6 +200,8 @@ class CurveWindow:
         elif name == "bars":
             state["gate"] = None
             state["unit"].set("bars")
+            if before == "gate" and "bars" in self.memo:
+                state["bars"].set(float(self.memo["bars"]))
             self._apply_grid()
         else:
             state["gate"] = None
@@ -559,6 +566,8 @@ class CurveWindow:
         """Reprend l'etat : cadre du geste, boutons de tour / phrase / partie haute, phrase d'aide, trace. Appelee aussi quand une scene change la courbe."""
         try:
             g = self.gesture()
+            self.last = None                                    # un glisser en cours ne survit pas a un changement de l'etat
+            self.hot = None
             gate = self.state.get("gate") if self.has_unit else None
             if gate:
                 self.memo.update(phrase=int(gate["phrase"]), last=float(gate["last"]))
@@ -718,6 +727,8 @@ class CurveWindow:
             return
         points = self.state["points"]
         n = len(points)
+        if self.last is not None and self.last[0] >= n:             # la courbe a change de longueur pendant le glisser (scene chargee)
+            self.last = None
         i, v = self.index_at(event.x, n), self.v_at(event.y)
         if self.last is not None and self.last[0] != i:           # glisser rapide : les points sautes sont peints en ligne droite
             (i0, v0), step = self.last, (1 if i > self.last[0] else -1)
@@ -866,13 +877,16 @@ def curve_manager_class(live):
             return out
 
         def apply(self, data: dict) -> None:
+            clean_points: dict[str, list[float]] = {}
             for attr, entry in data.items():                  # la base ignore une courbe dont la longueur differe de celle en place : on pose d'abord la bonne
                 st = self.state.get(attr)
                 points = entry.get("points") if isinstance(entry, dict) else None
                 if st is not None and isinstance(points, list) and POINTS_MIN <= len(points) <= POINTS_MAX \
                         and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in points):
-                    st["points"] = [min(max(float(v), 0.0), 1.0) for v in points]
+                    clean_points[attr] = st["points"] = [min(max(float(v), 0.0), 1.0) for v in points]
             super().apply(data)
+            for attr, clean in clean_points.items():          # la base recopie les points sans les borner : on remet les points bornes
+                self.state[attr]["points"] = list(clean)
             for attr, entry in data.items():
                 st = self.state.get(attr)
                 if st is None or not isinstance(entry, dict):
@@ -885,6 +899,7 @@ def curve_manager_class(live):
                 st["gate"] = clean.get("gate")
                 window = st.get("_window")
                 if window is not None:
+                    window.grid_mode, window._grid_cache = "free", None      # des points charges ne suivent plus la grille des temps
                     window.sync_ui()
 
         def redraw(self, attr: str) -> None:

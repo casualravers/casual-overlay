@@ -175,6 +175,15 @@ def gesture_of(entry: dict) -> str:
     return "bars" if entry.get("unit") == "bars" else "sec"
 
 
+AUTO_STATUS_KEYS = ("auto_clock", "auto_phase", "auto_audio")      # publications du moteur lues par les fenetres de courbe (`Session.status`)
+
+
+def clear_status(status: dict) -> None:
+    """Retire les publications d'automation d'une session : a l'arret de la projection, les fenetres de courbe n'affichent plus un curseur fige."""
+    for key in AUTO_STATUS_KEYS:
+        status.pop(key, None)
+
+
 def default_automation() -> dict:
     """Etat initial {cle: {"enabled", "points", "period", "v"}}: celui de AUTOMATION_SPECS ; la forme de depart tient dans
     l'ancienne plage (`DEFAULT_RANGES`), exprimee sur toute la plage du curseur."""
@@ -230,6 +239,7 @@ def _merge_bars(out: dict, entry: dict) -> None:
         phrase, last = _num(gate.get("phrase")), _num(gate.get("last"))
         if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
             out["gate"] = {"phrase": int(phrase), "last": last}
+            out["unit"] = "bars"                          # un creneau n'existe qu'en mesures : le moteur ne le joue pas autrement (JSON ecrit a la main sans `unit`)
 
 
 def _list_key(key: str):
