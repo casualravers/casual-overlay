@@ -23,6 +23,7 @@ from core import automation as auto
 from core import controls
 from core import params as prm
 from core import randomizer
+from core.labels import label as ui_name
 
 SCENES_PATH = Path.home() / ".audio2wave" / "scenes.json"
 MASTERS_PATH = Path.home() / ".audio2wave" / "masters.json"     # memoires de masters (reglages de salle) : dix emplacements
@@ -157,11 +158,28 @@ class SceneBook:
         return {"scene": scene_name, "media": media if isinstance(media, dict) and media else None,
                 "a2w": a2w or None, "bg_video": bgv, "seconds": seconds, "skip": e.get("skip") is True}
 
+    @staticmethod
+    def _rename_old_folders(library: list[dict]) -> tuple[list[dict], dict]:
+        """Dossiers automatiques d'avant (`stochastique/`, `labyrinthe/`, `fond/`) -> noms anglais (`OLD_FOLDERS`, #269). Rend (bibliotheque, alias) ou `alias` :
+        ancien nom en minuscules -> nouveau, pour que les entrees des sets suivent. Un nom deja pris garde son ancien dossier ; ecrit au prochain enregistrement."""
+        taken = {x["name"].lower() for x in library}
+        alias: dict[str, str] = {}
+        for x in library:
+            folder, leaf = scene_folder(x["name"])
+            new = f"{OLD_FOLDERS[folder]}{FOLDER_SEP}{leaf}" if folder in OLD_FOLDERS else None
+            if new is not None and new.lower() not in taken:
+                alias[x["name"].lower()] = new
+                taken.add(new.lower())
+        if not alias:
+            return library, alias
+        return [dict(x, name=alias[x["name"].lower()]) if x["name"].lower() in alias else x for x in library], alias
+
     def _load(self) -> dict:
         """Contenu valide et complet (ancien format migre, entrees orphelines retirees, toujours au moins un set)."""
         raw = self._read()
         items = raw.get("scenes")
         library = [x for x in items if isinstance(x, dict) and isinstance(x.get("name"), str)] if isinstance(items, list) else []
+        library, alias = self._rename_old_folders(library)
         known = {x["name"].lower() for x in library}
         raw_sets = raw.get("sets")
         sets = []
@@ -171,8 +189,9 @@ class SceneBook:
                     continue
                 entries = []
                 for e in item.get("entries") if isinstance(item.get("entries"), list) else []:
-                    if isinstance(e, dict) and isinstance(e.get("scene"), str) and e["scene"].lower() in known:
-                        entries.append(self._entry(e, next(x["name"] for x in library if x["name"].lower() == e["scene"].lower())))
+                    ref = alias.get(e["scene"].lower(), e["scene"]) if isinstance(e, dict) and isinstance(e.get("scene"), str) else None
+                    if ref is not None and ref.lower() in known:
+                        entries.append(self._entry(e, next(x["name"] for x in library if x["name"].lower() == ref.lower())))
                 sets.append({"name": item["name"], "entries": entries, "vj": self._clean_vj(item.get("vj"))})
         if not sets:                                   # ancien format (ou fichier vide) : un set principal avec toutes les scenes
             sets = [{"name": DEFAULT_SET, "entries": [self._entry({}, x["name"]) for x in library],
@@ -676,6 +695,11 @@ def scene_folder(name: str) -> tuple[str, str]:
 
 
 FOND_PALETTES = ("duo", "test", "stochastique", "labyrinthe")     # palettes du fond genere qui ont leur dossier (core.params : bg_palette)
+# Noms des dossiers automatiques en anglais (#269) : ceux des fonds generes viennent de la table des noms affiches (`core/labels.py`), en minuscules comme
+# les autres dossiers (snap, ridge...). La valeur enregistree de la palette (`labyrinthe`, `stochastique`) ne change pas, seul le dossier.
+PALETTE_FOLDERS = {"stochastique": ui_name("bg.noise_field").lower(), "labyrinthe": ui_name("bg.coral").lower()}
+BACKGROUND_FOLDER = ui_name("ui.background").lower()               # fond genere d'une palette inconnue
+OLD_FOLDERS = {**PALETTE_FOLDERS, "fond": BACKGROUND_FOLDER}       # ancien dossier -> nouveau : un fichier d'avant est relu avec les nouveaux (`SceneBook._load`)
 LIVE_MODES = ("live", "snap", "ridge", "sphere")                   # modes d'audio2wave (comme gui.py_modes.MODES, copie : core/ n'importe pas la GUI)
 
 
@@ -686,7 +710,7 @@ def fond_folder(scene: dict) -> str:
     if bg == "pattern":
         fond = scene.get("fond")
         palette = fond.get("bg_palette") if isinstance(fond, dict) else None
-        return palette if palette in FOND_PALETTES else "fond"
+        return PALETTE_FOLDERS.get(palette, palette) if palette in FOND_PALETTES else BACKGROUND_FOLDER
     if bg == "video":
         return "video"
     mode = scene.get("mode")
