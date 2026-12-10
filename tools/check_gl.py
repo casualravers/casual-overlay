@@ -1550,6 +1550,12 @@ def check_gui() -> None:
     check(out.get("x_tabs250") == (True,) * 5,
           "reglages VJ (#250): Son (trois blocs lisibles, entree audio, synchro), Look, Rappel (memoires + historique), Affichage sans l'entree ni la synchro",
           str(out.get("x_tabs250")))
+    check(all(not bad for _i, bad in out.get("x_clipped347", [(0, ["absent"])])),
+          "reglages VJ (#347): aucun libelle a largeur fixe n'est rogne dans les onglets (ex. « Background » gardait son « d »)",
+          str([x for x in out.get("x_clipped347", []) if x[1]]))
+    check(out.get("x_master_w347") == (True,) * 4,
+          "reglages VJ (#347): une poignee sur le bord gauche de l'espace de controle l'elargit (la liste garde 320 px), le retrecit jusqu'a sa largeur naturelle et la retient (master_w)",
+          str(out.get("x_master_w347")))
     check(out.get("x_tabs280") == (True,) * 4,
           "reglages VJ (#280): les onglets occupent toute la largeur du carnet, ne bougent pas d'un onglet a l'autre, chacun a son icone",
           f"{out.get('x_tabs280')} {out.get('x_tabs280_dbg')}")
@@ -8898,6 +8904,46 @@ def gui_expand_steps(c, s, out) -> None:
     rap_lb = any(w.winfo_class() == "Listbox" and vis(w) for w in walk_(root))
     aff_l = [t for t, _ in shown("Label", 5)]
     aff_b = [t for t, _ in shown("Button", 5)]
+    # #347 : aucun libelle de largeur fixe n'est rogne (les noms anglais de #269 sont plus longs que les anciens : « Background » perdait son « d »)
+    import tkinter.font as _tkf347
+
+    def clipped_labels(tab: int) -> list:
+        tabs[0].select(tab)
+        root.update()
+        bad_ = []
+        for w in walk_(root):
+            if w.winfo_class() != "Label" or not vis(w) or not w.cget("text") or str(w.cget("image")) or int(w.cget("width") or 0) <= 0:
+                continue
+            if int(float(str(w.cget("wraplength")) or 0)) > 0:
+                continue
+            text_w = _tkf347.Font(root=root, font=w.cget("font")).measure(w.cget("text"))
+            room = w.winfo_width() - 2 * (int(str(w.cget("padx"))) + int(str(w.cget("bd"))) + int(str(w.cget("highlightthickness"))))
+            if text_w > room:
+                bad_.append((w.cget("text"), text_w, room))
+        return bad_
+    out["x_clipped347"] = [(i, clipped_labels(i)) for i in range(0, 6)]
+    # #347 : poignee sur le bord gauche de l'espace de controle (comme celle de la bibliotheque) : elargir, retrecir jusqu'a la largeur naturelle, retenue (master_w)
+    bp347 = c["brain"]
+    slot347, grip347 = bp347._slot, getattr(bp347, "grip", None)
+    out["x_master_w347"] = (slot347 is not None and grip347 is not None,)
+    if slot347 is not None and grip347 is not None:
+        w0_347 = slot347.winfo_width()
+        grip347.event_generate("<ButtonPress-1>", x=2, y=2, rootx=1000, rooty=0)
+        grip347.event_generate("<B1-Motion>", x=2, y=2, rootx=960, rooty=0)          # 40 px vers la gauche = plus large
+        root.update()
+        w_wide = slot347.winfo_width()
+        grip347.event_generate("<B1-Motion>", x=2, y=2, rootx=9000, rooty=0)         # tout a droite = retrecit jusqu'a la largeur naturelle
+        root.update()
+        w_nat = slot347.winfo_width()
+        grip347.event_generate("<ButtonRelease-1>", x=2, y=2)
+        out["x_master_w347"] = (True, w_wide > w0_347, w_nat == bp347.slot_min, int(params["master_w"]) == bp347.user_w == bp347.slot_min)
+        bp347.user_w = 0
+        params["master_w"] = 0
+        bp347._fit_w(0)
+        slot347.configure(width=bp347.slot_w)
+        root.update()
+    tabs[0].select(0)
+    root.update()
     out["calm_react_ui"] = "Reactivite IDLE" in son_l and "Reactivite du calme" not in son_l   # (#255) le curseur est dans l'onglet Son des reglages VJ
     out["x_tabs250"] = (all(x in son_l for x in ("Sources", "Effets des phases", "Mesures", ui_name("ui.sync").upper())),
                         ui_name("ui.audio_input").upper() in son_l,
@@ -19673,7 +19719,7 @@ FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandi
 # (serveur d'integration continue en 1024 x 768) elles ne veulent rien dire, on les ecarte en le disant.
 SCREEN_MIN = (1500, 900)
 SCREEN_DEPENDENT = ("fenetre large", "fenetre moyenne", "retour a une grande fenetre", "fenetre sous 700 px", "le bouton agrandit la fenetre",
-                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set", "une poignee sur son bord droit l'etire",
+                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set", "une poignee sur son bord droit l'etire", "une poignee sur le bord gauche de l'espace de controle",
                     "la bande des touches garde au moins 300 px")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
 
 

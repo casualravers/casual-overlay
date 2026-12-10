@@ -48,6 +48,7 @@ CURSOR_MS = 33                                 # le curseur seul avance a ~30 Hz
 CURSOR_VIEW_MS = {"iso": 50, "mandala": 33, "sismo": 33}
 LOG_DIR = Path.home() / ".audio2wave" / "cerveau"   # journaux enregistres par le bouton « log » (tools/rejoue_cerveau.py les rejoue)
 VIEW_TICK_MS = {"iso": 100, "mandala": 100, "tunnel": 100, "sismo": 100}   # cadence propre a une vue (budget mesure, tache 9 : toutes a 10 Hz)
+LIST_MIN_W = 320                               # place gardee a la liste du set quand on elargit l'espace de controle (poignee, #347)
 BOX_W = 640                                    # largeur du panneau raccroche quand l'espace VJ n'en donne pas (pixels)
 TOGGLE_W = 6                                   # largeur fixe (caracteres) des boutons dont le texte change
 DETACH_W = 7
@@ -1914,7 +1915,12 @@ class BrainPanel:
         self._float = None
         self._wrap = None
         self._slot = None                                       # emplacement de droite du panneau etendu (largeur reservee)
-        self.slot_w = 0
+        self.slot_w = 0                                         # largeur effective de l'emplacement : max(slot_min, largeur choisie)
+        self.slot_min = 0                                       # largeur naturelle (ne fait que grandir : la liste ne bouge pas quand on bascule VJ / brain)
+        try:
+            self.user_w = max(int(float(self.params.get("master_w", 0) or 0)), 0)      # largeur choisie avec la poignee (#347), 0 = naturelle
+        except (TypeError, ValueError):
+            self.user_w = 0
         self._geom_job = None                                   # sauvegarde de la geometrie, 0,5 s apres le dernier deplacement
         self.toggle_button = None
         self._errors: set = set()
@@ -1975,7 +1981,53 @@ class BrainPanel:
             pass
         slot = self._slot = tk.Frame(self.parent, bg=PANEL_BG, width=self.slot_w)
         slot.pack_propagate(False)
+        self._add_grip(slot)
         return slot
+
+    def _fit_w(self, natural: int) -> None:
+        """Largeur de l'emplacement : au moins la largeur naturelle (qui ne fait que grandir), ou celle choisie avec la poignee."""
+        self.slot_min = max(self.slot_min, int(natural))
+        self.slot_w = max(self.slot_min, self.user_w)
+
+    def _add_grip(self, slot) -> None:
+        """Poignee verticale sur le bord GAUCHE de l'espace de controle (#347, comme celle de la bibliotheque) : glisser vers la gauche l'elargit
+        aux depens de la liste du set (qui garde 320 px), vers la droite le retrecit jusqu'a sa largeur naturelle ; retenue dans `master_w`."""
+        grip = tk.Frame(slot, width=6, bg=BTN_BG, cursor="sb_h_double_arrow", highlightthickness=0)
+        grip.pack(side="left", fill="y")
+        if self.Tooltip is not None:
+            try:
+                self.Tooltip(grip, "Glisse vers la gauche ou la droite pour elargir ou retrecir cet espace (la liste du set garde sa place).")
+            except Exception:
+                pass
+        drag: dict = {}
+
+        def press(e) -> None:
+            wrap = self._wrap
+            body = next((w for w in wrap.pack_slaves() if w is not slot and str(w.pack_info().get("expand")) not in ("0", "")), None) if wrap is not None else None
+            room = slot.winfo_width() + (body.winfo_width() if body is not None else 0) - LIST_MIN_W      # la liste du set garde sa place
+            drag.update(x=e.x_root, w=slot.winfo_width(), top=max(room, self.slot_min))
+
+        def move(e) -> None:
+            if not drag:
+                return
+            want = max(self.slot_min, min(drag["w"] + drag["x"] - e.x_root, drag["top"]))
+            self.user_w = want
+            self.slot_w = max(self.slot_min, want)
+            slot.configure(width=self.slot_w)
+            self.params["master_w"] = want
+            grip.configure(bg=BTN_ON)
+
+        def release(e) -> None:
+            drag.clear()
+            try:
+                grip.configure(bg=BTN_BG)
+            except tk.TclError:
+                pass
+
+        grip.bind("<ButtonPress-1>", press)
+        grip.bind("<B1-Motion>", move)
+        grip.bind("<ButtonRelease-1>", release)
+        self.grip = grip
 
     def sync_slot(self) -> None:
         """Agrandit l'emplacement si l'espace VJ demande plus (ses onglets se remplissent a la premiere selection). Jamais plus petit."""
@@ -1983,10 +2035,9 @@ class BrainPanel:
         try:
             if slot is None or not slot.winfo_exists() or not slot.winfo_ismapped():
                 return
-            want = max(self.slot_w, int(self.master_box().winfo_reqwidth()), BOX_W)
-            if want != self.slot_w:
-                self.slot_w = want
-                slot.configure(width=want)
+            self._fit_w(max(int(self.master_box().winfo_reqwidth()), BOX_W))
+            if int(slot.cget("width")) != self.slot_w:
+                slot.configure(width=self.slot_w)
         except tk.TclError:
             pass
 
@@ -1998,7 +2049,7 @@ class BrainPanel:
             if not wrap.winfo_exists():
                 return None
             mbox = self.master_box()
-            self.slot_w = max(self.slot_w, int(mbox.winfo_reqwidth()), BOX_W)
+            self._fit_w(max(int(mbox.winfo_reqwidth()), BOX_W))
             slot = self._slot_frame()
             if int(slot.cget("width")) != self.slot_w:
                 slot.configure(width=self.slot_w)
