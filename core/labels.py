@@ -68,6 +68,19 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     # fonds generes (les valeurs enregistrees `labyrinthe` / `stochastique` ne changent pas)
     ("bg.coral", "Coral", ("Labyrinthe",)),
     ("bg.noise_field", "Noise field", ("Stochastique",)),
+    # courbes d'automation du Noise field (#338) : nom de l'editeur de courbe
+    ("auto.nf_size", "Noise field: dot size", ("Stochastique : taille des points",)),
+    ("auto.nf_regular", "Noise field: regularity", ("Stochastique : regularite",)),
+    ("auto.nf_vary", "Noise field: size variation", ("Stochastique : variation de taille",)),
+    ("auto.nf_density", "Noise field: density", ("Stochastique : densite",)),
+    ("auto.nf_soft", "Noise field: softness", ("Stochastique : douceur",)),
+    ("auto.nf_rainbow", "Noise field: rainbow", ("Stochastique : arc-en-ciel",)),
+    ("auto.nf_border", "Noise field: border", ("Stochastique : bordure",)),
+    ("auto.nf_tex_scale", "Noise field: texture scale", ("Stochastique : finesse de la texture",)),
+    ("auto.nf_tex_contrast", "Noise field: texture contrast", ("Stochastique : contraste de la texture",)),
+    ("auto.nf_front_angle", "Noise field: front angle", ("Stochastique : direction du front",)),
+    ("auto.nf_front_curve", "Noise field: front curve", ("Stochastique : courbure du front",)),
+    ("auto.nf_front_rough", "Noise field: front roughness", ("Stochastique : irregularite du front",)),
 )
 
 LABELS: dict[str, str] = {key: new for key, new, _old in RENAMED}

@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 import random
 
-from core.barclock import cycle_phase, gate_value
+from core.barclock import cycle_phase, gate_since, gate_value
 from core.controls import effective_tempo
 from core.labels import label as ui_name
 
@@ -51,6 +51,19 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "bg_rd_dens_amount": ("Densite : intensite", 0.0, 1.0, "sinus", 151, False),
     "bg_rd_dens_reach": ("Densite : portee", 0.1, 1.0, "sinus", 157, False),
     "bg_rd_scale":      ("Taille du motif", 0.3, 2.0, "sinus", 127, False),     # coupee par defaut : chaque changement de taille floute un peu le motif
+    # Palette stochastique (#338) : tous les curseurs numeriques, COUPES par defaut (rien ne bouge tout seul ; le front ne tourne pas sans qu'on l'ait voulu)
+    "bg_sto_size":      (ui_name("auto.nf_size"), 3.0, 60.0, "sinus", 163, False),
+    "bg_sto_regular":   (ui_name("auto.nf_regular"), 0.0, 1.0, "sinus", 167, False),
+    "bg_sto_vary":      (ui_name("auto.nf_vary"), 0.0, 1.0, "sinus", 173, False),
+    "bg_sto_density":   (ui_name("auto.nf_density"), 0.0, 1.0, "sinus", 179, False),
+    "bg_sto_soft":      (ui_name("auto.nf_soft"), 0.0, 1.0, "sinus", 181, False),
+    "bg_sto_rainbow":   (ui_name("auto.nf_rainbow"), 0.0, 1.0, "sinus", 191, False),
+    "bg_sto_border":    (ui_name("auto.nf_border"), 0.0, 12.0, "sinus", 193, False),
+    "bg_sto_tex_scale": (ui_name("auto.nf_tex_scale"), 0.3, 3.0, "sinus", 197, False),
+    "bg_sto_tex_contrast": (ui_name("auto.nf_tex_contrast"), 0.0, 1.0, "sinus", 199, False),
+    "bg_sto_front_angle": (ui_name("auto.nf_front_angle"), 0.0, 360.0, "sinus", 211, False),
+    "bg_sto_front_curve": (ui_name("auto.nf_front_curve"), 0.0, 1.0, "sinus", 223, False),
+    "bg_sto_front_rough": (ui_name("auto.nf_front_rough"), 0.0, 1.0, "sinus", 227, False),
     "logo_x":           ("Position X", 0.0, 1.0, "sinus", 43, False),
     "logo_y":           ("Position Y", 0.0, 1.0, "sinus", 31, False),
     "logo_scale":       ("Taille (image)", 0.05, 0.95, "sinus", 13, False),
@@ -87,7 +100,10 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "bg_hue": (0.0, 0.5), "bg_angle": (20.0, 160.0), "bg_speed": (0.4, 1.8), "bg_tile": (50.0, 150.0), "bg_checker": (0.06, 0.32),
     "bg_flip": (0.5, 3.5), "bg_rd_shape": (0.3, 0.9), "bg_rd_offset": (0.004, 0.030), "bg_rd_mix": (0.2, 0.9), "bg_rd_layers": (0.1, 0.8),
     "bg_rd_free": (0.2, 0.8), "bg_rd_void": (0.15, 0.6), "bg_rd_scale": (0.6, 1.6),
-    "bg_rd_mask_size": (0.3, 0.7), "bg_rd_mask_angle": (0.0, 360.0), "bg_rd_mask_soft": (0.1, 0.8), "bg_rd_mask_drift": (0.1, 1.2), "bg_rd_dens_amount": (0.3, 0.9), "bg_rd_dens_reach": (0.2, 0.8), "logo_x": (0.35, 0.65), "logo_y": (0.42, 0.58),
+    "bg_rd_mask_size": (0.3, 0.7), "bg_rd_mask_angle": (0.0, 360.0), "bg_rd_mask_soft": (0.1, 0.8), "bg_rd_mask_drift": (0.1, 1.2), "bg_rd_dens_amount": (0.3, 0.9), "bg_rd_dens_reach": (0.2, 0.8),
+    "bg_sto_size": (6.0, 20.0), "bg_sto_regular": (0.3, 1.0), "bg_sto_vary": (0.0, 0.8), "bg_sto_density": (0.3, 0.7), "bg_sto_soft": (0.0, 0.8), "bg_sto_rainbow": (0.0, 1.0),
+    "bg_sto_border": (0.0, 6.0), "bg_sto_tex_scale": (0.6, 2.0), "bg_sto_tex_contrast": (0.3, 0.9), "bg_sto_front_angle": (0.0, 360.0),
+    "bg_sto_front_curve": (0.2, 0.9), "bg_sto_front_rough": (0.2, 0.9), "logo_x": (0.35, 0.65), "logo_y": (0.42, 0.58),
     "logo_scale": (0.30, 0.42), "text_scale": (0.12, 0.20), "logo_opacity": (0.6, 1.0), "logo_pulse": (0.05, 0.30), "logo_glow": (0.4, 1.5),
     "logo_glow_radius": (0.6, 1.6), "fx_int0": (0.4, 1.2), "fx_int1": (0.4, 1.3), "fx_int2": (0.3, 1.2), "fx_int3": (0.15, 1.0),
     "holo_intensity": (0.5, 1.8), "holo_reach": (0.8, 1.8), "holo_warp": (0.4, 1.6), "holo_dust": (0.4, 1.6), "holo_speed": (0.05, 0.4),
@@ -156,7 +172,8 @@ def merge_automation(saved) -> dict:
     return merged
 
 
-GATE_PHRASES = (4, 8, 16)                   # creneau de fin de phrase (#266) : longueur de la phrase en mesures
+RIPPLE_KEYS = ("fx_int1", "fxl_int1")       # intensites de l'onde de choc (fond, logo) : un creneau dessus la declenche au front (#337)
+GATE_PHRASES = (4, 8, 16)                  # creneau de fin de phrase (#266) : longueur de la phrase en mesures
 GATE_LASTS = (0.25, 1.0, 2.0, 4.0)          # ... et partie haute : le dernier temps (0,25 mesure) ou les 1 / 2 / 4 dernieres mesures
 
 
@@ -222,10 +239,12 @@ class AutomationEngine:
         self._start: dict[str, float] = {}
         self._last: float | None = None
         self._clock = 0.0                  # temps des courbes : avance au rythme du tempo (params["tempo"])
+        self.gate_since: dict[str, float] = {}      # #337 : secondes depuis le front du creneau, par automation de l'onde de choc a creneau (fx_int1, fxl_int1)
 
     def step(self, params: dict, now: float, clock=None) -> None:
         """`clock` (facultatif, voir core/barclock.py : `b` position musicale en temps, `bpm`) : les automations en mesures (`unit == "bars"`) n'en dependent
         que de lui ; sans horloge (tests, anciens appels) elles restent en secondes. Le chemin en secondes n'est pas modifie."""
+        self.gate_since = {}
         gap = 0.0 if self._last is None else max(now - self._last, 0.0)
         self._last = now
         self._clock += gap * effective_tempo(params)
@@ -250,6 +269,8 @@ class AutomationEngine:
                 phase = cycle_phase(clock.b, bars, float(entry.get("offset", 0.0)), getattr(clock, "bpm", None))
                 if gate:
                     set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"])))
+                    if key in RIPPLE_KEYS:                # onde de choc programmee (#337) : elle part au front du creneau, une seule fois
+                        self.gate_since[key] = gate_since(clock.b, bars, float(gate["last"]), float(entry.get("offset", 0.0)), getattr(clock, "bpm", None) or 120.0)
                     continue
                 pos = phase * n
             else:

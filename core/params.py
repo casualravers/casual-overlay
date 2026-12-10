@@ -60,6 +60,10 @@ def coerce_params(saved: dict, base: dict | None = None) -> dict:
         ok, value = params_schema.validate(key, saved[key])      # type, longueur, enum ; un nombre hors plage est ramene dedans
         if ok:
             params[key] = value
+    if "bg_rd_speed" not in saved and saved.get("bg_palette") == "labyrinthe" and isinstance(saved.get("bg_speed"), (int, float)) and not isinstance(saved.get("bg_speed"), bool):
+        ok, value = params_schema.validate("bg_rd_speed", saved["bg_speed"])     # #339 : un seul reglage de vitesse du motif. Avant, le labyrinthe allait a bg_speed x bg_rd_speed ;
+        if ok:                                                                    # une scene d'avant (sans bg_rd_speed) garde sa vitesse : celle de sa Vitesse du fond
+            params["bg_rd_speed"] = value
     if isinstance(saved.get("_automation"), dict):
         params["_automation"] = merge_automation(saved["_automation"])
     return params

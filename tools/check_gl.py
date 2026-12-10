@@ -11727,6 +11727,21 @@ def check_routage_rendu() -> None:
     check(changed(render(dict(mids, high=1.0, mid=0.0), rt_bg_wobble="aigus", fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], src_bg="auto"),
                   render(dict(mids, mid=0.0), fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], src_bg="auto", rt_bg_wobble="rien")) > 2000,
           "routage: ondulation sur les aigus = elle ondule aux aigus")
+    # #337 : onde de choc programmee sur un creneau = un seul depart au front du creneau, quel que soit le son (kicks, routage)
+    rip = dict(fx_on=[0, 1, 0, 0, 1], fx_int=[1, 2.0, 1, 1, 1])
+    kicks = dict(bass_only, bass=0.0, beat=1.0, since_beat=0.1, beats=1)
+    r.ripple_gate = {}
+    quiet = render(**rip)
+    no_fx = render(kicks, fx_on=[0, 0, 0, 0, 1], fx_int=rip["fx_int"])                   # memes kicks, sans onde de choc : ce que le son seul change hors onde
+    sound_ripple = render(kicks, rt_bg_ripple="kicks", **rip)
+    r.ripple_gate = {"fx_int1": 0.3}
+    wave = render(**rip)
+    r.ripple_gate = {"fx_int1": 5.0}
+    late = render(kicks, rt_bg_ripple="kicks", **rip)
+    r.ripple_gate = {}
+    check(changed(sound_ripple, no_fx) > 500 and changed(wave, quiet) > 500 and changed(late, no_fx) == 0,
+          "onde de choc a creneau (#337): une onde au front du creneau (meme sans son) ; ensuite plus rien, meme si les kicks et le routage la demandent",
+          f"{changed(sound_ripple, no_fx)} {changed(wave, quiet)} {changed(late, no_fx)}")
 
 
 def check_audio_layers() -> None:
@@ -12463,7 +12478,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 43 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256), coupees par defaut
+    check(len(specs) == 55 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -16323,7 +16338,15 @@ def check_front_pure() -> None:
     cp = gl_.coerce_params({"bg_sto_front": "x", "bg_sto_front_angle": 999, "bg_sto_front_curve": 3, "bg_sto_front_rough": -1, "bg_sto_front_origin": "y"})
     check(cp["bg_sto_front"] == "straight" and cp["bg_sto_front_angle"] == 360.0 and cp["bg_sto_front_curve"] == 1.0 and cp["bg_sto_front_rough"] == 0.0
           and cp["bg_sto_front_origin"] == "center", "front: valeurs hors plage ramenees (forme et origine inconnues = defauts)")
-    check(not any(k in au_.AUTOMATION_SPECS for k in keys), "front: aucune automatisation (l'angle du front ne tourne plus tout seul)")
+    sto_auto = ("bg_sto_size", "bg_sto_regular", "bg_sto_vary", "bg_sto_density", "bg_sto_soft", "bg_sto_rainbow", "bg_sto_border",
+                "bg_sto_tex_scale", "bg_sto_tex_contrast", "bg_sto_front_angle", "bg_sto_front_curve", "bg_sto_front_rough")
+    sp_ = au_.AUTOMATION_SPECS
+    check(all(k in sp_ for k in sto_auto) and not any(sp_[k][5] for k in sto_auto),
+          "stochastique (#338): chaque curseur numerique a son automation, toutes COUPEES par defaut (l'angle du front ne tourne pas tout seul)")
+    from core import params_schema as ps_
+    check(all(sp_[k][1:3] == (ps_.BY_KEY[k].lo, ps_.BY_KEY[k].hi) for k in sto_auto if k in sp_)
+          and not any(k in sp_ for k in ("bg_sto_tex_every", "bg_sto_field", "bg_sto_invert", "bg_sto_tex_sync")),
+          "stochastique (#338): la plage de la courbe = celle du curseur ; pas d'automation pour les choix, interrupteurs ni l'intervalle des vagues")
 
 
 def check_stotex() -> None:
@@ -16784,7 +16807,7 @@ def check_reaction_pure() -> None:
           "pas par image: 600 par seconde, reste garde, vitesse 0 = fige", str((n, acc)))
     n, acc = rc.steps_for(0.0, 0.1, 4.0, 1.0)
     check(n == 64 and rc.MAX_STEPS == 64 and 0 <= acc < 1, "pas par image: plafonnes a 64 (#319), l'exces est jete", str((n, acc)))
-    # Vitesse du motif (#319) : la vitesse effective = bg_speed x bg_rd_speed ; le plafond de cellules reste le seul frein des grilles fines
+    # Vitesse du motif (#319, #339 : bg_rd_speed seul) : le plafond de cellules reste le seul frein des grilles fines
     check(rc.steps_for(0.0, 1 / 60, 4.0, 0.0, 384 * 216)[0] == 40 and rc.steps_for(0.0, 1 / 60, 6.0, 0.0, 384 * 216)[0] == 60
           and rc.steps_for(0.0, 1 / 60, 6.0, 0.0, 384 * 216, half=True)[0] == 60 and rc.steps_for(0.0, 1 / 60, 8.0, 0.0, 384 * 216, half=True)[0] == 64,
           "vitesse du motif: 40 pas a x4, plafonnee a 60 en RG32F (budget de cellules) et a 64 en demi-precision", "")
@@ -19077,9 +19100,18 @@ def check_safeguards() -> None:
     spd = gl.params_schema.BY_KEY["bg_rd_speed"]
     check(sf.background_cost(dict(lab, bg_rd_speed=4.0), full) > 2.0 * sf.background_cost(lab, full)
           and sf.background_cost(dict(lab, bg_rd_speed=0.25), full) < sf.background_cost(lab, full)
-          and abs(sf.background_cost(dict(lab, bg_speed=2.0, bg_rd_speed=2.0), full) - sf.background_cost(dict(lab, bg_speed=4.0), full)) < 1e-9
+          and abs(sf.background_cost(dict(lab, bg_speed=2.0, bg_rd_speed=2.0), full) - sf.background_cost(dict(lab, bg_rd_speed=2.0), full)) < 1e-9
+          and abs(sf.background_cost(dict(lab, bg_speed=0.0), full) - sf.background_cost(lab, full)) < 1e-9
           and sf.background_cost(dict(lab, bg_rd_speed=8.0), full) <= sf.background_cost(dict(lab, bg_rd_speed=50.0), full) + 1e-9,
-          "securite GPU: la vitesse du motif compte (x4 = plus du double), bg_speed et bg_rd_speed se multiplient, le cout est plafonne comme la simulation")
+          "securite GPU: la vitesse du motif compte (x4 = plus du double), la Vitesse du fond n'y entre plus (un seul reglage, #339), le cout est plafonne comme la simulation")
+    # #339 : un seul reglage de vitesse pour le motif. Une scene d'avant (sans bg_rd_speed) garde la vitesse qu'elle avait : celle de bg_speed
+    old_lab = gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.5})
+    check(old_lab["bg_rd_speed"] == 0.5 and gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 3.0})["bg_rd_speed"] == 3.0
+          and gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.0})["bg_rd_speed"] == 0.25,
+          "vitesse du motif (#339): une scene d'avant (sans bg_rd_speed) reprend la Vitesse du fond qu'elle avait, ramenee a la plage du motif", str(old_lab["bg_rd_speed"]))
+    check(gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.5, "bg_rd_speed": 2.0})["bg_rd_speed"] == 2.0
+          and gl.coerce_params({"bg_palette": "duo", "bg_speed": 0.5})["bg_rd_speed"] == 1.0 and gl.coerce_params({"bg_speed": 0.5})["bg_rd_speed"] == 1.0,
+          "vitesse du motif (#339): un reglage deja present est respecte ; hors labyrinthe, rien n'est converti")
     check(spd.default == 1.0 and spd.lo == 0.25 and spd.hi == 8.0 and spd.scope == "bg"
           and gl.coerce_params({"bg_rd_speed": 99.0})["bg_rd_speed"] == 8.0 and gl.coerce_params({"bg_rd_speed": -1.0})["bg_rd_speed"] == 0.25
           and gl.DEFAULT_PARAMS["bg_rd_speed"] == 1.0,
@@ -20016,6 +20048,28 @@ def check_barclock_pure() -> None:
         out.append(au.get_param(pg, key))
     check(out[0] == spec[1] and out[1] == spec[1] and out[2] == spec[2] and out[3] == spec[2],
           "moteur : creneau = bas pendant la phrase, haut sur les 2 dernieres mesures de 8", str(out))
+    # #337 : l'onde de choc programmee sur un creneau part UNE fois, au front du creneau (pas a chaque temps) : secondes depuis ce front
+    from core.barclock import gate_since
+    check(abs(gate_since(24.0, 8, 2) - 0.0) < 1e-9 and abs(gate_since(26.0, 8, 2, bpm=120.0) - 1.0) < 1e-9 and abs(gate_since(31.0, 8, 2, bpm=120.0) - 3.5) < 1e-9,
+          "creneau (#337) : secondes depuis le front montant (2 dernieres mesures de 8 = temps 24 ; a 120 BPM un temps = 0,5 s)")
+    check(abs(gate_since(1.0, 8, 2, bpm=120.0) - 4.5) < 1e-9 and abs(gate_since(0.0, 8, 2, bpm=120.0) - 4.0) < 1e-9,
+          "creneau (#337) : apres le front d'un tour, le compte continue au tour suivant (le front est a la fin de la phrase, pas au 1)")
+    check(abs(gate_since(25.0, 8, 2, offset=1.0, bpm=60.0) - 0.0) < 1e-9, "creneau (#337) : le decalage de la courbe decale aussi le front")
+    check(gate_since(26.0, 8, 1.0, bpm=120.0) == 15.0 and gate_since(28.0, 8, 1.0, bpm=120.0) == 0.0, "creneau (#337) : une seule mesure haute sur 8 = front au temps 28")
+    ge = au.AutomationEngine()
+    pgx = dict(gl.DEFAULT_PARAMS)
+    pgx["_automation"] = au.merge_automation({"fx_int1": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                                          "offset": 0.0, "gate": {"phrase": 8, "last": 1.0}},
+                                              "fx_int0": {"enabled": True, "points": [0.5] * 12, "period": 7.0, "v": au.CURVE_VERSION, "unit": "bars", "bars": 8,
+                                                          "offset": 0.0, "gate": {"phrase": 8, "last": 1.0}}})
+    clock.b = 29.0
+    ge.step(pgx, 1.0, clock=clock)
+    check(set(ge.gate_since) == {"fx_int1"},
+          "moteur (#337) : seules les automations du creneau sur l'onde de choc publient leur front (pas l'ondulation)", str(ge.gate_since))
+    check(abs(ge.gate_since["fx_int1"] - 0.5) < 1e-9, "moteur (#337) : `gate_since` = secondes depuis le front du creneau", str(ge.gate_since))
+    pgx["_automation"]["fx_int1"]["gate"] = None
+    ge.step(pgx, 2.0, clock=clock)
+    check("fx_int1" not in ge.gate_since, "moteur (#337) : sans creneau (courbe dessinee), l'onde de choc redevient celle du son", str(ge.gate_since))
 
 
 def check_gpu_level_pure() -> None:

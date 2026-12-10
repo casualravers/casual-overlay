@@ -135,7 +135,7 @@ def install(c):
     bg_color2_var = color_row(pz, "Couleur 2", "bg_color2", into=pair)
     param_slider(pz, "Angle du degrade", "bg_angle", 0, 360, 5, "Direction du degrade de la palette Duo, en degres.")
     param_slider(pz, ui_name("fx.hue"), "bg_hue", 0.0, 1.0, 0.01, "Rotation des couleurs (0 = d'origine).")
-    bg_speed_var = param_slider(pz, "Vitesse", "bg_speed", 0.0, 4.0, 0.05, "Vitesse de defilement des degrades (et du motif du labyrinthe, avec sa propre Vitesse du motif).")
+    bg_speed_var = param_slider(pz, "Vitesse", "bg_speed", 0.0, 4.0, 0.05, "Vitesse de defilement des degrades. Le motif du labyrinthe a son propre reglage, Vitesse du motif.")
     param_slider(pz, "Taille des carreaux", "bg_tile", 20, 300, 5,
                  "Cote d'un carreau du damier, en pixels pour une image de 720 px de haut.")
     param_slider(pz, "Contraste du damier", "bg_checker", 0.0, 1.0, 0.02)
@@ -202,7 +202,7 @@ def install(c):
     param_slider(rz, "Forme", "bg_rd_shape", 0.0, 1.0, 0.05, "Taches (0) ou lignes de labyrinthe (1).")
     rd_scale_var = param_slider(rz, "Taille du motif", "bg_rd_scale", 0.3, 2.0, 0.05, "Epaisseur des lignes et des taches.")
     rd_speed_var = param_slider(rz, "Vitesse du motif", "bg_rd_speed", 0.25, 8.0, 0.05,
-                                "Vitesse de croissance du motif, multiplicateur de la Vitesse du fond. Plus vite = plus de calcul : un motif fin ne peut pas aller aussi vite qu'un motif large (voir la ligne en dessous).")
+                                "Vitesse de croissance du motif (seul reglage de vitesse du motif). Plus vite = plus de calcul : un motif fin ne peut pas aller aussi vite qu'un motif large (voir la ligne en dessous).")
     rd_speed_note = tk.Label(rd_box, text="", anchor="w", width=40)             # largeur fixe : le texte change sans rien decaler (#319)
     rd_speed_note.grid(row=rz.next_row(), column=rz.ctrl_col, sticky="w", padx=ROW_PADX)
     param_slider(rz, "Ecart des couches", "bg_rd_offset", 0.0, 0.05, 0.002, "Decalage entre les 3 couleurs.")
@@ -226,11 +226,11 @@ def install(c):
         """Ligne sous « Vitesse du motif » : le maximum que permet la finesse du motif (sans symetrie : demi-precision, plus de pas), et si on le depasse."""
         try:
             cap = reaction.speed_cap(float(rd_scale_var.get()), half=rd_sym_var.get() == "none")
-            eff = float(params["bg_speed"]) * float(rd_speed_var.get())
+            eff = float(rd_speed_var.get())
         except (tk.TclError, ValueError, KeyError):
             return
         rd_speed_note.configure(text=f"Max possible a cette finesse : x{cap:.1f}" + ("  (plafonne)" if eff > cap + 1e-9 else ""))
-    for v in (rd_scale_var, rd_speed_var, rd_sym_var, bg_speed_var):
+    for v in (rd_scale_var, rd_speed_var, rd_sym_var):
         v.trace_add("write", refresh_speed_note)
     refresh_speed_note()
     param_slider(rz, "Branches", "bg_rd_branches", 2, 8, 1, "Nombre de branches (actif avec Symetrie = Rotation).")

@@ -15,7 +15,7 @@ from core import symetrie
 from core import doodles
 from core import qrcode
 from core.audio_layers import (EFFECTS, DownbeatGate, EffectBank, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, has_kick, layer_levels,
-                               phrase_boost, ripple_on_downbeat, NO_KICK)
+                               phrase_boost, ripple_on_downbeat, NO_KICK, RIPPLE_FX)
 from core.pulse import cycle_seconds, swell as pulse_swell
 from core import strobe_auto as core_strobe
 from core.strobe_auto import StrobeBrain
@@ -449,7 +449,8 @@ class Renderer:
         self._brain_health_at: float | None = None                                   # derniere publication de la sante (au plus une par BRAIN_HEALTH_S)
         self._brain_frames = 0                                                        # images dessinees depuis
         self.cycle_boost = 1.0                                                        # renfort de fin de cycle de l'image en cours (#164)
-        self._downbeat = DownbeatGate()                                            # onde de choc sur le 1er temps de la mesure (ligne bg_ripple a « comme la couche »)
+        self.ripple_gate: dict = {}                                                 # #337 : secondes depuis le front du creneau de l'onde de choc (pose par la boucle de rendu)
+        self._downbeat = DownbeatGate()                                           # onde de choc sur le 1er temps de la mesure (ligne bg_ripple a « comme la couche »)
         self._fx_bank = EffectBank()                                                   # reactivite par effet (mode auto) : un vecteur audio par effet et par couche
         self._fx_filters = {layer: [LayerFilter() for _ in EFFECTS] for layer in ("bg", "logo")}
         self._fx_t = None
@@ -1157,7 +1158,7 @@ class Renderer:
                 # sans symetrie : au plus 4 germes en attente comme avant (comportement d'origine) ; avec : file bornee des orbites
                 self._rd_pending = reaction.queue_seeds(self._rd_pending, new)[-(4 if sym == "none" else reaction.MAX_PENDING_SEEDS):]
             self._rd_beats = beats
-            n, self._rd_acc = reaction.steps_for(self._rd_acc, dt, float(p["bg_speed"]) * float(p.get("bg_rd_speed", 1.0)), bass, gw * gh, half=self.rd.dtype == "f2")      # vitesse du motif (#319)
+            n, self._rd_acc = reaction.steps_for(self._rd_acc, dt, float(p.get("bg_rd_speed", 1.0)), bass, gw * gh, half=self.rd.dtype == "f2")      # vitesse du motif (#319) : un seul reglage depuis #339 (plus multipliee par la Vitesse du fond)
             if n > 0:                                  # tempo 0 ou vitesse 0 = motif fige : les germes et les zones attendent
                 self._rd_zone_t += dt * reaction.ZONE_SPEED * float(p["bg_rd_drift"])
                 self._rd_mask_t += dt * reaction.MASK_SPEED * float(p["bg_rd_mask_drift"])
@@ -1334,6 +1335,17 @@ class Renderer:
                 if self.fx_now.get(layer) is not None:
                     effect = EFFECTS[i]
                     self.fx_now[layer] = [a for a in self.fx_now[layer] if a[0] != effect] + [(effect, info[0], routing.route_of(p, like)[1])]
+        # Onde de choc programmee sur un creneau de fin de phrase (#337) : elle part UNE fois, au front du creneau, au lieu de suivre le son
+        # (chaque temps, chaque kick) pendant toute la partie haute. Lies, le logo suit l'automation du fond.
+        rg = self.ripple_gate
+        if rg:
+            if rg.get("fx_int1") is not None:
+                au_bg_fx = list(au_bg_fx)
+                au_bg_fx[RIPPLE_FX] = (0.0, 0.0, 1.0, float(rg["fx_int1"]))
+            logo_since = rg.get("fx_int1" if linked else "fxl_int1")
+            if logo_since is not None:
+                au_logo_fx = list(au_logo_fx)
+                au_logo_fx[RIPPLE_FX] = (0.0, 0.0, 1.0, float(logo_since))
         any_route = bool(active) or not routing.is_default(p)
         base_all = (float(bass), float(high), float(beat), float(state.get("since_beat", NO_KICK)))      # lignes globales : le son entier
 
