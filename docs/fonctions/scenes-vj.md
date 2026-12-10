@@ -290,3 +290,9 @@ Symetries de la composition, lot 3 : symetries vivantes (#267). `core/symetrie.p
 
 
 Voyant du BPM de l'onglet Masters : largeur fixe (BPM_LABEL_W = 30 caracteres, le plus long texte : « 120 BPM auto  1 auto (reprise) »). Avec une largeur au contenu, passer de « -- BPM » a « 120 BPM auto » agrandissait la colonne et decalait tout l'onglet ; regle : un texte qui varie a une largeur fixe. Test : « le voyant du BPM garde la meme largeur ».
+
+## Largeur de la bibliotheque (#344)
+
+- Une **poignee verticale (6 px, curseur double fleche)** sur le bord droit de la colonne Bibliotheque : glisser elargit / retrecit (180 a 700 px). La liste du set garde **au moins 320 px** : le maximum est borne par la place reellement disponible (bibliotheque + liste, au moment de l'appui) ; au chargement, par la largeur de la fenetre moins l'espace de controle global.
+- La largeur est retenue dans le reglage `library_w` (portee `device`, sauve, hors presets et scenes) et retrouvee au lancement.
+- Test : `x_library_w` (poignee, elargir, borne basse, borne haute, retenue).

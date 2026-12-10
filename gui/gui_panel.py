@@ -413,16 +413,62 @@ def install(c):
             except tk.TclError:
                 pass
 
+    LIB_W_MIN, LIB_W_MAX, LIB_LIST_MIN = 180, 700, 320       # largeur de la bibliotheque (#344) : bornes, et place gardee a la liste du set
+
+    def library_width(limit: int | None = None) -> int:
+        """Largeur voulue de la colonne Bibliotheque (reglage `library_w`), bornee ; `limit` = largeur disponible (la liste du set garde sa place)."""
+        try:
+            width = int(float(params.get("library_w", 250)))
+        except (TypeError, ValueError):
+            width = 250
+        if limit is None:                               # sans mesure : la fenetre moins l'espace de controle global (~440 px)
+            limit = root.winfo_width() - 440 if root.winfo_width() > 1 else LIB_W_MAX + LIB_LIST_MIN
+        top = min(LIB_W_MAX, max(LIB_W_MIN, limit - LIB_LIST_MIN))
+        return max(LIB_W_MIN, min(top, width))
+
+    def resize_grip(box, parent) -> None:
+        """Poignee verticale sur le bord droit de la bibliotheque : glisser change sa largeur (la liste du set prend le reste), retenue au relachement."""
+        grip = tk.Frame(box, width=6, bg=a2w.GUI_BG, cursor="sb_h_double_arrow", highlightthickness=0)
+        grip.pack(side="right", fill="y")
+        Tooltip(grip, "Glisse vers la gauche ou la droite pour elargir ou retrecir la bibliotheque.")
+        drag: dict = {}
+
+        def press(e) -> None:
+            body = panel_state.get("body")                 # place disponible = la bibliotheque + la liste du set (l'espace de controle global reste)
+            total = box.winfo_width() + (body.winfo_width() if body is not None else parent.winfo_width())
+            drag.update(x=e.x_root, w=box.winfo_width(), total=total)
+
+        def move(e) -> None:
+            if not drag:
+                return
+            want = max(LIB_W_MIN, min(drag["w"] + e.x_root - drag["x"], LIB_W_MAX, max(LIB_W_MIN, drag["total"] - LIB_LIST_MIN)))
+            box.configure(width=want)
+            params["library_w"] = want
+            grip.configure(bg=a2w.GUI_ACCENT)
+
+        def release(e) -> None:
+            drag.clear()
+            try:
+                grip.configure(bg=a2w.GUI_BG)
+            except tk.TclError:
+                pass
+
+        grip.bind("<ButtonPress-1>", press)
+        grip.bind("<B1-Motion>", move)
+        grip.bind("<ButtonRelease-1>", release)
+        panel_state["lib_grip"] = grip
+
     def build_library(parent, rows: list[dict], before=None) -> None:
         """Colonne « bibliotheque » a gauche de la liste : favoris, dossiers (`dossier/nom`), scenes, avec une vignette quand la scene a un apercu.
         Glisser-deposer vers la liste = ajouter au set a cet endroit. Un champ de recherche filtre par nom ; mise a jour sur place (`refresh_library`)."""
         from tkinter import ttk
-        box = tk.Frame(parent, bg=a2w.GUI_PANEL_BG, width=250)
+        box = tk.Frame(parent, bg=a2w.GUI_PANEL_BG, width=library_width())
         if before is not None:
             box.pack(side="left", fill="y", padx=(0, 2), before=before)
         else:
             box.pack(side="left", fill="y", padx=(0, 2))
         box.pack_propagate(False)
+        resize_grip(box, parent)                         # poignee sur le bord droit : etirer la bibliotheque (#344)
         title = tk.Label(box, text=ui_name("ui.library_caps"), bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, font=("Segoe UI", 8, "bold"), anchor="w")
         title.pack(fill="x", padx=6, pady=(3, 0))
         filter_var = tk.StringVar(value="")
