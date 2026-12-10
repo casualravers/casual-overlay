@@ -12800,6 +12800,58 @@ def check_curve_gestes() -> None:
         root.update()
         check(win.gesture() == "gate" and shown() == ["gate"], "entree en creneau, fenetre ouverte pendant le chargement : Phrase hit", win.gesture())
         check(au.gesture_of(mgr.capture()["bg_rd_void"]) == "gate", "le geste lu dans la capture est celui de la fenetre", "")
+        # ---- 4.2 : reperes de la grille, nombre de points, aimantation
+        gm = gc.grid_marks("bars", 4.0, 8, 4.0)
+        check(len(gm) == 17 and sum(1 for m in gm if m[1]) == 5 and abs(gm[4][0] - 0.25) < 1e-9 and gm[0][2] == "bar 1" and gm[12][2] == "bar 4" and gm[16][2] == "" and gm[1][2] == "",
+              "reperes : Bars loop = un par temps, fort a chaque mesure, etiquete `bar N`", str(gm[:5]))
+        gg = gc.grid_marks("gate", 4.0, 8, 4.0)
+        check(len(gg) == 9 and gg[0][2] == "bar 1" and gg[7][2] == "bar 8" and gg[8][2] == "", "reperes : Phrase hit = une mesure par repere sur toute la phrase", str(gg[:3]))
+        gs = gc.grid_marks("sec", 0.0, 0, 8.0)
+        check([m[2] for m in gs] == ["0 s", "2 s", "4 s", "6 s", ""] and len(gs) == 5, "reperes : Free loop = quatre reperes etiquetes en secondes", str(gs))
+        check(len(gc.grid_marks("bars", 0.25, 8, 4.0)) == 2 and len(gc.grid_marks("bars", 32.0, 8, 4.0)) == 129, "reperes : de 1/4 de mesure (1 temps) a 32 mesures", "")
+        check(all(gc.CurveWindow.index_at(gc.CurveWindow.x_of(i, n), n) == i for n in (2, 12, 24, 128) for i in range(n)),
+              "trace : la position d'un point et son index se retrouvent (2, 12, 24, 128 points)", "")
+        win.set_gesture("sec")
+        p12 = [round(0.5 + 0.5 * __import__("math").sin(i * 0.7), 6) for i in range(12)]
+        st["points"] = list(p12)
+        win.set_point_count(24)
+        check(len(st["points"]) == 24 and len(mgr.capture()["bg_rd_void"]["points"]) == 24 and st["points"][::2] == p12, "points : 24 points, ceux d'origine gardes", str(len(st["points"])))
+        win.set_point_count(12)
+        check(st["points"] == p12, "points : retour a 12 = la courbe d'avant, exactement", "")
+        st["points"] = [0.4] * 12
+        win.set_point_count(48)
+        check(st["points"] == [0.4] * 48, "points : une courbe plate reste plate", "")
+        win.set_point_count(12)
+        win.set_gesture("bars")
+        win.set_loop(2.0)
+        win.set_grid("beat")
+        n_beat = len(st["points"])
+        win.set_grid("half")
+        n_half = len(st["points"])
+        win.set_loop(1.0)
+        n_loop1 = len(st["points"])
+        win.set_loop(32.0)
+        n_cap = len(st["points"])
+        win.set_grid("free")
+        win.set_loop(4.0)
+        check((n_beat, n_half, n_loop1, n_cap, len(st["points"])) == (8, 16, 8, 128, 128),
+              "grille : 1 point par temps (2 mesures = 8), 2 par temps (16), le tour suit, plafond 128, Free ne change plus rien", str((n_beat, n_half, n_loop1, n_cap, len(st["points"]))))
+        win.set_point_count(24)
+        check(win.grid_mode == "free" and win.points_var.get() == 24 and len(st["points"]) == 24, "points : choisir un nombre de points repasse la grille en Free", win.grid_mode)
+        win.redraw()
+        win.set_point_count(128)
+        win.redraw()
+        check(len(st["points"]) == 128, "trace : 128 points se dessinent sans erreur", "")
+        win.set_point_count(24)
+        # un second gestionnaire (nouvelle fenetre, scene rechargee) garde les 24 points : AutomationManager.apply d'audio2wave les ignorerait sinon
+        data = mgr.capture()
+        data["bg_rd_void"]["points"] = [round(i / 23, 6) for i in range(24)]
+        mgr.apply(data)
+        check(len(st["points"]) == 24 and st["points"][5] == round(5 / 23, 6), "recharger une courbe de 24 points la garde (capture puis apply)", str(len(st["points"])))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 3, "period": 9.0}})
+        check(len(st["points"]) == 3, "recharger une courbe de 3 points la garde aussi", str(len(st["points"])))
+        mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 500, "period": 9.0}})
+        check(len(st["points"]) == 3, "une courbe de 500 points est refusee (la courbe en place reste)", str(len(st["points"])))
         win.buttons["Close"].invoke()
     finally:
         _curve_cleanup(tk, root)
@@ -12811,6 +12863,7 @@ def check_curve_gestes() -> None:
         root.update()
         win = mgr.state["bg_rd_void"]["_window"]
         check(win is not None and win.gesture_buttons == {} and list(win.fields) == ["sec"], "panneau d'audio2wave : pas de rangee de gestes, seulement Free loop", "")
+        check(win.points_buttons == {} and win.grid_buttons == {}, "panneau d'audio2wave : pas de rangee Points ni Grid (12 points, comme leur moteur)", "")
         win.buttons["Close"].invoke()
     finally:
         lv.AutomationManager.default_open_editor = None
