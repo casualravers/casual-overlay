@@ -10,6 +10,7 @@ import threading
 import time
 from core import gpu_level as core_gpu, gpulog, params as core_params, params_schema, sessionlog
 from core.automation import AutomationEngine, clear_status, set_fx_link
+from core.automod import EventCounters, audio_inputs
 from core.barclock import BarClock
 from core import phase as core_phase
 from core.latency import LeadEstimator, effective_lead_ms
@@ -268,6 +269,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
     quit_flag = {"v": False}
     automation = AutomationEngine()
     bar_clock = BarClock()                      # horloge musicale des automations en mesures (#266) : grille « Temps 1 » > BPM > dernier BPM
+    counters = EventCounters()                  # evenements audio des automations (#349) : kick, caisse claire, drop, montee (compteurs monotones)
 
     def status_line() -> str:
         on = "".join(str(int(v)) for v in params["fx_on"])
@@ -536,7 +538,10 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         grid_of = getattr(analyzer, "grid_position", None)
         bar_clock.update(now, getattr(getattr(analyzer, "rhythm", None), "bpm", None), grid_of(time.monotonic()) if grid_of is not None else None)
         s.status["auto_clock"] = (bar_clock.mode, round(bar_clock.bpm, 1))          # lu par le voyant de la fenetre courbe
-        automation.step(params, now, clock=bar_clock)
+        state = analyzer.latest()                                       # lue UNE fois par image : les automations et le rendu voient la meme analyse
+        levels, events = audio_inputs(state, params, counters)         # modulation audio et declencheurs « On event » des automations (#349)
+        automation.step(params, now, clock=bar_clock, levels=levels, events=events)
+        s.status["auto_audio"] = {"levels": levels, "events": events}      # lu par les panneaux d'audio2wave (fil Tk) : dicts remplaces a chaque image, jamais mutes
         s.status["auto_phase"] = dict(automation.phase)                 # curseur de lecture de la fenetre courbe (#349)
         renderer.ripple_gate = automation.gate_since                    # onde de choc programmee sur un creneau : un seul depart, au front (#337)
         analyzer.extractor.sensitivity = params["sensitivity"]
@@ -587,7 +592,6 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
             s.status["live"] = f"ffmpeg arrete (code {producer.returncode}): derniere image conservee"
             warned = True
 
-        state = analyzer.latest()
         s.status["phase"] = core_phase.apply_to_params(params, state.get("phase"))          # multiplicateurs de la phase du morceau (lus par le rendu)
         s.status["phase_info"] = state.get("phase")
         s.status["audio_age_ms"] = state.get("audio_age_ms", 0.0)                         # retard de capture + attente de l'analyse (voir engine.audio)
