@@ -352,3 +352,8 @@ automations de courbes, ses info-bulles, son theme et toute evolution future de 
 - Test : `check_labels_pure` (cles uniques, cle inconnue = `KeyError`, aucun ancien nom francais comme libelle entier dans `gui/` et les textes de `core/`). Les icones (`icons.py`) sont cherchees par le texte du libelle en minuscules : renommer un libelle = renommer sa cle d'icone.
 - La palette Ctrl+K garde des mots-cles francais (`panique`, `verrou`, `montee`) : on retrouve une commande avec l'ancien mot.
 - Non verifie (a l'oeil, projecteur) : largeur reelle de chaque mot anglais. « Planche » et « Ambiance » n'apparaissent pas dans l'interface : non renommes. Les mots courants (Scene, Set, Overlay, Rec, Live, Look, Masters) sont inchanges.
+
+## Effets sur le fond / sur le logo, deux reperes de couleur (#343)
+
+- Dans l'onglet Effets de l'overlay, les deux parties sont **« Effets sur le fond »** (violet, `theme.PART_BG`) et **« Effets sur le logo »** (ambre, `theme.PART_LOGO`, precedee d'un trait ambre de 2 px) : on les distingue sans lire. `add_separator(zone, titre, couleur)` / `add_section_title` prennent la couleur du repere.
+- Test : `x_fx_parts` (deux titres, deux couleurs differentes).

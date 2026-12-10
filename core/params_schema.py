@@ -67,6 +67,7 @@ TABLE: tuple[Param, ...] = (
     _p("noise_fx", [0, 0, 0, 0, 0], 0, 1, doc="Noise : effets sur lesquels il agit (wobble, onde, aberration, glitch, reaction du logo)."),
     _p("master", 1.0, 0.0, 2.0, doc="Intensite globale des effets de deformation."),
     _p("sensitivity", 1.0, 0.25, 4.0, scope="device", keep=True, doc="Sensibilite du detecteur de kick (depend du micro et de la salle)."),
+    _p("library_w", 250, 180, 700, scope="device", keep=True, doc="Largeur de la colonne Bibliotheque du panneau etendu, en pixels (poignee sur son bord droit, #344) ; sauvee, hors presets et scenes."),
     _p("calm_react", 1.0, 0.25, 4.0, scope="device", keep=True,
        doc="Reactivite du calme (mode IDLE) : plus haut = silence et ambiance adoptes plus vite, avec des seuils plus hauts (micro bruyant) ; 1 = comme avant."),
     _p("hit_sensitivity", 1.0, 0.25, 4.0, scope="device", doc="Sensibilite des frappes aigues (charleys, claps) ; sauvee, hors presets et scenes."),
