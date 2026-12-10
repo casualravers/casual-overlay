@@ -357,3 +357,8 @@ automations de courbes, ses info-bulles, son theme et toute evolution future de 
 
 - Dans l'onglet Effets de l'overlay, les deux parties sont **« Effets sur le fond »** (violet, `theme.PART_BG`) et **« Effets sur le logo »** (ambre, `theme.PART_LOGO`, precedee d'un trait ambre de 2 px) : on les distingue sans lire. `add_separator(zone, titre, couleur)` / `add_section_title` prennent la couleur du repere.
 - Test : `x_fx_parts` (deux titres, deux couleurs differentes).
+
+## Libelles complets et largeur de l'espace de controle (#347)
+
+- Les noms anglais de #269 sont plus longs que les anciens : le nom des curseurs de l'espace de controle (`gui_vj.py`, colonne de 12 caracteres, avant 9) ne rogne plus « Background » ni « Breath overlay ». **Regle** : un libelle a largeur fixe doit tenir ; le test `x_clipped347` mesure chaque libelle (police et largeur reelles) dans les six onglets et echoue au moindre rognage.
+- **Poignee sur le bord gauche de l'espace de controle** (Masters, Live, Sound...), comme celle de la bibliotheque : glisser vers la gauche l'elargit (la liste du set garde 320 px), vers la droite le retrecit jusqu'a sa largeur naturelle (`BrainPanel.slot_min`, qui ne fait que grandir). Largeur retenue dans `master_w` (portee `device`, 0 = naturelle). Test : `x_master_w347`.

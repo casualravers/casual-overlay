@@ -456,7 +456,7 @@ def install(c):
                 params[k] = float(v) / fac
                 text.set(knob_text(k, float(v), d, u))
 
-            name = tk.Label(f, text=label, width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
+            name = tk.Label(f, text=label, width=12, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)      # 12 colonnes : « Background », « Breath overlay » (#347)
             name.grid(row=row, column=col, sticky="w", padx=(6, 2))
             scale = tk.Scale(f, from_=lo, to=hi, resolution=step, orient="horizontal", showvalue=False, variable=var, length=96,
                              width=10, sliderlength=14, bd=0, highlightthickness=0, bg=a2w.GUI_PANEL_BG, command=moved)
