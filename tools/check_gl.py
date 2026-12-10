@@ -19655,7 +19655,7 @@ FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandi
 # (serveur d'integration continue en 1024 x 768) elles ne veulent rien dire, on les ecarte en le disant.
 SCREEN_MIN = (1500, 900)
 SCREEN_DEPENDENT = ("fenetre large", "fenetre moyenne", "retour a une grande fenetre", "fenetre sous 700 px", "le bouton agrandit la fenetre",
-                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set",
+                    "reduire rend sa taille d'origine", "bibliotheque a gauche du set", "une poignee sur son bord droit l'etire",
                     "la bande des touches garde au moins 300 px")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
 
 
