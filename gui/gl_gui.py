@@ -1196,15 +1196,15 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             Tooltip(label, tooltip)
         return label
 
-    def add_section_title(z: Zone, title: str) -> None:
-        """Bandeau de section (meme style que les titres de la partie LIVE, en violet)."""
+    def add_section_title(z: Zone, title: str, color: str | None = None) -> None:
+        """Bandeau de section (meme style que les titres de la partie LIVE, en violet ; `color` : repere d'une autre partie, ex. le logo, #343)."""
         band = tk.Label(z.parent, text=title.upper())
         band.grid(row=z.next_row(), column=z.label_col, columnspan=3, sticky="ew", padx=ROW_PADX)
-        style_band(band, a2w, color=OVERLAY_COLOR)
+        style_band(band, a2w, color=color or OVERLAY_COLOR)
 
-    def add_separator(z: Zone, title: str | None = None) -> None:
+    def add_separator(z: Zone, title: str | None = None, color: str | None = None) -> None:
         if title:
-            add_section_title(z, title)
+            add_section_title(z, title, color)
             return
         tk.Frame(z.parent, bg=a2w.GUI_PANEL_BG, height=1).grid(
             row=z.next_row(), column=z.label_col, columnspan=3, sticky="ew",

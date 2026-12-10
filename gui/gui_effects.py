@@ -22,6 +22,7 @@ def install(c):
     a2w = c.a2w
     add_auto = c.add_auto
     add_separator = c.add_separator
+    import theme as T      # couleurs de repere fond / logo (#343)
     add_slider = c.add_slider
     bind_param = c.bind_param
     color_row = c.color_row
@@ -91,7 +92,7 @@ def install(c):
         var.trace_add("write", show)
         show()
 
-    add_separator(zone_fx, "Effets")
+    add_separator(zone_fx, "Effets sur le fond", T.PART_BG)
     source_menu(tab_fx, zone_fx.next_row(), "Le fond reagit a", "src_bg")
     layer_sliders(tab_fx, zone_fx, "bg", lambda bz: param_slider(
         bz, "Sensibilite frappes", "hit_sensitivity", 0.25, 4.0, 0.05,
@@ -141,7 +142,8 @@ def install(c):
                tooltip="Plus haut = kicks detectes plus facilement (aussi touches haut/bas dans la fenetre GL).")
 
     # ---- colonne A : EFFETS DE LA COUCHE LOGO (le fond garde les reglages ci-dessus)
-    add_separator(zone_fx, "Effets sur le logo")
+    tk.Frame(tab_fx, bg=T.PART_LOGO, height=2).grid(row=zone_fx.next_row(), column=0, columnspan=4, sticky="ew", padx=ROW_PADX, pady=(10, 0))   # trait ambre : le logo commence ici (#343)
+    add_separator(zone_fx, "Effets sur le logo", T.PART_LOGO)
     link_var = tk.IntVar(value=int(float(params["fx_link"]) >= 0.5))
     link_check = tk.Checkbutton(tab_fx, text="Memes effets que le fond", variable=link_var)
     link_check.grid(row=zone_fx.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)

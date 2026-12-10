@@ -22,6 +22,8 @@ FAINT = "#5d667b"       # desactive
 # Accents, un par partie, et le texte lisible dessus
 LIVE = "#3b82f6"
 OVERLAY = "#b392ff"
+PART_BG = OVERLAY          # repere des reglages qui agissent sur le FOND (#343)
+PART_LOGO = "#f2b84b"      # repere des reglages qui agissent sur le LOGO : ambre, a distinguer du violet d'un coup d'oeil (#343)
 SCENE = "#ffcf6b"
 ON_ACCENT = "#0b1018"
 
