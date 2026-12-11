@@ -16,7 +16,9 @@ EFFECT_COST_MS = (("cell_on", "cellules", 6.7), ("holo_on", "halo", 3.3), ("melt
 # Surcout du halo selon son type (#353), en ms a 1080p, en plus de EFFECT_COST_MS["holo_on"] (qui est celui de Contour). Mesure sur AMD Radeon Graphics (integre), rendu
 # 1920 x 1080, 60 images, meilleur de 3 : sans halo 3,19 ms ; Contour +3,70, Oval +3,80, Sonar +3,85 (comme Contour), Neon +4,80, Rays +4,28 (12 lectures de la couche
 # logo), Echo +5,83 (jusqu'a 8 lectures), Prism +4,45 (6 lectures). Ecarts arrondis a 0,1 ms au-dessus de Contour ; precision de la mesure : environ 0,3 ms.
-HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.6, "echo": 2.1, "prism": 0.8}
+# #363 : memes conditions (1080p, 60 images, meilleur de 3, bruit d'environ 0,4 ms retire) : Sparks +0,6, Arcs +2,9 (boucle sur les filaments), Aurora +1,2, Halftone +0,5, Holo grid +0,5,
+# Corona +0,8, Smoke +1,1, Glitch +0,9 ; Arcs est le plus cher des quinze types.
+HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.6, "echo": 2.1, "prism": 0.8, "sparks": 0.6, "arcs": 2.9, "aurora": 1.2, "halftone": 0.5, "holo_grid": 0.5, "corona": 0.8, "smoke": 1.1, "glitch": 0.9}
 BG_STO_COST_MS = {v: 4.5 for v in ("noise", "organic", "cells", "network", "veins", "marble", "waves", "gradient")}
 # Bordure de groupe des points (bg_sto_border > 0) : 12 echantillons autour de chaque pixel proche d'un bord. Mesure a 1080p (AMD, par rapport a
 # sans bordure) : +1,4 ms a 2 px, +2,8 ms a 4 px, +5,2 ms a 12 px -> 1,0 + 0,35 ms par pixel d'epaisseur.

@@ -3696,13 +3696,14 @@ def check_halo_types() -> None:
     from core import params_schema as ps
     from core import randomizer, safety
     v = ht.VALUES
-    check(v == ("contour", "oval", "sonar", "neon", "rays", "echo", "prism") and ht.DEFAULT == "contour" and len(set(v)) == len(v) and [ht.index(x) for x in v] == list(range(7)),
-          "types de halo: sept types dans l'ordre de la liste, defaut Contour, numeros de shader 0 a 6", str(v))
+    check(v == ("contour", "oval", "sonar", "neon", "rays", "echo", "prism", "sparks", "arcs", "aurora", "halftone", "holo_grid", "corona", "smoke", "glitch") and ht.DEFAULT == "contour"
+          and len(set(v)) == len(v) and [ht.index(x) for x in v] == list(range(15)),
+          "types de halo: quinze types dans l'ordre de la liste, defaut Contour, numeros de shader 0 a 14", str(v))
     check(ht.label("contour") == "Contour" and ht.label("oval") == "Oval" and ht.label("???") == "Contour" and ht.index("???") == 0 and ht.describe("sonar"),
           "types de halo: noms affiches (Contour, Oval...), valeur inconnue = Contour")
     check(ht.names_ab("sonar") == ("Waves", "Width") and ht.names_ab("prism") == ("Split", "Spin") and not ht.has_ab("contour") and not ht.has_ab("oval")
           and all(ht.has_ab(x) for x in v[2:]) and ht.uses_field("contour") and not ht.uses_field("oval"),
-          "types de halo: les cinq nouveaux ont deux reglages nommes, Contour et Oval aucun ; Oval est le seul a ne pas lire le champ du jump flooding")
+          "types de halo: les treize types a reglages ont deux reglages nommes, Contour et Oval aucun ; Oval est le seul a ne pas lire le champ du jump flooding")
     check(gl.DEFAULT_PARAMS["holo_type"] == "contour" and "holo_legacy" not in gl.DEFAULT_PARAMS and ps.validate("holo_type", "sonar") == (True, "sonar")
           and not ps.validate("holo_type", "nimporte")[0] and gl.DEFAULT_PARAMS["holo_a"] == 0.5 == gl.DEFAULT_PARAMS["holo_b"]
           and ps.validate("holo_a", 3.0) == (True, 1.0),
@@ -3743,6 +3744,24 @@ def check_halo_types() -> None:
           "prism: milieu de course = dispersion vers l'exterieur, 6 bandes de spectre dont la derniere couvre l'ecart total")
     check(ht.range_mask(0.0) == 0.0 and ht.range_mask(0.1) == 1.0 and abs(ht.range_mask(0.05) - 0.5) < 1e-12 and ht.range_mask(-3.0) == 0.0 and ht.range_mask(2.0) == 1.0,
           "types de halo: masque de portee (rien a v = 0, plein des v = 0,1)")
+    # ---- les huit types de #363 : reglages A / B -> valeurs reelles (bornes, milieu, NaN, hors plage)
+    two = (("sparks_density", "sparks_speed", 0.04, 0.30, 0.25, 1.5), ("arcs_jitter", "aurora_sway", 0.02, 0.18, 0.3, 2.0), ("halftone_cell", "halftone_contrast", 5.0, 16.0, 0.6, 2.0),
+           ("grid_cell", "grid_line", 8.0, 32.0, 0.06, 0.26), ("corona_length", "smoke_puffs", 0.3, 1.0, 2.0, 10.0), ("smoke_rise", "glitch_shift", 0.1, 1.0, 0.01, 0.1))
+    ok_f, bad_f = True, []
+    for fa, fb, lo_a, hi_a, lo_b, hi_b in two:
+        for name, lo, hi in ((fa, lo_a, hi_a), (fb, lo_b, hi_b)):
+            fn = getattr(ht, name)
+            vals = (fn(0.0), fn(1.0), fn(float("nan")), fn(9.0), fn(-9.0), fn(0.5))
+            if not (abs(vals[0] - lo) < 1e-9 and abs(vals[1] - hi) < 1e-9 and vals[2] == vals[5] and vals[3] == vals[1] and vals[4] == vals[0] and lo <= vals[5] <= hi):
+                ok_f = False
+                bad_f.append(name)
+    check(ok_f, "types de #363: chaque reglage A / B va de sa borne basse a sa borne haute, NaN = milieu, hors plage ramene dedans", str(bad_f))
+    check([ht.arcs_count(x) for x in (0.0, 0.5, 1.0)] == [1, 4, 6] and [ht.aurora_bands(x) for x in (0.0, 0.5, 1.0)] == [2, 4, 6]
+          and [ht.corona_flares(x) for x in (0.0, 1.0)] == [5, 24] and [ht.glitch_slices(x) for x in (0.0, 1.0)] == [6, 32]
+          and all(isinstance(f(0.5), int) for f in (ht.arcs_count, ht.aurora_bands, ht.corona_flares, ht.glitch_slices)),
+          "types de #363: Arcs 1 a 6, Aurora 2 a 6 rideaux, Corona 5 a 24 flammes, Glitch 6 a 32 bandes (entiers, memes arrondis que le shader)")
+    check(ht.names_ab("sparks") == ("Density", "Speed") and ht.names_ab("glitch") == ("Slices", "Shift") and ht.label("holo_grid") == "Holo grid" and ht.uses_field("smoke") and ht.has_ab("arcs"),
+          "types de #363: noms des reglages A / B et libelle (Holo grid), tous lisent le champ")
     # ---- Full Randomizer : jamais Oval, chaque autre type est tire, Contour le plus souvent
     seen: dict = {}
     for seed in range(1200):
@@ -3752,13 +3771,13 @@ def check_halo_types() -> None:
             if not (0.2 <= out["holo_a"] <= 0.9 and 0.2 <= out["holo_b"] <= 0.9):
                 seen["__hors_plage__"] = 1
     check("oval" not in seen and "__hors_plage__" not in seen and set(seen) == set(v) - {"oval"} and max(seen, key=seen.get) == "contour",
-          "Full Randomizer: tire Contour une fois sur deux et les cinq nouveaux types, jamais Oval ; reglages A / B moderes", str(seen))
+          "Full Randomizer: tire Contour le plus souvent et tous les autres types, jamais Oval ; reglages A / B moderes", str(seen))
     # ---- securite GPU
     base = {"holo_on": 1.0, "holo_type": "contour"}
     ec = lambda **kw: safety.effects_cost(dict(base, **kw))
-    check(all(ec(holo_type=tp) > ec() for tp in ("neon", "rays", "echo", "prism")) and ec(holo_type="echo") == max(ec(holo_type=tp) for tp in ht.VALUES)
-          and ec(holo_type="sonar") == ec() == ec(holo_type="oval") and ec(holo_on=0.0, holo_type="rays") == 0.0,
-          "securite GPU: Neon, Rays, Echo et Prism coutent plus que Contour (valeurs mesurees), Echo le plus cher ; Sonar et Oval comme Contour ; halo coupe = rien")
+    check(all(ec(holo_type=tp) > ec() for tp in ht.VALUES if tp not in ("contour", "oval", "sonar")) and ec(holo_type="arcs") == max(ec(holo_type=tp) for tp in ht.VALUES)
+          and ec(holo_type="sonar") == ec() == ec(holo_type="oval") and ec(holo_on=0.0, holo_type="rays") == 0.0 and set(safety.HALO_TYPE_EXTRA_MS) <= set(ht.VALUES),
+          "securite GPU: tous les types sauf Contour, Oval et Sonar coutent plus que Contour (valeurs mesurees), Arcs le plus cher ; Sonar et Oval comme Contour ; halo coupe = rien")
     # ---- vignettes de la liste (asset/halo_types, tools/make_halo_icons.py)
     import struct
     ok, bad = 0, []
@@ -3918,7 +3937,7 @@ def check_holo_contour() -> None:
           "types de halo: loin du sujet (hors de la portee) aucun type n'ajoute de lumiere : les quatre coins sont ceux de l'image sans halo")
     check(all(np.array_equal(shot(renderer(square), holo_on=0.0, holo_type=tp), off_t) for tp in ht.VALUES), "types de halo: halo coupe = image d'origine, quel que soit le type")
     moved = {}
-    for tp in ("sonar", "neon", "rays", "echo", "prism"):
+    for tp in tuple(x for x in ht.VALUES if ht.has_ab(x)):
         base_img = shot(renderer(square), holo_on=1.0, holo_type=tp, holo_a=0.2, holo_b=0.2)
         moved[tp] = (not np.array_equal(base_img, shot(renderer(square), holo_on=1.0, holo_type=tp, holo_a=0.9, holo_b=0.2)),
                      not np.array_equal(base_img, shot(renderer(square), holo_on=1.0, holo_type=tp, holo_a=0.2, holo_b=0.9)))
@@ -3926,7 +3945,7 @@ def check_holo_contour() -> None:
     cont_ab = shot(renderer(square), holo_on=1.0, holo_type="contour", holo_a=0.0, holo_b=1.0)
     check(np.array_equal(cont_ab, imgs["contour"]) and np.array_equal(shot(renderer(square), holo_on=1.0, holo_type="oval", holo_a=0.0, holo_b=1.0), imgs["oval"]),
           "types de halo: A et B sont sans effet sur Contour et sur Oval")
-    hi = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=3.0, holo_type=tp) for tp in ("sonar", "neon", "rays", "echo", "prism")}
+    hi = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=3.0, holo_type=tp) for tp in tuple(x for x in ht.VALUES if ht.has_ab(x))}
     check(all(int(im.max()) <= 255 and not np.array_equal(im, imgs[tp]) for tp, im in hi.items()),
           "types de halo: l'intensite 3 passe par la meme queue (plafond, compression) sans casser le rendu")
 
@@ -15505,8 +15524,8 @@ def check_icons() -> None:
         _im361 = _Img361.open(Path(ROOT, _ht361.ICON_DIR, f"{_v361}.png")).convert("RGB")
         _px361 = list(_im361.get_flattened_data() if hasattr(_im361, "get_flattened_data") else _im361.getdata())
         fills361[_v361] = round(sum(1 for q in _px361 if sum(abs(q[i] - _bg361[i]) for i in range(3)) > 40) / len(_px361), 2)
-    check(min(fills361.values()) >= 0.15 and gui_effects.HALO_MENU_PX == gui_fond.STO_MENU_PX,
-          "listes a vignettes (#361): chaque vignette de type de halo remplit au moins 15 % du cadre (avant : 5 a 11 %) et le menu a la meme largeur que la liste Champ", str(fills361))
+    check(min(fills361.values()) >= 0.12 and gui_effects.HALO_MENU_PX == gui_fond.STO_MENU_PX,
+          "listes a vignettes (#361): chaque vignette de type de halo remplit au moins 12 % du cadre (avant : 5 a 11 % ; Sparks, des points, est le plus clairseme) et le menu a la meme largeur que la liste Champ", str(fills361))
     check(all(name in icons.ICONS for name in icons.TEXT_ICONS.values()), "icones: chaque libelle connu pointe vers une icone dessinee",
           str([n for n in icons.TEXT_ICONS.values() if n not in icons.ICONS]))
     bad = []

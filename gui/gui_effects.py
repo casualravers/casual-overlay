@@ -241,8 +241,8 @@ def install(c):
     type_menu.grid(row=r_type, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     holo_ab_widgets: list = []
     holo_ab_labels: list = []
-    for key, which, tip in (("holo_a", 0, "Premier reglage propre au type (sonar : nombre d'ondes ; neon : tubes ; rays : rais ; echo : copies ; prism : ecart des couleurs). Grise pour Contour et Oval."),
-                            ("holo_b", 1, "Second reglage propre au type (sonar : largeur ; neon : ecart ; rays : longueur ; echo : espacement ; prism : rotation). Grise pour Contour et Oval.")):
+    for key, which, tip in (("holo_a", 0, "Premier reglage propre au type (sonar : nombre d'ondes ; neon : tubes ; rays : rais ; echo : copies ; prism : ecart des couleurs ; sparks : densite ; arcs : nombre d'arcs ; aurora : rideaux ; halftone : points ; holo_grid : mailles ; corona : flammes ; smoke : volutes ; glitch : bandes). Grise pour Contour et Oval."),
+                            ("holo_b", 1, "Second reglage propre au type (sonar : largeur ; neon : ecart ; rays : longueur ; echo : espacement ; prism : rotation ; sparks : vitesse ; arcs : agitation ; aurora : ondulation ; halftone : contraste ; holo_grid : epaisseur du trait ; corona : longueur des flammes ; smoke : montee ; glitch : decalage). Grise pour Contour et Oval.")):
         r_ab = cz.next_row()
         ab_label = add_label(cz, "Option", r_ab, tip)
         ab_var = tk.DoubleVar(value=params[key])
