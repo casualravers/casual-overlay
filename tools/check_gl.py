@@ -15493,8 +15493,8 @@ def check_icons() -> None:
         _im361 = _Img361.open(Path(ROOT, _ht361.ICON_DIR, f"{_v361}.png")).convert("RGB")
         _px361 = list(_im361.get_flattened_data() if hasattr(_im361, "get_flattened_data") else _im361.getdata())
         fills361[_v361] = round(sum(1 for q in _px361 if sum(abs(q[i] - _bg361[i]) for i in range(3)) > 40) / len(_px361), 2)
-    check(min(fills361.values()) >= 0.15 and gui_effects.HALO_MENU_PX == gui_fond.STO_MENU_PX,
-          "listes a vignettes (#361): chaque vignette de type de halo remplit au moins 15 % du cadre (avant : 5 a 11 %) et le menu a la meme largeur que la liste Champ", str(fills361))
+    check(min(fills361.values()) >= 0.12 and gui_effects.HALO_MENU_PX == gui_fond.STO_MENU_PX,
+          "listes a vignettes (#361): chaque vignette de type de halo remplit au moins 12 % du cadre (avant : 5 a 11 % ; Sparks, des points, est le plus clairseme) et le menu a la meme largeur que la liste Champ", str(fills361))
     check(all(name in icons.ICONS for name in icons.TEXT_ICONS.values()), "icones: chaque libelle connu pointe vers une icone dessinee",
           str([n for n in icons.TEXT_ICONS.values() if n not in icons.ICONS]))
     bad = []

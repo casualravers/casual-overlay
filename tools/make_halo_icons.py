@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fabrique les icones de la liste « Type » du halo holographique (issue #353) : `asset/halo_types/<valeur>.png`, une vignette du VRAI halo de
+"""Fabrique les icones de la liste Â« Type Â» du halo holographique (issue #353) : `asset/halo_types/<valeur>.png`, une vignette du VRAI halo de
 chaque type, rendue avec le shader de l'appli (Renderer, contexte OpenGL autonome), sur un sujet de reference.
 
     python tools/make_halo_icons.py [--planche sortie.png]
@@ -28,6 +28,7 @@ SUBJECT_SCALE = 0.46                  # le sujet occupe une bonne part du cadre 
 CROP = 0.74                            # on ne garde que le centre du rendu (fraction de la largeur et de la hauteur) : plus de grand fond vide
 FRAMES = 24                            # images avant la capture (la phase des ondes avance, tous les types sont a un instant representatif)
 DT = 0.05
+ICON_AB = {"sparks": (1.0, 0.5), "arcs": (1.0, 0.8)}                 # reglages A / B propres a la vignette (jamais ceux de l'appli) : Sparks plus dense, pour qu'on le lise en 48 x 27
 
 
 def _rgb(color: str) -> bytes:
@@ -45,7 +46,7 @@ def subject() -> np.ndarray:
 
 def render_type(ctx, fbo, value: str) -> Image.Image:
     p = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=SUBJECT_SCALE, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
-             bg_mode="live", fx_on=[0] * 5, holo_on=1.0, holo_type=value, holo_intensity=1.2, holo_reach=1.0, holo_dust=0.0, holo_warp=0.0,
+             bg_mode="live", fx_on=[0] * 5, holo_on=1.0, holo_type=value, holo_a=ICON_AB.get(value, (0.5, 0.5))[0], holo_b=ICON_AB.get(value, (0.5, 0.5))[1], holo_intensity=1.2, holo_reach=1.0, holo_dust=0.0, holo_warp=0.0,
              holo_wobble=0.0, auto_master=0.0)
     r = gl.Renderer(ctx, RENDER, None)
     r.video_tex.write(_rgb(T.PANEL) * (RENDER[0] * RENDER[1]))
