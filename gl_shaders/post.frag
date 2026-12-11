@@ -80,6 +80,7 @@ uniform float u_holo_outline;   // lumiere retiree au bord des paliers (deja mul
 uniform float u_holo_sat;       // saturation des aplats (base du style x curseur)
 uniform float u_holo_spread;    // variete des teintes (0 une seule, 1 tout le cercle)
 uniform float u_holo_hue;       // teinte de base
+uniform float u_holo_fill;      // opacite des aplats (#368) : 0 = lumiere ajoutee au fond (defaut), 1 = l'aplat remplace le fond
 uniform float u_holo_b;       // reglage B du type (0..1) : sonar largeur, neon ecart, rays longueur, echo espacement, prism rotation
 uniform float u_holo_reach;   // portee (multiplicateur de l'etendue)
 uniform float u_holo_warp;    // deformation du fond
@@ -414,7 +415,7 @@ vec3 halo_hsv(float h, float s) {
     vec3 p = abs(fract(vec3(h) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
     return mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), s);
 }
-vec3 halo_texture(vec3 hl) {
+vec3 halo_texture(vec3 hl, out float cov) {
     float m = max(hl.r, max(hl.g, hl.b));
     float n = clamp(floor(u_holo_levels + 0.5), 2.0, 8.0);
     float x = (1.0 - exp(-1.4 * max(m, 0.0))) * n;                  // force ramenee dans [0, n)
@@ -425,13 +426,15 @@ vec3 halo_texture(vec3 hl) {
     float band = floor(x + 0.5);                                    // numero du palier : sa couleur est franche, elle derive doucement avec le temps
     float h = u_holo_hue + u_holo_spread * (band / n * 0.85 + u_holo_phase * 0.15);
     float cover = smoothstep(0.0, 0.5 / n, q);                      // rien la ou la lumiere est nulle
+    cov = cover * u_holo_fill;                                      // part du fond remplacee par l'aplat (#368)
     float val = u_holo_style > 1.5 ? 0.72 + 0.28 * q : 0.5 + 0.5 * q;   // aplats clairs : jamais de palier sombre ; pastel : plancher plus haut
     vec3 col = halo_hsv(h, clamp(u_holo_sat, 0.0, 1.0)) * val * cover;
     float ew = clamp(fwidth(x) * 0.8, 0.004, 0.12);                  // le contour fait environ 1,5 pixel d'ecran
     float edge = 1.0 - smoothstep(0.0, ew, abs(f - 0.5));
     return max(col - vec3(u_holo_outline * edge), vec3(-u_holo_outline));
 }
-void holo(vec2 uv, out vec2 disp, out vec3 light) {
+void holo(vec2 uv, out vec2 disp, out vec3 light, out float cov) {
+    cov = 0.0;
     vec4 field = texture(u_holo_tex, uv);
     float v = field.r;
     vec2 g = field.gb;
@@ -493,8 +496,9 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
                 hl *= (knee + room * (1.0 - exp(-(m - knee) / room))) / m;
             }
         }
-        if (u_holo_style > 0.5) hl = halo_texture(hl);                    // style de texture (#364) : un seul endroit pour les quinze types
+        if (u_holo_style > 0.5) hl = halo_texture(hl, cov);               // style de texture (#364) : un seul endroit pour les quinze types
         light = hl * open_;
+        cov *= open_;                                                      // jamais de remplacement du fond DANS le sujet (comme la lumiere)
     }
 
     // Poussiere d'etoiles : deux couches (fine et large) qui derivent le long des lignes de champ,
@@ -682,11 +686,12 @@ void main() {
     // Halo holographique: deformation du fond + lumiere (jamais sur le logo: pose dessus, intact).
     vec2 disp = vec2(0.0);
     vec3 light = vec3(0.0);
+    float halo_cov = 0.0;                                    // part du fond remplacee par un aplat du halo (#368, 0 = lumiere ajoutee seulement)
     if (u_holo > 0.001 && u_layer_on > 0.5) {
-        holo(cuv, disp, light);
+        holo(cuv, disp, light, halo_cov);
     }
     // Fond et logo deformes chacun avec leurs reglages, puis logo pose par-dessus (alpha premultiplie).
-    vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg).rgb * u_bg_level + light;
+    vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
     if (u_layer_on > 0.5) {
         if (u_clogo > 0.5 && u_csym > 0.5) cuv = drop_uv(comp_uv(v_uv, false));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
         vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo);
