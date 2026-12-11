@@ -1749,6 +1749,9 @@ class Renderer:
         self._set(pp, "u_holo_phase", self._holo_t)
         self._set(pp, "u_holo_tex", 2)
         self._set(pp, "u_holo_center", (float(rect[0]), float(1.0 - rect[1])))    # toujours le centre du logo
+        asp_p = width / max(height, 1)
+        self._set(pp, "u_holo_box", (float(rect[2]) * asp_p, float(rect[3])))      # demi-boite du sujet en hauteurs d'ecran : formes propres des types (#371)
+        self._set(pp, "u_holo_range", core_holo.halo_range(float(p["holo_reach"]), 2.0 * float(rect[2]) * asp_p, 2.0 * float(rect[3])))
         self._set(pp, "u_hud", 1.0 if self.hud else 0.0)
         self._set(pp, "u_gpu_ratio", float(self.gpu_ratio))
         self._set(pp, "u_gpu_level", -1.0 if self.gpu_level is None else float(core_gpu.INDEX.get(self.gpu_level, -1)))
