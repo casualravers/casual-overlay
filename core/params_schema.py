@@ -219,6 +219,15 @@ TABLE: tuple[Param, ...] = (
        doc="Type de halo (#353) : contour (anneaux qui suivent le contour du sujet, le halo actuel), oval (anneaux ovales centres, le halo d'avant #240), sonar, neon, rays, echo, prism, sparks, arcs, aurora, halftone, holo_grid, corona, smoke, glitch. Remplace l'ancienne case holo_legacy (#291)."),
     _p("holo_a", 0.5, 0.0, 1.0, doc="Halo : premier reglage propre au type (sonar : nombre d'ondes ; neon : tubes ; rays : rais ; echo : copies ; prism : ecart des couleurs ; sparks : densite ; arcs : nombre d'arcs ; aurora : rideaux ; halftone : points ; holo_grid : mailles ; corona : flammes ; smoke : volutes ; glitch : bandes). Sans effet pour contour et oval."),
     _p("holo_b", 0.5, 0.0, 1.0, doc="Halo : second reglage propre au type (sonar : largeur ; neon : ecart ; rays : longueur ; echo : espacement ; prism : rotation ; sparks : vitesse ; arcs : agitation ; aurora : ondulation ; halftone : contraste ; holo_grid : epaisseur du trait ; corona : longueur des flammes ; smoke : montee ; glitch : decalage). Sans effet pour contour et oval."),
+    # Style de texture du halo (#364) : un axe a part du type ; `holo` = le rendu actuel, les six curseurs ne servent qu'aux autres styles (et pas a Oval)
+    _p("holo_style", "holo", choices=halo_types.STYLE_VALUES,
+       doc="Halo : style de texture (#364) : holo (irise, le halo actuel), cartoon (aplats nets colores a contour sombre), pastel (aplats doux). Sans effet sur le type oval."),
+    _p("holo_levels", 4.0, 2.0, 8.0, doc="Halo (style cartoon / pastel) : nombre de paliers de luminosite (posterisation)."),
+    _p("holo_edge", 0.8, 0.0, 1.0, doc="Halo (style cartoon / pastel) : nettete du bord entre deux paliers (0 = degrade doux, 1 = marche franche)."),
+    _p("holo_outline", 0.5, 0.0, 1.0, doc="Halo (style cartoon / pastel) : contour sombre au bord des paliers (assombrit le fond, jamais de noir plein)."),
+    _p("holo_sat", 1.0, 0.0, 2.0, doc="Halo (style cartoon / pastel) : saturation des aplats, en multiple de celle du style (1 = celle du style)."),
+    _p("holo_spread", 1.0, 0.0, 1.0, doc="Halo (style cartoon / pastel) : variete des teintes (0 = une seule couleur, holo_hue ; 1 = tout le cercle des teintes)."),
+    _p("holo_hue", 0.0, 0.0, 1.0, doc="Halo (style cartoon / pastel) : teinte de base des aplats (0 a 1 = un tour du cercle des teintes)."),
     # La reaction au son de chaque reglage du halo (#247) est sa ligne de routage `lg_holo_<nom>` (pastille a droite du curseur, #259) : plus de reglage a part
     # Fonte acide du logo
     _p("melt_on", 0.0, 0.0, 1.0, doc="Fonte acide : interrupteur (coupee par defaut : une marque ne doit pas disparaitre sans l'avoir voulu)."),

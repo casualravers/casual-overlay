@@ -73,6 +73,13 @@ uniform float u_holo;         // interrupteur x reaction a l'audio (1 = normal, 
 uniform float u_holo_light;   // intensite de la lumiere irisee
 uniform float u_holo_type;    // type de halo (#353, core/halo_types.py) : 0 contour, 1 oval (halo d'origine, champ de holo_legacy.frag), 2 sonar, 3 neon, 4 rays, 5 echo, 6 prism
 uniform float u_holo_a;       // reglage A du type (0..1) : sonar ondes, neon tubes, rays rais, echo copies, prism ecart
+uniform float u_holo_style;     // style de texture du halo (#364) : 0 holo (rien de change), 1 cartoon, 2 pastel ; toujours 0 pour Oval
+uniform float u_holo_levels;    // paliers de luminosite (2 a 8)
+uniform float u_holo_edge;      // nettete du bord entre deux paliers (0 doux, 1 franc)
+uniform float u_holo_outline;   // lumiere retiree au bord des paliers (deja multipliee par STYLE_OUTLINE_MAX)
+uniform float u_holo_sat;       // saturation des aplats (base du style x curseur)
+uniform float u_holo_spread;    // variete des teintes (0 une seule, 1 tout le cercle)
+uniform float u_holo_hue;       // teinte de base
 uniform float u_holo_b;       // reglage B du type (0..1) : sonar largeur, neon ecart, rays longueur, echo espacement, prism rotation
 uniform float u_holo_reach;   // portee (multiplicateur de l'etendue)
 uniform float u_holo_warp;    // deformation du fond
@@ -402,6 +409,28 @@ vec3 halo_glitch(vec2 uv, float v) {                       // bandes horizontale
     return (vec3(0.0, 0.9, 1.0) * a1 + vec3(1.0, 0.15, 0.85) * a2) * on * 1.2 + vec3(0.5, 0.6, 1.0) * 0.3 * v * on;
 }
 
+// Style de texture (#364) : la lumiere du type (apres gain, plafond et compression) devient des aplats. Miroir : core.halo_types.style_level.
+vec3 halo_hsv(float h, float s) {
+    vec3 p = abs(fract(vec3(h) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), s);
+}
+vec3 halo_texture(vec3 hl) {
+    float m = max(hl.r, max(hl.g, hl.b));
+    float n = clamp(floor(u_holo_levels + 0.5), 2.0, 8.0);
+    float x = (1.0 - exp(-1.4 * max(m, 0.0))) * n;                  // force ramenee dans [0, n)
+    float k = floor(x);
+    float f = x - k;
+    float w = 0.5 * (1.0 - clamp(u_holo_edge, 0.0, 1.0)) + 0.01;
+    float q = (k + smoothstep(0.5 - w, 0.5 + w, f)) / n;            // niveau aplati : plat sur chaque palier, marche au bord
+    float band = floor(x + 0.5);                                    // numero du palier : sa couleur est franche, elle derive doucement avec le temps
+    float h = u_holo_hue + u_holo_spread * (band / n * 0.85 + u_holo_phase * 0.15);
+    float cover = smoothstep(0.0, 0.5 / n, q);                      // rien la ou la lumiere est nulle
+    float val = u_holo_style > 1.5 ? 0.72 + 0.28 * q : 0.5 + 0.5 * q;   // aplats clairs : jamais de palier sombre ; pastel : plancher plus haut
+    vec3 col = halo_hsv(h, clamp(u_holo_sat, 0.0, 1.0)) * val * cover;
+    float ew = clamp(fwidth(x) * 0.8, 0.004, 0.12);                  // le contour fait environ 1,5 pixel d'ecran
+    float edge = 1.0 - smoothstep(0.0, ew, abs(f - 0.5));
+    return max(col - vec3(u_holo_outline * edge), vec3(-u_holo_outline));
+}
 void holo(vec2 uv, out vec2 disp, out vec3 light) {
     vec4 field = texture(u_holo_tex, uv);
     float v = field.r;
@@ -464,6 +493,7 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
                 hl *= (knee + room * (1.0 - exp(-(m - knee) / room))) / m;
             }
         }
+        if (u_holo_style > 0.5) hl = halo_texture(hl);                    // style de texture (#364) : un seul endroit pour les quinze types
         light = hl * open_;
     }
 

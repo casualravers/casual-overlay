@@ -39,6 +39,17 @@ ICON_DIR = "asset/halo_types"       # relatif a la racine du depot / du dossier 
 LEGACY_VALUE = "oval"
 AB_DEFAULT = 0.5                    # valeur par defaut des reglages A et B (0 a 1)
 
+# ---- styles de texture (#364) : un axe a part du type. (valeur, nom affiche, description, saturation de base)
+STYLES: tuple[tuple[str, str, str, float], ...] = (
+    ("holo", "Holo", "rendu irise et holographique (le halo actuel, inchange)", 0.0),
+    ("cartoon", "Cartoon", "aplats colores a bords nets, contour sombre", 0.9),
+    ("pastel", "Pastel", "aplats doux et clairs, peu satures", 0.4),
+)
+STYLE_VALUES = tuple(s[0] for s in STYLES)
+STYLE_DEFAULT = "holo"
+STYLE_LEVELS = (2.0, 8.0)           # nombre de paliers (holo_levels)
+STYLE_OUTLINE_MAX = 0.35            # lumiere retiree au bord des paliers a holo_outline = 1 (assombrit le fond, jamais de noir plein)
+
 
 def _row(value) -> tuple:
     for t in TYPES:
@@ -68,6 +79,57 @@ def names_ab(value) -> tuple[str, str]:
 
 def has_ab(value) -> bool:
     return bool(_row(value)[4])
+
+
+def style_index(value) -> int:
+    """Numero du style dans le shader (0 = holo) ; valeur inconnue = holo."""
+    for i, s in enumerate(STYLES):
+        if s[0] == value:
+            return i
+    return 0
+
+
+def style_label(value) -> str:
+    return STYLES[style_index(value)][1]
+
+
+def style_describe(value) -> str:
+    return STYLES[style_index(value)][2]
+
+
+def style_base_sat(value) -> float:
+    """Saturation de base du style (multipliee par le curseur holo_sat) ; 0 pour holo (le style n'est pas applique)."""
+    return STYLES[style_index(value)][3]
+
+
+def style_applies(halo_type) -> bool:
+    """Vrai si le style de texture s'applique a ce type : tous sauf Oval, le halo d'origine gele (#291)."""
+    return halo_type != LEGACY_VALUE
+
+
+def style_steps(levels) -> int:
+    """Nombre entier de paliers (memes arrondis que le shader : floor(x + 0.5), 2 a 8) ; NaN = 4."""
+    try:
+        x = float(levels)
+    except (TypeError, ValueError):
+        return 4
+    if x != x:
+        return 4
+    return int(min(max(math.floor(x + 0.5), STYLE_LEVELS[0]), STYLE_LEVELS[1]))
+
+
+def style_level(strength, levels, edge) -> float:
+    """Miroir du shader (`halo_texture`) : niveau aplati 0..1 d'une lumiere de force `strength` (>= 0). `edge` 0 = degrade doux, 1 = marche franche.
+    La force est d'abord ramenee dans [0, 1) par 1 - exp(-1,4 x) ; chaque palier est plat, le bord entre deux paliers a une largeur 0,5 x (1 - edge) + 0,01."""
+    n = style_steps(levels)
+    e = min(max(float(edge), 0.0), 1.0) if float(edge) == float(edge) else 0.8
+    x = (1.0 - math.exp(-1.4 * max(float(strength), 0.0))) * n
+    k = math.floor(x)
+    f = x - k
+    w = 0.5 * (1.0 - e) + 0.01
+    s = min(max((f - (0.5 - w)) / (2.0 * w), 0.0), 1.0)
+    s = s * s * (3.0 - 2.0 * s)
+    return (k + s) / n
 
 
 def uses_field(value) -> bool:
