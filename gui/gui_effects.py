@@ -15,7 +15,7 @@ from core.labels import label as ui_name
 
 
 ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
-HALO_MENU_PX = 150                                       # largeur fixe de la liste « Type » avec vignettes (pixels)
+HALO_MENU_PX = 168                                       # largeur fixe de la liste « Type » avec vignettes (pixels)
 HALO_MENU_CHARS = 12                                     # sans vignettes (caracteres)
 
 

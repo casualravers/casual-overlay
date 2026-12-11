@@ -24,6 +24,8 @@ from core import halo_types as ht      # noqa: E402
 
 RENDER = (384, 216)                    # rendu 8 x la vignette, reduit en douceur
 QUIET = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+SUBJECT_SCALE = 0.46                  # le sujet occupe une bonne part du cadre : le halo REMPLIT la vignette (comme les textures de la liste Champ, #361)
+CROP = 0.74                            # on ne garde que le centre du rendu (fraction de la largeur et de la hauteur) : plus de grand fond vide
 FRAMES = 24                            # images avant la capture (la phase des ondes avance, tous les types sont a un instant representatif)
 DT = 0.05
 
@@ -42,7 +44,7 @@ def subject() -> np.ndarray:
 
 
 def render_type(ctx, fbo, value: str) -> Image.Image:
-    p = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=0.3, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
+    p = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=SUBJECT_SCALE, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
              bg_mode="live", fx_on=[0] * 5, holo_on=1.0, holo_type=value, holo_intensity=1.2, holo_reach=1.0, holo_dust=0.0, holo_warp=0.0,
              holo_wobble=0.0, auto_master=0.0)
     r = gl.Renderer(ctx, RENDER, None)
@@ -52,7 +54,10 @@ def render_type(ctx, fbo, value: str) -> Image.Image:
         r.draw(fbo, RENDER, QUIET, p, DT * (i + 1))
     w, h = RENDER
     raw = np.frombuffer(fbo.read(components=3), dtype=np.uint8).reshape(h, w, 3)[::-1]
-    return Image.fromarray(np.ascontiguousarray(raw), "RGB")
+    img = Image.fromarray(np.ascontiguousarray(raw), "RGB")
+    cw, ch = int(w * CROP), int(h * CROP)
+    left, top = (w - cw) // 2, (h - ch) // 2
+    return img.crop((left, top, left + cw, top + ch))
 
 
 def main(argv: list[str]) -> int:
@@ -68,7 +73,7 @@ def main(argv: list[str]) -> int:
         big.append((label, img))
         print(f"{value}.png")
     if sheet_path is not None:
-        cols, (w, h) = 4, RENDER
+        cols, (w, h) = 4, big[0][1].size
         sheet = Image.new("RGB", (cols * w, 2 * (h + 18)), T.BG)
         draw = ImageDraw.Draw(sheet)
         for k, (label, img) in enumerate(big):
