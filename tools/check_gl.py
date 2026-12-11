@@ -609,7 +609,18 @@ def check_gui() -> None:
             c["holo_var"].set(1)
             out["holo_on"] = params["holo_on"]
             c["halo_type_var"].set("sonar")                       # un type avec reglages A / B : tous les curseurs du halo sont actifs
+            c["halo_style_var"].set("cartoon")                    # ... et un style de texture (#364) : sans lui les six curseurs de texture sont gris
             out["g_holo_on"] = scales(c["holo_box"])
+            tex = lambda: {str(x.cget("state")) for lb in ("Levels", "Edge", "Outline", "Saturation", "Spread", "Hue") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
+                           for x in gg.leaves(w) if x.winfo_class() == "Scale"}
+            out["g_style"] = {}
+            for tp_, st_ in (("sonar", "holo"), ("sonar", "cartoon"), ("sonar", "pastel"), ("oval", "cartoon")):
+                c["halo_type_var"].set(tp_)
+                c["halo_style_var"].set(st_)
+                root.update_idletasks()
+                out["g_style"][(tp_, st_)] = (tex(), {str(x.cget("state")) for w in c["halo_style_widgets"] for x in gg.leaves(w) if x.winfo_class() == "Menubutton"})
+            c["halo_type_var"].set("sonar")
+            c["halo_style_var"].set("holo")
             out["halo_types"] = {}
             wob = lambda: {str(x.cget("state")) for lb in ("Irregularite", "Vitesse irregul.") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
                            for x in gg.leaves(w) if x.winfo_class() == "Scale"}
@@ -1874,6 +1885,9 @@ def check_gui() -> None:
           "halo, type: Contour grise A / B, Oval grise A / B et les irregularites, Sonar et Prism les laissent actifs (#353)", str(ht_g))
     check(ht_g.get("sonar", (0, 0, 0, []))[3] == ["Waves", "Width"] and ht_g.get("prism", (0, 0, 0, []))[3] == ["Split", "Spin"] and ht_g.get("contour", (0, 0, 0, []))[3] == ["Option A", "Option B"],
           "halo, type: les noms des deux curseurs suivent le type (Waves / Width, Split / Spin ; Option A / B sans reglage)", str({k: v[3] for k, v in ht_g.items()}))
+    gst = out.get("g_style") or {}
+    check(gst.get(("sonar", "holo")) == (off, on) and gst.get(("sonar", "cartoon")) == (on, on) and gst.get(("sonar", "pastel")) == (on, on) and gst.get(("oval", "cartoon")) == (off, off),
+          "halo, style (#364): les six curseurs de texture sont gris en Holo et pour Oval, actifs en Cartoon / Pastel ; la liste « Style » est grise pour Oval seulement", str(gst))
     hmn = out.get("halo_menu") or ([], None, False, False)
     check([e[0] for e in hmn[0]] == [lab for _v, lab, _i, _d, _a, _b in ht_.TYPES] and all(e[1] for e in hmn[0]) and hmn[1] == "rays" and hmn[2] and hmn[3],
           "halo, liste « Type » : 7 types dans l'ordre, chacun avec sa vignette ; choisir Rays ecrit le reglage, la largeur ne bouge pas (#353)", str(hmn))
@@ -3759,6 +3773,27 @@ def check_halo_types() -> None:
           "types de #363: Arcs 1 a 6, Aurora 2 a 6 rideaux, Corona 5 a 24 flammes, Glitch 6 a 32 bandes (entiers, memes arrondis que le shader)")
     check(ht.names_ab("sparks") == ("Density", "Speed") and ht.names_ab("glitch") == ("Slices", "Shift") and ht.label("holo_grid") == "Holo grid" and ht.uses_field("smoke") and ht.has_ab("arcs"),
           "types de #363: noms des reglages A / B et libelle (Holo grid), tous lisent le champ")
+    # ---- style de texture (#364) : table, reglages, miroir du shader
+    check(ht.STYLE_VALUES == ("holo", "cartoon", "pastel") and ht.STYLE_DEFAULT == "holo" and [ht.style_index(x) for x in ht.STYLE_VALUES] == [0, 1, 2] and ht.style_index("???") == 0
+          and ht.style_label("pastel") == "Pastel" and ht.style_base_sat("holo") == 0.0 and 0.0 < ht.style_base_sat("pastel") < ht.style_base_sat("cartoon") <= 1.0
+          and not ht.style_applies("oval") and all(ht.style_applies(x) for x in v if x != "oval"),
+          "style de texture: Holo (defaut), Cartoon, Pastel ; valeur inconnue = Holo ; s'applique a tous les types sauf Oval (le halo d'origine, gele)")
+    sty = {k: gl.DEFAULT_PARAMS[k] for k in ("holo_style", "holo_levels", "holo_edge", "holo_outline", "holo_sat", "holo_spread", "holo_hue")}
+    check(sty == {"holo_style": "holo", "holo_levels": 4.0, "holo_edge": 0.8, "holo_outline": 0.5, "holo_sat": 1.0, "holo_spread": 1.0, "holo_hue": 0.0}
+          and ps.validate("holo_style", "cartoon") == (True, "cartoon") and not ps.validate("holo_style", "nimporte")[0]
+          and ps.validate("holo_levels", 20.0) == (True, 8.0) and ps.validate("holo_levels", 0.0) == (True, 2.0) and ps.validate("holo_sat", 5.0) == (True, 2.0),
+          "style de texture: sept reglages dans la table (defaut Holo, 4 paliers, bord 0,8, contour 0,5), valeur inconnue refusee, plages tenues", str(sty))
+    check(coerce_params({"holo_on": 1.0})["holo_style"] == "holo" and coerce_params({"holo_style": "cartoon", "holo_levels": 6.0})["holo_levels"] == 6.0,
+          "style de texture: une ancienne scene (sans ces cles) se recharge en Holo ; une scene qui les porte les garde")
+    check([ht.style_steps(x) for x in (0.0, 2.4, 4.5, 8.0, 99.0, float("nan"), "x")] == [2, 2, 5, 8, 8, 4, 4],
+          "style de texture: nombre de paliers entier de 2 a 8 (memes arrondis que le shader), NaN = 4")
+    sl = [ht.style_level(i / 20.0, 4, 0.8) for i in range(0, 80)]
+    plateau = [ht.style_level(i / 50.0, 4, 1.0) for i in range(0, 200)]
+    check(sl[0] == 0.0 and all(b >= a - 1e-12 for a, b in zip(sl, sl[1:])) and ht.style_level(50.0, 4, 0.8) > 0.999 and ht.style_level(-3.0, 4, 0.8) == 0.0
+          and sum(1 for q in plateau if min(abs(q * 4 - k) for k in range(5)) < 1e-9) >= 0.9 * len(plateau),
+          "style de texture: le niveau aplati croit avec la force, vaut 0 sans lumiere, tend vers 1 ; bord franc (edge = 1) : plus de 90 % des valeurs sont sur un palier")
+    check(len({round(ht.style_level(i / 50.0, 2, 1.0), 6) for i in range(0, 300)} - {0.0, 0.5, 1.0}) <= 8,
+          "style de texture: avec 2 paliers et un bord franc, les valeurs sont 0, 0,5 et 1 (a quelques points de transition pres)")
     # ---- Full Randomizer : jamais Oval, chaque autre type est tire, Contour le plus souvent
     seen: dict = {}
     for seed in range(1200):
@@ -3775,6 +3810,9 @@ def check_halo_types() -> None:
     check(all(ec(holo_type=tp) > ec() for tp in ht.VALUES if tp not in ("contour", "oval", "sonar")) and ec(holo_type="arcs") == max(ec(holo_type=tp) for tp in ht.VALUES)
           and ec(holo_type="sonar") == ec() == ec(holo_type="oval") and ec(holo_on=0.0, holo_type="rays") == 0.0 and set(safety.HALO_TYPE_EXTRA_MS) <= set(ht.VALUES),
           "securite GPU: tous les types sauf Contour, Oval et Sonar coutent plus que Contour (valeurs mesurees), Arcs le plus cher ; Sonar et Oval comme Contour ; halo coupe = rien")
+    check(abs(ec(holo_style="cartoon") - ec() - safety.HALO_STYLE_EXTRA_MS) < 1e-9 and ec(holo_style="pastel") == ec(holo_style="cartoon") and ec(holo_style="holo") == ec()
+          and ec(holo_type="oval", holo_style="cartoon") == ec(holo_type="oval") and ec(holo_on=0.0, holo_style="cartoon") == 0.0 and safety.HALO_STYLE_EXTRA_MS > 0.0,
+          "securite GPU: un style Cartoon / Pastel ajoute un surcout fixe au halo (sauf Oval, qui n'en a pas) ; Holo et halo coupe : rien de plus")
     # ---- vignettes de la liste (asset/halo_types, tools/make_halo_icons.py)
     import struct
     ok, bad = 0, []
@@ -3945,6 +3983,33 @@ def check_holo_contour() -> None:
     hi = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=3.0, holo_type=tp) for tp in tuple(x for x in ht.VALUES if ht.has_ab(x))}
     check(all(int(im.max()) <= 255 and not np.array_equal(im, imgs[tp]) for tp, im in hi.items()),
           "types de halo: l'intensite 3 passe par la meme queue (plafond, compression) sans casser le rendu")
+    # ---- style de texture (#364) : Holo = rien ne change, Cartoon / Pastel s'appliquent a tous les types sauf Oval, curseurs, nombre de paliers
+    types_s = tuple(x for x in ht.VALUES if ht.style_applies(x))
+    same = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_type=tp, holo_style="holo", holo_levels=7.0, holo_edge=0.1, holo_outline=1.0, holo_sat=2.0, holo_spread=0.0, holo_hue=0.5)
+            for tp in ht.VALUES}
+    check(all(np.array_equal(same[tp], imgs[tp]) for tp in ht.VALUES),
+          "style de texture: en style Holo les six curseurs de texture ne changent rien : image identique a celle sans eux, pour les quinze types")
+    cart = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_type=tp, holo_style="cartoon") for tp in ht.VALUES}
+    past = {tp: shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_type=tp, holo_style="pastel") for tp in ht.VALUES}
+    check(all(not np.array_equal(cart[tp], imgs[tp]) and not np.array_equal(past[tp], imgs[tp]) and not np.array_equal(cart[tp], past[tp]) for tp in types_s),
+          "style de texture: Cartoon et Pastel donnent, pour chacun des quatorze types, une image differente de Holo et l'une de l'autre")
+    check(np.array_equal(cart["oval"], imgs["oval"]) and np.array_equal(past["oval"], imgs["oval"]), "style de texture: Oval (halo d'origine, gele) n'est jamais modifie par un style")
+    check(all(np.array_equal(c1, c0) for im_s in (cart, past) for tp in types_s for c1, c0 in zip(corners(im_s[tp]), corners(off_t))),
+          "style de texture: loin du sujet (hors de la portee) Cartoon et Pastel n'ajoutent aucune lumiere ni aucun contour")
+    check(all(np.array_equal(shot(renderer(square), holo_on=0.0, holo_type=tp, holo_style=st_), off_t) for tp in ("contour", "neon", "sparks", "glitch") for st_ in ("cartoon", "pastel")),
+          "style de texture: halo coupe = image d'origine, quel que soit le style")
+    cb = lambda **kw: shot(renderer(square), holo_on=1.0, holo_intensity=1.0, holo_type="contour", holo_style="cartoon", **kw)
+    c0 = cb()
+    moved_s = {k: not np.array_equal(c0, cb(**{k: val})) for k, val in (("holo_levels", 7.0), ("holo_edge", 0.1), ("holo_outline", 0.0), ("holo_sat", 0.2), ("holo_spread", 0.0), ("holo_hue", 0.5))}
+    check(all(moved_s.values()), "style de texture: chacun des six curseurs (paliers, bord, contour, saturation, variete, teinte) change l'image en Cartoon", str(moved_s))
+
+    def top_share(levels, k):
+        im = cb(holo_levels=levels, holo_edge=1.0, holo_outline=0.0, holo_spread=0.0, holo_dust=0.0)
+        cols = im[np.abs(im - off_t).max(axis=2) > 12]
+        counts = np.sort(np.unique(cols, axis=0, return_counts=True)[1])[::-1]
+        return float(counts[:k].sum()) / float(max(counts.sum(), 1))
+    sh2, sh6 = top_share(2.0, 2), top_share(6.0, 2)
+    check(sh2 > 0.9 and sh6 < 0.85, "style de texture: 2 paliers (bord franc, une seule teinte) = deux aplats ; 6 paliers en demandent six", f"{sh2:.2f} {sh6:.2f}")
 
 
 def check_holo() -> None:
