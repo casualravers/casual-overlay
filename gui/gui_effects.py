@@ -277,6 +277,7 @@ def install(c):
             ("Edge", "holo_edge", 0.0, 1.0, 0.01, "Nettete du bord entre deux paliers : 0 = degrade doux, 1 = marche franche."),
             ("Outline", "holo_outline", 0.0, 1.0, 0.01, "Contour sombre au bord des paliers (il assombrit le fond, jamais de noir plein). 0 = aucun."),
             ("Saturation", "holo_sat", 0.0, 2.0, 0.05, "Saturation des aplats, en multiple de celle du style (1 = celle du style, 0 = gris)."),
+            ("Opacity", "holo_fill", 0.0, 1.0, 0.01, "Opacite des aplats : 0 = de la lumiere ajoutee au fond (defaut) ; 1 = l'aplat remplace le fond, qui ne se voit plus a travers (utile sur un fond clair ou charge)."),
             ("Spread", "holo_spread", 0.0, 1.0, 0.01, "Variete des teintes : 0 = une seule couleur (la teinte de base), 1 = tout le cercle des teintes."),
             ("Hue", "holo_hue", 0.0, 1.0, 0.01, "Teinte de base des aplats (un tour du cercle des teintes). Decale toutes les couleurs.")):
         param_slider(cz, lab, key, lo, hi, st, tip)

@@ -1567,7 +1567,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add([holo_box], lambda: holo_var.get() == 1)
     gates.add([w for lb in ("Irregularite", "Vitesse irregul.") for w in gui_gates.row_of_label(holo_box, lb, panels=False)], lambda: halo_type_var.get() != halo_types.LEGACY_VALUE)     # absentes du halo d'origine (#291)
     gates.add(gui_effects_ctl.style_widgets, lambda: halo_types.style_applies(halo_type_var.get()))     # style de texture : tous les types sauf Oval (#364)
-    gates.add([w for lb in ("Levels", "Edge", "Outline", "Saturation", "Spread", "Hue") for w in gui_gates.row_of_label(holo_box, lb, panels=False)],
+    gates.add([w for lb in ("Levels", "Edge", "Outline", "Saturation", "Opacity", "Spread", "Hue") for w in gui_gates.row_of_label(holo_box, lb, panels=False)],
               lambda: halo_types.style_applies(halo_type_var.get()) and halo_style_var.get() != halo_types.STYLE_DEFAULT)     # curseurs de texture : seulement hors Holo (#364)
     gates.add(gui_effects_ctl.holo_ab_widgets, lambda: halo_types.has_ab(halo_type_var.get()))     # reglages A / B : seulement les types qui en ont (#353)
     gates.add(gui_gates.rows_after(tab_melt, melt_row), lambda: melt_var.get() == 1)
