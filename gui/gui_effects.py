@@ -17,6 +17,7 @@ from core.labels import label as ui_name
 ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
 HALO_MENU_PX = 168                                       # largeur fixe de la liste « Type » avec vignettes (pixels)
 HALO_MENU_CHARS = 12                                     # sans vignettes (caracteres)
+HALO_STYLE_CHARS = 12                                    # liste « Style » (largeur fixe : changer de style ne decale rien)
 
 
 def _halo_icon(w, value: str):
@@ -253,6 +254,33 @@ def install(c):
         holo_ab_labels.append((ab_label, which))
         holo_ab_widgets += [ab_label, ab_holder]
 
+    # ---- Style de texture (#364) : un axe a part du type (Holo = le rendu actuel), puis les six curseurs de texture (grises en Holo et pour Oval, voir gl_gui)
+    style_var = tk.StringVar(value=params["holo_style"])
+    bind_param("holo_style", style_var, str)
+    r_style = cz.next_row()
+    style_tip = ("Style de texture du halo : " + " ; ".join(f"{lab} = {desc}" for _v, lab, desc, _s in halo_types.STYLES)
+                 + ". S'applique a tous les types sauf Oval (le halo d'origine, gele). Holo = rien ne change.")
+    style_label = add_label(cz, "Style", r_style, style_tip)
+    style_menu = tk.Menubutton(cz.parent, relief="flat", borderwidth=0, highlightthickness=0, anchor="w", padx=6, pady=2, indicatoron=0, cursor="hand2",
+                               bg=T.PANEL, fg=T.FG, activebackground=T.CARD, activeforeground=T.FG, width=HALO_STYLE_CHARS)
+    style_menu._noskin = True
+    smenu = tk.Menu(style_menu, tearoff=0)
+    for value, lab, _d, _s in halo_types.STYLES:
+        smenu.add_radiobutton(label=f"  {lab}", value=value, variable=style_var)
+    style_menu.configure(menu=smenu)
+    style_menu.grid(row=r_style, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(style_menu, style_tip)
+    style_var.trace_add("write", lambda *_a: style_menu.configure(text=f"  {halo_types.style_label(style_var.get())}  ▾"))
+    style_menu.configure(text=f"  {halo_types.style_label(style_var.get())}  ▾")
+    for lab, key, lo, hi, st, tip in (
+            ("Levels", "holo_levels", 2.0, 8.0, 1.0, "Nombre de paliers de luminosite : peu de paliers = des aplats larges, beaucoup = des bandes fines."),
+            ("Edge", "holo_edge", 0.0, 1.0, 0.01, "Nettete du bord entre deux paliers : 0 = degrade doux, 1 = marche franche."),
+            ("Outline", "holo_outline", 0.0, 1.0, 0.01, "Contour sombre au bord des paliers (il assombrit le fond, jamais de noir plein). 0 = aucun."),
+            ("Saturation", "holo_sat", 0.0, 2.0, 0.05, "Saturation des aplats, en multiple de celle du style (1 = celle du style, 0 = gris)."),
+            ("Spread", "holo_spread", 0.0, 1.0, 0.01, "Variete des teintes : 0 = une seule couleur (la teinte de base), 1 = tout le cercle des teintes."),
+            ("Hue", "holo_hue", 0.0, 1.0, 0.01, "Teinte de base des aplats (un tour du cercle des teintes). Decale toutes les couleurs.")):
+        param_slider(cz, lab, key, lo, hi, st, tip)
+
     def show_halo_type(*_a) -> None:
         value = type_var.get()
         type_menu.configure(text=f"  {halo_types.label(value)}  ▾", image=(icons.get(value) or "") if with_icons else "")
@@ -377,4 +405,4 @@ def install(c):
         noise_bars[name] = noise_meter.create_rectangle(52, y0, 52, y0 + 10, fill=color, width=0)
 
     import types
-    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)
+    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)
