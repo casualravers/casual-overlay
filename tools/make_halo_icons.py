@@ -74,7 +74,8 @@ def main(argv: list[str]) -> int:
         print(f"{value}.png")
     if sheet_path is not None:
         cols, (w, h) = 4, big[0][1].size
-        sheet = Image.new("RGB", (cols * w, 2 * (h + 18)), T.BG)
+        rows = -(-len(big) // cols)
+        sheet = Image.new("RGB", (cols * w, rows * (h + 18)), T.BG)
         draw = ImageDraw.Draw(sheet)
         for k, (label, img) in enumerate(big):
             x, y = (k % cols) * w, (k // cols) * (h + 18)

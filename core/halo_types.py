@@ -21,6 +21,16 @@ TYPES: tuple[tuple[str, str, int, str, str, str], ...] = (
     ("rays", "Rays", 4, "rayons de lumiere qui partent du sujet", "Rays", "Length"),
     ("echo", "Echo", 5, "copies decalees et attenuees du sujet, qui tournent autour de lui", "Copies", "Spacing"),
     ("prism", "Prism", 6, "silhouette separee en rouge, vert et bleu : franges colorees le long du contour", "Split", "Spin"),
+    # #363 : les types de la maquette. Tous lisent le meme champ (v = 1 contre le sujet, 0 a la portee) ; rendus a l'ecran, pas de passe de rendu a part
+    # (Sparks et Arcs sont dessines dans le shader a partir du champ : cellules de particules, filaments angulaires).
+    ("sparks", "Sparks", 7, "etincelles qui s'echappent du contour et s'eloignent en s'eteignant", "Density", "Speed"),
+    ("arcs", "Arcs", 8, "arcs electriques : filaments irreguliers qui jaillissent du sujet et changent de place", "Arcs", "Jitter"),
+    ("aurora", "Aurora", 9, "rideaux de lumiere ondulants autour du sujet", "Bands", "Sway"),
+    ("halftone", "Halftone", 10, "trame de points dont la taille suit la proximite du contour", "Dots", "Contrast"),
+    ("holo_grid", "Holo grid", 11, "grille lumineuse qui epouse le contour, avec un balayage", "Cells", "Line"),
+    ("corona", "Corona", 12, "couronne solaire : flammes qui jaillissent du contour", "Flares", "Length"),
+    ("smoke", "Smoke", 13, "fumee qui derive au-dessus du contour", "Puffs", "Rise"),
+    ("glitch", "Glitch", 14, "bandes horizontales decalees et separees en cyan / magenta", "Slices", "Shift"),
 )
 VALUES = tuple(t[0] for t in TYPES)
 DEFAULT = "contour"
@@ -173,6 +183,71 @@ def echo_offset(k: int, phase: float, b) -> tuple[float, float]:
 
 def echo_fade(k: int, n: int) -> float:
     return (1.0 - k / (n + 1.0)) ** 1.5
+
+
+# ---- types de #363 : reglages A / B -> valeurs reelles (miroirs GLSL, memes arrondis floor(x + 0.5))
+def sparks_density(a) -> float:
+    return 0.04 + 0.26 * _unit(a)                          # part des cellules qui portent une etincelle
+
+
+def sparks_speed(b) -> float:
+    return 0.25 + 1.25 * _unit(b)                          # tours de vie par unite de phase
+
+
+def arcs_count(a) -> int:
+    return 1 + int(math.floor(_unit(a) * 5.0 + 0.5))       # 1 a 6 arcs
+
+
+def arcs_jitter(b) -> float:
+    return 0.02 + 0.16 * _unit(b)                          # amplitude angulaire des zigzags (radians)
+
+
+def aurora_bands(a) -> int:
+    return 2 + int(math.floor(_unit(a) * 4.0 + 0.5))       # 2 a 6 rideaux
+
+
+def aurora_sway(b) -> float:
+    return 0.3 + 1.7 * _unit(b)                            # vitesse et amplitude d'ondulation
+
+
+def halftone_cell(a) -> float:
+    return 5.0 + 11.0 * _unit(a)                           # taille d'une maille, en pixels a 720 p
+
+
+def halftone_contrast(b) -> float:
+    return 0.6 + 1.4 * _unit(b)                            # pente de la taille des points
+
+
+def grid_cell(a) -> float:
+    return 8.0 + 24.0 * _unit(a)                           # taille d'une maille, en pixels a 720 p
+
+
+def grid_line(b) -> float:
+    return 0.06 + 0.2 * _unit(b)                           # epaisseur du trait (part de la maille)
+
+
+def corona_flares(a) -> int:
+    return 5 + int(math.floor(_unit(a) * 19.0 + 0.5))      # 5 a 24 flammes
+
+
+def corona_length(b) -> float:
+    return 0.3 + 0.7 * _unit(b)                            # part de la portee atteinte par les flammes les plus longues
+
+
+def smoke_puffs(a) -> float:
+    return 2.0 + 8.0 * _unit(a)                            # taille des volutes (frequence du bruit)
+
+
+def smoke_rise(b) -> float:
+    return 0.1 + 0.9 * _unit(b)                            # vitesse de montee
+
+
+def glitch_slices(a) -> int:
+    return 6 + int(math.floor(_unit(a) * 26.0 + 0.5))      # 6 a 32 bandes sur la hauteur
+
+
+def glitch_shift(b) -> float:
+    return 0.01 + 0.09 * _unit(b)                          # decalage maximal des bandes, en hauteurs d'ecran
 
 
 def range_mask(v: float) -> float:

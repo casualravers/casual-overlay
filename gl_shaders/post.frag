@@ -280,6 +280,128 @@ vec3 halo_prism(vec2 uv, vec2 toward, float env, vec3 irid) {   // spectre le lo
     return acc * 1.5 + irid * env * 0.1;
 }
 
+// ---- Types de #363 : memes formules que core/halo_types.py (reglages A / B -> valeurs reelles). Tous partent du champ (v = 1 contre le sujet, 0 a la portee).
+float halo_vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec3 halo_sparks(vec2 uv, float hue) {                      // etincelles : une cellule a l'ecran sur quelques-unes porte une etincelle qui part du contour et s'eloigne
+    float dens = 0.04 + 0.26 * clamp(u_holo_a, 0.0, 1.0);
+    float spd = 0.25 + 1.25 * clamp(u_holo_b, 0.0, 1.0);
+    float cell = 13.0 * u_res.y / 720.0;
+    vec2 px = uv * u_res / cell;
+    vec2 id = floor(px);
+    float h = hash(id + 3.7);
+    if (h > dens) return vec3(0.0);
+    float age = fract(u_holo_phase * spd + hash(id + 9.1));
+    float vc = texture(u_holo_tex, (id + 0.5) * cell / u_res).r;
+    float lv = 1.0 - 0.9 * age;                               // l'etincelle s'eloigne : son niveau de champ descend de 1 a 0,1
+    float at = exp(-((vc - lv) / 0.05) * ((vc - lv) / 0.05)) * (1.0 - age);
+    vec2 o = (vec2(hash(id + 5.5), hash(id + 6.6)) - 0.5) * 0.5;
+    float dot_ = 1.0 - smoothstep(0.2, 0.5 * (1.0 - 0.4 * age), length(fract(px) - 0.5 - o));
+    return mix(vec3(1.0, 0.78, 0.38), holo_palette(hue + h * 3.0), 0.3) * at * dot_ * 4.5;
+}
+
+vec3 halo_arcs(vec2 uv, float v, vec3 irid) {              // arcs electriques : filaments zigzags qui partent du sujet et changent de place plusieurs fois par seconde
+    float n = 1.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 5.0 + 0.5);
+    float jit = 0.02 + 0.16 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 d = (uv - u_holo_center) * vec2(u_res.x / u_res.y, 1.0);
+    float ang = atan(d.y, d.x);
+    float r = max(length(d), 0.04);
+    float tq = floor(u_holo_phase * 6.0);
+    float acc = 0.0;
+    for (int k = 0; k < 6; k++) {
+        if (float(k) >= n) break;
+        float fk = float(k);
+        float a0 = hash(vec2(fk, tq)) * 6.2831853 - 3.1415927;
+        float len = 0.35 + 0.5 * hash(vec2(fk + 7.0, tq));
+        float zig = jit * (0.6 * sin(v * 47.0 + fk * 3.1 + u_holo_phase * 40.0) + 0.4 * sin(v * 113.0 - fk * 1.7 + u_holo_phase * 55.0));
+        float da = ang - a0 - zig;
+        da = atan(sin(da), cos(da));
+        float core = exp(-(da * r / 0.004) * (da * r / 0.004));
+        float glow = 0.3 * exp(-(da * r / 0.018) * (da * r / 0.018));
+        float flick = 0.6 + 0.4 * hash(vec2(fk, floor(u_time * 30.0)));
+        acc += (core + glow) * smoothstep(1.0 - len, 1.0 - len + 0.12, v) * flick;
+    }
+    return mix(vec3(0.82, 0.9, 1.0), irid, 0.25) * acc * 1.4;
+}
+
+vec3 halo_aurora(vec2 uv, float v) {                       // rideaux de lumiere : des niveaux du champ qui ondulent avec l'angle, rayes de bandes verticales qui glissent
+    float n = 2.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 4.0 + 0.5);
+    float sw = 0.3 + 1.7 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 d = (uv - u_holo_center) * vec2(u_res.x / u_res.y, 1.0);
+    float ang = atan(d.y, d.x);
+    vec3 acc = vec3(0.0);
+    for (int k = 0; k < 6; k++) {
+        if (float(k) >= n) break;
+        float fk = float(k);
+        float lv = 0.9 - 0.8 * (fk + 0.5) / n + 0.06 * sin(ang * 3.0 + u_holo_phase * sw * 2.0 + fk * 1.7);
+        float dd = v - lv;
+        float curtain = exp(-(dd / 0.09) * (dd / 0.09)) * (0.5 + 0.5 * sin(ang * (5.0 + fk * 2.0) + u_holo_phase * sw * 3.0 + fk * 2.3));
+        vec3 col = mix(vec3(0.2, 1.0, 0.6), vec3(0.7, 0.35, 1.0), fract(fk * 0.37 + 0.3 * sin(u_holo_phase)));
+        acc += col * curtain;
+    }
+    return acc * 0.9;
+}
+
+vec3 halo_halftone(vec2 uv, float hue) {                   // trame de points : la taille du point suit la proximite du contour
+    float cell = (5.0 + 11.0 * clamp(u_holo_a, 0.0, 1.0)) * u_res.y / 720.0;
+    float k = 0.6 + 1.4 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 px = uv * u_res / cell;
+    vec2 id = floor(px);
+    float vc = texture(u_holo_tex, (id + 0.5) * cell / u_res).r;
+    float rad = 0.5 * pow(smoothstep(0.05, 1.0, vc), 1.0 / k);
+    float dot_ = 1.0 - smoothstep(rad - 0.08, rad, length(fract(px) - 0.5));
+    return holo_palette(hue + vc * 0.3) * dot_ * step(0.05, vc) * 1.6;
+}
+
+vec3 halo_grid(vec2 uv, float v, float hue) {              // grille lumineuse : plus vive pres du contour, un balayage la parcourt
+    float cell = (8.0 + 24.0 * clamp(u_holo_a, 0.0, 1.0)) * u_res.y / 720.0;
+    float wd = 0.06 + 0.2 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 g = fract(uv * u_res / cell);
+    g = min(g, 1.0 - g);
+    float line = 1.0 - smoothstep(0.0, wd, min(g.x, g.y));
+    float scan = exp(-((v - fract(u_holo_phase * 0.5)) / 0.08) * ((v - fract(u_holo_phase * 0.5)) / 0.08));
+    return mix(vec3(0.2, 0.9, 1.0), holo_palette(hue), 0.3) * line * (0.15 + 0.85 * smoothstep(0.0, 1.0, v) + 1.2 * scan);
+}
+
+vec3 halo_corona(vec2 uv, float v) {                       // couronne solaire : des flammes angulaires dont la longueur ondule
+    float n = 5.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 19.0 + 0.5);
+    float len = 0.3 + 0.7 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 d = (uv - u_holo_center) * vec2(u_res.x / u_res.y, 1.0);
+    float ang = atan(d.y, d.x);
+    float fl = 0.5 + 0.5 * sin(ang * n + u_holo_phase * 1.3 + 2.0 * sin(ang * 3.0 - u_holo_phase * 0.7));
+    fl = fl * fl;
+    float reach = 1.0 - len * fl;
+    float flame = smoothstep(reach, reach + 0.25, v);
+    vec3 col = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.9, 0.4), v);
+    return col * (flame * (0.4 + 0.8 * v) + 0.6 * pow(v, 3.0));
+}
+
+vec3 halo_smoke(vec2 uv, float v) {                        // fumee : bruit qui monte, visible pres du contour
+    float sc = 2.0 + 8.0 * clamp(u_holo_a, 0.0, 1.0);
+    float rise = 0.1 + 0.9 * clamp(u_holo_b, 0.0, 1.0);
+    vec2 p = uv * vec2(u_res.x / u_res.y, 1.0) * sc;
+    p.y -= u_holo_phase * rise * 2.0;
+    float n = halo_vnoise(p) * 0.6 + halo_vnoise(p * 2.1 + 7.3) * 0.3 + halo_vnoise(p * 4.3 + 1.7) * 0.1;
+    return vec3(0.72, 0.78, 0.9) * smoothstep(0.38, 0.8, n) * pow(v, 1.3) * 1.4;
+}
+
+vec3 halo_glitch(vec2 uv, float v) {                       // bandes horizontales decalees : la silhouette lue decalee a gauche (cyan) et a droite (magenta)
+    float ns = 6.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 26.0 + 0.5);
+    float sh = 0.01 + 0.09 * clamp(u_holo_b, 0.0, 1.0);
+    float row = floor(uv.y * ns);
+    float tq = floor(u_holo_phase * 5.0);
+    float on = max(step(0.4, hash(vec2(row, tq))), step(abs(row - floor(ns * 0.5)), 0.5));   // la bande du milieu est toujours decalee : le glitch ne disparait jamais
+    float ofs = (hash(vec2(row + 11.0, tq)) - 0.5) * 2.0 * sh * on * u_res.y / u_res.x;
+    float a1 = textureLod(u_logo, vec2(clamp(uv.x - ofs, 0.0, 1.0), uv.y), 0.0).a;
+    float a2 = textureLod(u_logo, vec2(clamp(uv.x + ofs, 0.0, 1.0), uv.y), 0.0).a;
+    return (vec3(0.0, 0.9, 1.0) * a1 + vec3(1.0, 0.15, 0.85) * a2) * on * 1.2 + vec3(0.5, 0.6, 1.0) * 0.3 * v * on;
+}
+
 void holo(vec2 uv, out vec2 disp, out vec3 light) {
     vec4 field = texture(u_holo_tex, uv);
     float v = field.r;
@@ -321,6 +443,14 @@ void holo(vec2 uv, out vec2 disp, out vec3 light) {
             else if (holo_is(3.0)) base = halo_neon(v, hue);
             else if (holo_is(4.0)) base = halo_rays(uv, v, irid);
             else if (holo_is(5.0)) base = halo_echo(uv, v, hue);
+            else if (holo_is(7.0)) base = halo_sparks(uv, hue);
+            else if (holo_is(8.0)) base = halo_arcs(uv, v, irid);
+            else if (holo_is(9.0)) base = halo_aurora(uv, v);
+            else if (holo_is(10.0)) base = halo_halftone(uv, hue);
+            else if (holo_is(11.0)) base = halo_grid(uv, v, hue);
+            else if (holo_is(12.0)) base = halo_corona(uv, v);
+            else if (holo_is(13.0)) base = halo_smoke(uv, v);
+            else if (holo_is(14.0)) base = halo_glitch(uv, v);
             else base = halo_prism(uv, toward, env, irid);
             hl = base * smoothstep(0.0, 0.1, v) * gain;
         }
