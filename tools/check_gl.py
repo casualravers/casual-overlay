@@ -15493,6 +15493,20 @@ def check_icons() -> None:
     import theme as T
     import tkinter as tk
     from tkinter import ttk
+    # #361 : les vignettes de la liste « Type » du halo REMPLISSENT le cadre comme celles de la liste « Champ » du Noise field (avant : un petit logo sur
+    # un grand fond sombre, le halo etait presque invisible) ; les deux menus ont la meme largeur
+    import gui_effects
+    import gui_fond
+    from PIL import Image as _Img361
+    from core import halo_types as _ht361
+    _bg361 = tuple(int(T.PANEL.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    fills361 = {}
+    for _v361 in _ht361.VALUES:
+        _im361 = _Img361.open(Path(ROOT, _ht361.ICON_DIR, f"{_v361}.png")).convert("RGB")
+        _px361 = list(_im361.get_flattened_data() if hasattr(_im361, "get_flattened_data") else _im361.getdata())
+        fills361[_v361] = round(sum(1 for q in _px361 if sum(abs(q[i] - _bg361[i]) for i in range(3)) > 40) / len(_px361), 2)
+    check(min(fills361.values()) >= 0.15 and gui_effects.HALO_MENU_PX == gui_fond.STO_MENU_PX,
+          "listes a vignettes (#361): chaque vignette de type de halo remplit au moins 15 % du cadre (avant : 5 a 11 %) et le menu a la meme largeur que la liste Champ", str(fills361))
     check(all(name in icons.ICONS for name in icons.TEXT_ICONS.values()), "icones: chaque libelle connu pointe vers une icone dessinee",
           str([n for n in icons.TEXT_ICONS.values() if n not in icons.ICONS]))
     bad = []

@@ -368,3 +368,9 @@ automations de courbes, ses info-bulles, son theme et toute evolution future de 
 
 - L'ascenseur de `skin.scroll_area` se pose **par-dessus** le bord droit (rien ne s'elargit) : le contenu doit lui laisser sa place, sinon les valeurs alignees a droite (« 1.5 s », « aucun ») passent dessous et sont coupees (vu dans l'onglet Look). Quand l'ascenseur est la, le cadre interieur perd `SCROLL_WIDTH + 2` px de large (`fit_width`) ; sans ascenseur, il prend toute la largeur comme avant.
 - Test : `check_scrollbar` (« zone defilante (#351) » : le contenu s'arrete avant l'ascenseur).
+
+## Vignettes de la liste « Type » du halo : en gros plan (#361)
+
+- Les deux listes a vignettes (« Champ » du Noise field, « Type » du halo) ont la meme taille de vignette (48 x 27) **et la meme largeur de menu (168 px)**. Celle du halo etait illisible parce que le halo n'occupait que 5 a 11 % du cadre (un petit logo sur un grand fond sombre) alors que les textures du Noise field le remplissent.
+- `tools/make_halo_icons.py` rend maintenant le sujet plus grand (`SUBJECT_SCALE = 0.46`) et ne garde que le centre du rendu (`CROP = 0.74`) : le halo remplit 18 a 66 % de la vignette. Relancer le script apres tout changement du rendu d'un type ; `--planche` ecrit la planche agrandie pour juger a l'oeil.
+- Test : `check_icons` (« listes a vignettes (#361) » : chaque vignette remplit au moins 15 % du cadre, menus de meme largeur).
