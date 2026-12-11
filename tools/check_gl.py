@@ -1723,6 +1723,9 @@ def check_gui() -> None:
           "rapport de bug (GUI): une erreur quelconque pendant l'ecriture = message, pas d'exception, bouton rendu", str(out.get("bug_gui_error")))
     hs = out.get("aff_height") or [(0, 0, 0), (1, 1, 1)]
     check(hs[0] == hs[1], "onglet Affichage: un voyant de pulsation ou un statut tres long ne change pas la hauteur de l'onglet (rien ne decale)", str(hs))
+    check((out.get("lead_shift360") or (False,))[0] is True,
+          "onglet Sound (#360): ni le texte de l'estimation de l'avance ni la valeur de Lead ne decalent l'affichage (largeur et position des elements)",
+          str(out.get("lead_shift360")))
     print(f"  (information) hauteur voulue de l'onglet Affichage : {hs[0][0]} px")
     ms = (out.get("macro_scroll") or ({}, 0))[0]
     check(ms.get("Masters") == (True, True, True) and ms.get(ui_name("tab.sound")) == (True, True, True) and ms.get(ui_name("tab.display")) == (True, True, True) and ms.get("grand") is True,
@@ -10836,6 +10839,12 @@ def _walk_all(w):
         yield from _walk_all(ch)
 
 
+def scale360(tab, c) -> tuple:
+    """Position du curseur Lead (x, y, largeur) : doit rester la meme quel que soit le texte de l'estimation et la valeur (#360)."""
+    scale = next(w for w in _walk_all(tab) if w.winfo_class() == "Scale" and str(w.cget("variable")) == str(c["lead_var"]))
+    return (scale.winfo_x(), scale.winfo_y(), scale.winfo_width(), scale.master.winfo_x())
+
+
 def gui_lead_steps(c, s, out) -> None:
     """Avance (onglet Affichage) : mode Auto par defaut (curseur grise, estimation lisible), Manuelle (curseur actif) ; textes a hauteur fixe."""
     root = c["root"]
@@ -10869,6 +10878,19 @@ def gui_lead_steps(c, s, out) -> None:
         for ch in w.winfo_children():
             yield from walk(ch)
     scale = next(w for w in walk(tab) if w.winfo_class() == "Scale" and str(w.cget("variable")) == str(c["lead_var"]))
+    # #360 : ni le texte de l'estimation (court, long, manuel) ni la valeur du curseur Lead ne decalent quoi que ce soit dans l'onglet (largeur ET position)
+    from core import explain as _ex360
+    parts_ = {"son": 22.0, "detection": 15.0, "image": 23.0}
+    shots360 = []
+    root.update()
+    for text_ in (_ex360.lead_text(True, 0.0, None, None), _ex360.lead_text(True, 0.0, 185.0, {**parts_, "affichage": 25.0}),
+                  _ex360.lead_text(False, 5.0, 85.0, parts_), _ex360.lead_text(False, 200.0, None, None)):
+        for ms_ in (0, 5, 200):
+            c["lead_label"].config(text=text_)
+            c["lead_var"].set(ms_)
+            root.update()
+            shots360.append((tab.winfo_reqwidth(), c["lead_label"].winfo_reqwidth(), c["lead_label"].winfo_reqheight(), scale360(tab, c), c["pulse_label"].winfo_x(), c["pulse_label"].winfo_y()))
+    out["lead_shift360"] = (len(set(shots360)) == 1, shots360[0], [x for x in shots360 if x != shots360[0]][:2])
     radios = {w.cget("text"): w for w in walk(tab) if w.winfo_class() == "Radiobutton" and w.cget("text") in ("Auto", "Manuelle")}
     saved = {k: s.params.get(k) for k in ("sync_lead_auto", "sync_lead_ms", "sync_lead_est")}
     s.status["lead_parts"] = {"son": 22.0, "detection": 15.0, "image": 23.0, "affichage": 25.0, "total": 85.0}

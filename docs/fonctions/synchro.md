@@ -55,3 +55,8 @@ capture de 256, fenetre d'analyse plus courte (au prix de la finesse des basses)
 de base garde en plus la latence propre d'`--averaging` (voir CLAUDE.md d'audio2wave).
 Le generateur video `--synthetic` est limite par numpy a ~16 frames/s en 1080p : ce n'est pas
 une mesure de l'application.
+
+## Ligne de l'estimation de l'Avance : taille fixe (#360)
+
+- Le texte de l'estimation (`lead_label`, onglet Sound) varie de ~40 a ~90 caracteres (« Avance auto : estimee quand la projection est ouverte » a « Avance auto : 85 ms = son 22 + detection 15 + image 23 + affichage ~25 ») : sans largeur fixe, un texte long elargissait toute la colonne et **decalait le curseur Lead d'environ 45 px**. La ligne a maintenant une taille fixe : deux lignes (`height=2`), `wraplength=360`, et `width` en caracteres calculee depuis cette largeur (le texte long passe sur la 2e ligne).
+- Test : `lead_shift360` (quatre textes x trois valeurs de Lead : largeur de l'onglet, taille du label, position du curseur et du voyant de pulsation identiques).
