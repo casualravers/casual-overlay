@@ -1742,6 +1742,7 @@ class Renderer:
         self._set(pp, "u_holo_sat", halo_types.style_base_sat(p["holo_style"]) * float(p["holo_sat"]))
         self._set(pp, "u_holo_spread", float(p["holo_spread"]))
         self._set(pp, "u_holo_hue", float(p["holo_hue"]))
+        self._set(pp, "u_holo_fill", float(p["holo_fill"]) if (halo_types.style_applies(p["holo_type"]) and p["holo_style"] != halo_types.STYLE_DEFAULT) else 0.0)         # aplat opaque (#368) : seulement hors Holo
         self._set(pp, "u_holo_reach", max(float(p["holo_reach"]), 0.05))
         self._set(pp, "u_holo_warp", float(p["holo_warp"]))
         self._set(pp, "u_holo_dust", float(p["holo_dust"]))

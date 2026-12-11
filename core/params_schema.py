@@ -227,6 +227,7 @@ TABLE: tuple[Param, ...] = (
     _p("holo_outline", 0.5, 0.0, 1.0, doc="Halo (style cartoon / pastel) : contour sombre au bord des paliers (assombrit le fond, jamais de noir plein)."),
     _p("holo_sat", 1.0, 0.0, 2.0, doc="Halo (style cartoon / pastel) : saturation des aplats, en multiple de celle du style (1 = celle du style)."),
     _p("holo_spread", 1.0, 0.0, 1.0, doc="Halo (style cartoon / pastel) : variete des teintes (0 = une seule couleur, holo_hue ; 1 = tout le cercle des teintes)."),
+    _p("holo_fill", 0.0, 0.0, 1.0, doc="Halo (style cartoon / pastel) : opacite des aplats (#368). 0 = de la lumiere ajoutee au fond (defaut) ; 1 = l'aplat remplace le fond, qui ne se voit plus a travers."),
     _p("holo_hue", 0.0, 0.0, 1.0, doc="Halo (style cartoon / pastel) : teinte de base des aplats (0 a 1 = un tour du cercle des teintes)."),
     # La reaction au son de chaque reglage du halo (#247) est sa ligne de routage `lg_holo_<nom>` (pastille a droite du curseur, #259) : plus de reglage a part
     # Fonte acide du logo
