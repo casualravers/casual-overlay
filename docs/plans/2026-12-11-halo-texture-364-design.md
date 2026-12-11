@@ -74,5 +74,7 @@ si > 0,3 ms (le surcout du style est independant du type).
 ## Laisse au constructeur
 
 Les valeurs exactes des constantes du shader (largeurs de bord, plancher du pastel), tant que les defauts du tableau et les verifications tiennent.
+Ecarts constates a l'implementation : `holo_sat` est un **multiple** (defaut 1) de la saturation propre au style (cartoon 0,9, pastel 0,4), pas un reglage a defaut variable ; **Oval n'a pas de style** (halo d'origine gele, ses curseurs et sa liste sont grises) ; la couleur d'un palier vient de son numero (derive lente avec le temps), pas de la teinte spatiale du halo ; l'aplat opaque est suivi dans #368.
+
 Decisions mineures prises par Claude, a corriger si besoin : trois styles seulement (pas de « Peinture » ni « Neon plat » : le Neon est deja un type) ;
 contour par lumiere negative bornee plutot qu'une passe de contour ; halo toujours additif.
