@@ -28,7 +28,7 @@ SUBJECT_SCALE = 0.46                  # le sujet occupe une bonne part du cadre 
 CROP = 0.74                            # on ne garde que le centre du rendu (fraction de la largeur et de la hauteur) : plus de grand fond vide
 FRAMES = 24                            # images avant la capture (la phase des ondes avance, tous les types sont a un instant representatif)
 DT = 0.05
-ICON_AB = {"sparks": (1.0, 0.5), "arcs": (1.0, 0.8)}                 # reglages A / B propres a la vignette (jamais ceux de l'appli) : Sparks plus dense, pour qu'on le lise en 48 x 27
+ICON_AB = {"sparks": (1.0, 0.5), "arcs": (1.0, 0.8), "glitch": (0.3, 1.0)}                 # reglages A / B propres a la vignette (jamais ceux de l'appli) : Sparks plus dense, pour qu'on le lise en 48 x 27
 
 
 def _rgb(color: str) -> bytes:
