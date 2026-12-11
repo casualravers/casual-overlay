@@ -113,8 +113,13 @@ def install(c):
                    "Avance manuelle (ms), utilisee en mode Manuelle : sur un morceau regulier, les effets Â« sur kick Â» partent ce temps AVANT le kick detecte pour "
                    "que la lumiere tombe avec le son. 0 = on reagit a la detection. Sans pulsation calee (voyant ci-dessous) ou pendant une montee / cassure / drop, "
                    "rien n'est predit : la reaction reste a la detection.")
-    # Ligne de l'estimation, hauteur FIXE (une ligne) : son texte change chaque seconde, rien ne doit bouger autour
-    lead_label = tk.Label(tab_sync, text="Avance auto : estimee quand la projection est ouverte", fg=a2w.GUI_FG, anchor="w", justify="left", height=1)
+    # Ligne de l'estimation, taille FIXE (deux lignes, largeur reservee) : son texte change chaque seconde et varie de 40 a 90 caracteres ; un texte
+    # plus large elargissait toute la colonne et decalait le curseur Lead de ~45 px (#360). Largeur en caracteres = celle de `wraplength`.
+    import tkinter.font as tkfont
+    lead_wrap = 360
+    lead_label = tk.Label(tab_sync, text="Avance auto : estimee quand la projection est ouverte", fg=a2w.GUI_FG, anchor="nw", justify="left", height=2,
+                          wraplength=lead_wrap)
+    lead_label.configure(width=-(-lead_wrap // max(tkfont.Font(root=tab_sync, font=lead_label.cget("font")).measure("0"), 1)))
     lead_label.grid(row=zone_sync.next_row(), column=0, columnspan=3, sticky="we", padx=ROW_PADX, pady=(0, 2))
     lead_scale: dict = {}
 
