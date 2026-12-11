@@ -19,6 +19,8 @@ EFFECT_COST_MS = (("cell_on", "cellules", 6.7), ("holo_on", "halo", 3.3), ("melt
 # #363 : memes conditions (1080p, 60 images, meilleur de 3, bruit d'environ 0,4 ms retire) : Sparks +0,6, Arcs +2,9 (boucle sur les filaments), Aurora +1,2, Halftone +0,5, Holo grid +0,5,
 # Corona +0,8, Smoke +1,1, Glitch +0,9 ; Arcs est le plus cher des quinze types.
 HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.6, "echo": 2.1, "prism": 0.8, "sparks": 0.6, "arcs": 2.9, "aurora": 1.2, "halftone": 0.5, "holo_grid": 0.5, "corona": 0.8, "smoke": 1.1, "glitch": 0.9}
+# Style de texture du halo (#364) : surcout de Cartoon / Pastel, le meme pour tous les types sauf Oval (mesure 1080p, cinq types : +0,3 a +0,7 ms, au-dessus du bruit de ~0,4 ms).
+HALO_STYLE_EXTRA_MS = 0.4
 BG_STO_COST_MS = {v: 4.5 for v in ("noise", "organic", "cells", "network", "veins", "marble", "waves", "gradient")}
 # Bordure de groupe des points (bg_sto_border > 0) : 12 echantillons autour de chaque pixel proche d'un bord. Mesure a 1080p (AMD, par rapport a
 # sans bordure) : +1,4 ms a 2 px, +2,8 ms a 4 px, +5,2 ms a 12 px -> 1,0 + 0,35 ms par pixel d'epaisseur.
@@ -45,6 +47,8 @@ def effects_cost(values: dict, render_size: tuple[int, int] | None = None) -> fl
     total = sum(ms for key, _label, ms in EFFECT_COST_MS if float(values.get(key, 0.0) or 0.0) >= 0.5)
     if float(values.get("holo_on", 0.0) or 0.0) >= 0.5:
         total += HALO_TYPE_EXTRA_MS.get(values.get("holo_type"), 0.0)
+        if values.get("holo_style", "holo") != "holo" and values.get("holo_type") != "oval":
+            total += HALO_STYLE_EXTRA_MS
     return total * _scale(render_size)
 
 

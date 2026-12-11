@@ -1735,6 +1735,13 @@ class Renderer:
         self._set(pp, "u_holo_type", float(halo_types.index(p["holo_type"])))              # type de halo (#353) et ses deux reglages
         self._set(pp, "u_holo_a", float(p["holo_a"]))
         self._set(pp, "u_holo_b", float(p["holo_b"]))
+        self._set(pp, "u_holo_style", float(halo_types.style_index(p["holo_style"])) if halo_types.style_applies(p["holo_type"]) else 0.0)         # style de texture (#364) : holo = rien de change ; Oval n'en a pas
+        self._set(pp, "u_holo_levels", float(halo_types.style_steps(p["holo_levels"])))
+        self._set(pp, "u_holo_edge", float(p["holo_edge"]))
+        self._set(pp, "u_holo_outline", float(p["holo_outline"]) * halo_types.STYLE_OUTLINE_MAX)
+        self._set(pp, "u_holo_sat", halo_types.style_base_sat(p["holo_style"]) * float(p["holo_sat"]))
+        self._set(pp, "u_holo_spread", float(p["holo_spread"]))
+        self._set(pp, "u_holo_hue", float(p["holo_hue"]))
         self._set(pp, "u_holo_reach", max(float(p["holo_reach"]), 0.05))
         self._set(pp, "u_holo_warp", float(p["holo_warp"]))
         self._set(pp, "u_holo_dust", float(p["holo_dust"]))
