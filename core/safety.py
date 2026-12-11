@@ -18,7 +18,8 @@ EFFECT_COST_MS = (("cell_on", "cellules", 6.7), ("holo_on", "halo", 3.3), ("melt
 # logo), Echo +5,83 (jusqu'a 8 lectures), Prism +4,45 (6 lectures). Ecarts arrondis a 0,1 ms au-dessus de Contour ; precision de la mesure : environ 0,3 ms.
 # #363 : memes conditions (1080p, 60 images, meilleur de 3, bruit d'environ 0,4 ms retire) : Sparks +0,6, Arcs +2,9 (boucle sur les filaments), Aurora +1,2, Halftone +0,5, Holo grid +0,5,
 # Corona +0,8, Smoke +1,1, Glitch +0,9 ; Arcs est le plus cher des quinze types.
-HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.6, "echo": 2.1, "prism": 0.8, "sparks": 0.6, "arcs": 2.9, "aurora": 1.2, "halftone": 0.5, "holo_grid": 0.5, "corona": 0.8, "smoke": 1.1, "glitch": 0.9}
+# #371 : formes propres, remesure (1080p, meilleur de 3) : Rays +0,5, Sparks +1,6 (boucle de particules, limitee aux deux cotes de la boite), Arcs +2,1, Aurora +1,0, Halftone +0,6, Holo grid +0,4, Corona +0,7, Smoke +0,5, Glitch +0,4.
+HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.5, "echo": 2.1, "prism": 0.8, "sparks": 1.6, "arcs": 2.2, "aurora": 1.0, "halftone": 0.6, "holo_grid": 0.4, "corona": 0.7, "smoke": 0.5, "glitch": 0.4}
 # Style de texture du halo (#364) : surcout de Cartoon / Pastel, le meme pour tous les types sauf Oval (mesure 1080p, cinq types : +0,3 a +0,7 ms, au-dessus du bruit de ~0,4 ms).
 HALO_STYLE_EXTRA_MS = 0.4
 BG_STO_COST_MS = {v: 4.5 for v in ("noise", "organic", "cells", "network", "veins", "marble", "waves", "gradient")}
