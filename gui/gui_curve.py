@@ -406,7 +406,10 @@ class CurveWindow:
         self.readout.pack(fill="x")
 
         # champs propres a chaque geste : un seul visible a la fois, dans un cadre de hauteur fixe (la fenetre ne change pas de taille)
-        stack = tk.Frame(body, bg=bg)
+        lower = tk.Frame(body, bg=bg)                         # tout ce qui change d'un geste a l'autre : sa hauteur est celle du geste le plus haut (le vide reste en bas, #359)
+        lower.pack(fill="x")
+        self.lower = lower
+        stack = tk.Frame(lower, bg=bg)
         stack.pack(fill="x")
         stack.columnconfigure(0, weight=1)
         for g in self.gestures:
@@ -422,7 +425,7 @@ class CurveWindow:
         self.field_stack = stack
 
         # outils de dessin (formes, inverser...) ou, en Phrase hit, une note : meme principe de cadre a hauteur fixe
-        tstack = tk.Frame(body, bg=bg)
+        tstack = tk.Frame(lower, bg=bg)
         tstack.pack(fill="x")
         tstack.columnconfigure(0, weight=1)
         for name in ("draw", "gate"):
@@ -434,7 +437,7 @@ class CurveWindow:
                  ).pack(fill="x", pady=(12, 0))
         self.tool_stack = tstack
         if self.can_events:
-            mstack = tk.Frame(body, bg=bg)
+            mstack = tk.Frame(lower, bg=bg)
             mstack.pack(fill="x")
             mstack.columnconfigure(0, weight=1)
             for name in ("mod", "note"):
@@ -445,7 +448,7 @@ class CurveWindow:
             tk.Label(self.mod_frames["note"], text=MOD_NOTE, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W
                      ).pack(fill="x", pady=(10, 0))
             self.mod_stack = mstack
-        self._build_library(body)
+        self._build_library(lower)
 
         foot = tk.Frame(body, bg=bg)
         foot.pack(fill="x", pady=(16, 0))
@@ -466,14 +469,27 @@ class CurveWindow:
         win.focus_force()
 
     def _freeze_stacks(self) -> None:
-        """Fige la hauteur de chaque pile de cadres a celle du plus haut : passer d'un geste a l'autre ne decale plus rien."""
+        """Fige la hauteur du bloc qui change d'un geste a l'autre (champs, outils, Audio mod, bibliotheque) a celle du geste le plus haut : passer d'un geste a
+        l'autre ne change pas la taille de la fenetre, et le vide d'un geste court reste en bas du bloc, pas entre deux rangees (#359)."""
         self.win.update_idletasks()
-        piles = [(self.field_stack, self.fields), (self.tool_stack, self.tools)]
+        height = 0
+        for g in self.gestures:
+            self._show_frames(g)
+            self.win.update_idletasks()
+            height = max(height, self.lower.winfo_reqheight())
+        self.lower.configure(height=height)
+        self.lower.pack_propagate(False)
+
+    def _show_frames(self, g: str) -> None:
+        """Montre, pour le geste `g`, son cadre de champs, ses outils et le bloc Audio mod (ou sa note)."""
+        show = g if g in self.fields else "sec"
+        for name, f in self.fields.items():
+            f.grid() if name == show else f.grid_remove()
+        for name, f in self.tools.items():
+            f.grid() if name == ("gate" if g == "gate" else "draw") else f.grid_remove()
         if self.can_events:
-            piles.append((self.mod_stack, self.mod_frames))
-        for stack, frames in piles:
-            stack.configure(height=max(f.winfo_reqheight() for f in frames.values()))
-            stack.grid_propagate(False)
+            for name, f in self.mod_frames.items():
+                f.grid() if name == ("note" if g == "gate" else "mod") else f.grid_remove()
 
     def _row(self, parent, kicker: str, pady) -> tk.Frame:
         row = tk.Frame(parent, bg=T.PANEL)
@@ -717,14 +733,8 @@ class CurveWindow:
             if gate:
                 self.memo.update(phrase=int(gate["phrase"]), last=float(gate["last"]))
             self._lock = True
-            show = g if g in self.fields else "sec"
-            for name, f in self.fields.items():
-                f.grid() if name == show else f.grid_remove()
-            for name, f in self.tools.items():
-                f.grid() if name == ("gate" if g == "gate" else "draw") else f.grid_remove()
+            self._show_frames(g)
             if self.can_events:
-                for name, f in self.mod_frames.items():
-                    f.grid() if name == ("note" if g == "gate" else "mod") else f.grid_remove()
                 trigger = clean_trigger(self.state.get("trigger"))        # un preset abime ne fait pas lever la fenetre : une entree malformee vaut « rien »
                 if trigger:
                     self.memo_trigger = dict(trigger)

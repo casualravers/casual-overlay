@@ -12933,6 +12933,15 @@ def check_curve_gestes() -> None:
             root.update()
             problems += [(g,) + b for b in cut_or_outside()]
         check(not problems, "fenetre de courbe : aucun texte coupe ni widget hors de la fenetre, pour chaque geste", str(problems[:6]))
+        # #359 : pas de grand vide entre les champs du geste et les outils sous eux (le vide d'un geste court reste en bas), taille de fenetre inchangee
+        gaps = []
+        for g in ("sec", "bars", "gate", "evt"):
+            win.set_gesture(g)
+            root.update()
+            field = win.fields[win.gesture() if win.gesture() in win.fields else "sec"]
+            tool = win.tools["gate" if g == "gate" else "draw"]
+            gaps.append((g, tool.winfo_rooty() - (field.winfo_rooty() + field.winfo_reqheight())))
+        check(all(gap <= 4 for _g, gap in gaps), "fenetre de courbe : aucun vide entre les champs du geste et les outils", str(gaps))
         # donnees ecrites
         win.set_gesture("bars")
         win.set_loop(2.0)
