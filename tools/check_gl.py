@@ -4038,6 +4038,28 @@ def check_holo_contour() -> None:
         moved_f[tp] = (round(xr - xl), round(w_big / max(w_small, 1), 1))
     check(all(dx > 0.15 * size[0] and ratio > 1.2 for dx, ratio in moved_f.values()),
           "formes propres: la forme suit le sujet (deplace a droite : le halo se decale, agrandi : la largeur du halo augmente)", str(moved_f))
+    # ---- Sparks (#374) : les particules naissent a l'exterieur du sujet (jamais coupees par lui), en fondu, et ne se somment plus en gros blobs
+    logo_px = (off_t[:, :, 0] > 240) & (off_t[:, :, 1] > 240) & (off_t[:, :, 2] > 240)
+    band = np.zeros_like(logo_px)
+    for dy in range(-8, 9):
+        for dx in range(-8, 9):
+            band |= np.roll(np.roll(logo_px, dy, axis=0), dx, axis=1)
+    band &= ~logo_px                                              # 8 pixels tout autour du sujet
+    cut = {}
+    for st_ in ("holo", "cartoon", "pastel"):
+        r_s = renderer(square)
+        pr = dict(base, holo_on=1.0, holo_intensity=1.5, holo_type="sparks", holo_style=st_, holo_a=1.0, holo_b=0.5)
+        lit_band, lit_all = 0, 0
+        for i in range(120):
+            r_s.draw(fbo, size, quiet, pr, 0.05 * (i + 1))
+            if i % 6 == 5:
+                im = read_target(ctx, fbo, size).astype(int)
+                lit = np.abs(im - off_t).max(axis=2) > 12
+                lit_band += int((lit & band).sum())
+                lit_all += int((lit & ~logo_px).sum())
+        cut[st_] = (lit_band, lit_all)
+    check(all(b == 0 and a > 300 for b, a in cut.values()),
+          "Sparks: jamais une particule eclairee a moins de 8 px du sujet (elle n'est pas coupee par lui), en Holo, Cartoon et Pastel, a toutes les phases ; il y en a bien (> 300 pixels)", str(cut))
     # ---- aplat opaque (#368) : Opacity = 1 remplace le fond sous le halo, 0 = lumiere ajoutee (defaut, inchange)
     def renderer_bg(logo, rgb):
         r = gl.Renderer(ctx, size, None)
