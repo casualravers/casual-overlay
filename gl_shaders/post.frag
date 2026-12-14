@@ -474,8 +474,12 @@ void holo(vec2 uv, out vec2 disp, out vec3 light, out float cov) {
 
     // Deformation du fond: ondes concentriques qui se propagent depuis le logo (le fond est pousse
     // vers / loin du logo selon la phase), comme une lentille holographique.
+    bool own = holo_is(4.0) || u_holo_type > 6.5;                          // formes propres (#371)
+    bool own_fx = own || holo_is(5.0) || holo_is(6.0);                     // deformation et poussiere : suivent la lumiere du type (formes propres, Echo, Prism), pas l'enveloppe du champ ; Contour, Sonar, Neon et Oval gardent la leur
+    float shape = 0.0;                                                     // force locale de la lumiere du type (remplie plus bas pour les formes propres)
     float wave = sin(v * 24.0 - ph * 2.0);
     disp = toward * u_holo_warp * u_holo * 0.028 * wave * env * open_ * vec2(1.0, u_res.x / u_res.y);
+    if (own_fx) disp = vec2(0.0);
 
     // Lumiere irisee: franges (courbes de niveau du champ) sur un voile doux; teinte = distance +
     // direction (sans coupure d'angle) + temps.
@@ -514,6 +518,8 @@ void holo(vec2 uv, out vec2 disp, out vec3 light, out float cov) {
             bool own = holo_is(4.0) || u_holo_type > 6.5;          // formes propres (#371) : Rays et les huit types de #363 tracent leur forme depuis la boite du sujet, pas depuis le champ
             hl = base * (own ? halo_env(halo_bd(halo_d(uv))) : smoothstep(0.0, 0.1, v)) * gain;
         }
+        shape = clamp(max(hl.r, max(hl.g, hl.b)), 0.0, 1.0);
+        if (own_fx) disp = toward * u_holo_warp * u_holo * 0.028 * sin(ph * 2.0 + shape * 8.0) * shape * open_ * vec2(1.0, u_res.x / u_res.y);     // lentille locale : le fond ne se deforme que la ou le type est lumineux
         if (extra > 0.0) {
             float lum = dot(hl, vec3(0.299, 0.587, 0.114));
             hl = max(vec3(lum) + (hl - lum) * (1.0 + 0.4 * extra), 0.0);
@@ -544,7 +550,7 @@ void holo(vec2 uv, out vec2 disp, out vec3 light, out float cov) {
     float dust = dust_layer(px, c, 3.2 * scale, 1.2, 0.9, 0.0)
                + 0.8 * dust_layer(px, c, 5.0 * scale, 1.2, 0.6, 11.0)
                + 0.6 * dust_layer(px, c, 8.0 * scale, 1.2, 0.35, 23.0);
-    light += holo_palette(hue + 0.3) * dust * flow * (0.25 + 0.75 * v) * smoothstep(0.0, 0.25, v) * u_holo_dust * u_holo * 2.6 * open_;
+    light += holo_palette(hue + 0.3) * dust * flow * (0.25 + 0.75 * (own_fx ? shape : v)) * smoothstep(0.0, own_fx ? 0.2 : 0.25, own_fx ? shape : v) * u_holo_dust * u_holo * 2.6 * open_;
 }
 // Repli en miroir d'un point hors cadre : jamais ecrase sur le bord.
 vec2 frame_mirror(vec2 p) {
