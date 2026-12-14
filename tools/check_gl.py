@@ -4014,8 +4014,8 @@ def check_holo_contour() -> None:
     # ---- formes propres (#371) : Rays et les huit types de #363 ont une silhouette qui ne ressemble plus a celle des autres, et suivent le sujet
     own = ("rays", "sparks", "arcs", "aurora", "halftone", "holo_grid", "corona", "smoke", "glitch")
 
-    def mask4(im, ref):
-        m = np.abs(im - ref).max(axis=2) > 20
+    def mask4(im, ref, thr=20):
+        m = np.abs(im - ref).max(axis=2) > thr
         h4, w4 = m.shape[0] // 4 * 4, m.shape[1] // 4 * 4
         return m[:h4, :w4].reshape(h4 // 4, 4, w4 // 4, 4).max(axis=(1, 3))
     iou = lambda a, b: float((a & b).sum()) / max(float((a | b).sum()), 1.0)
@@ -4038,6 +4038,38 @@ def check_holo_contour() -> None:
         moved_f[tp] = (round(xr - xl), round(w_big / max(w_small, 1), 1))
     check(all(dx > 0.15 * size[0] and ratio > 1.2 for dx, ratio in moved_f.values()),
           "formes propres: la forme suit le sujet (deplace a droite : le halo se decale, agrandi : la largeur du halo augmente)", str(moved_f))
+    # ---- deformation et poussiere (#371, retour d'essai) : avec leurs valeurs par defaut elles ne refont pas le nuage holographique de Contour autour de chaque type
+    def dilate(m, k=2):
+        out = m.copy()
+        for dy in range(-k, k + 1):
+            for dx in range(-k, k + 1):
+                out |= np.roll(np.roll(m, dy, axis=0), dx, axis=1)
+        return out
+
+    def stripes_renderer(logo):
+        r = gl.Renderer(ctx, size, None)
+        tex = np.full((size[1], size[0], 3), 30, np.uint8)
+        tex[:, ::6] = 210
+        r.video_tex.write(tex.tobytes())
+        r.set_logo(logo, "x")
+        return r
+    fx_types = ("rays", "echo", "prism", "sparks", "arcs", "aurora", "halftone", "holo_grid", "corona", "smoke", "glitch")
+    out_dust, out_warp = {}, {}
+    for tp in fx_types + ("contour",):
+        kw = dict(holo_on=1.0, holo_intensity=1.0, holo_type=tp)
+        d0, d1 = shot(renderer(square), holo_dust=0.0, holo_warp=0.0, **kw), shot(renderer(square), holo_dust=3.0, holo_warp=0.0, **kw)
+        zone = dilate(mask4(d0, off_t, 4))
+        extra = mask4(d1, d0)
+        out_dust[tp] = round(float((extra & ~zone).sum()) / max(float(extra.sum()), 1.0), 2)
+        w0, w1 = shot(stripes_renderer(square), holo_dust=0.0, holo_warp=0.0, **kw), shot(stripes_renderer(square), holo_dust=0.0, holo_warp=3.0, **kw)
+        off_s = shot(stripes_renderer(square), holo_on=0.0)
+        zone_w = dilate(mask4(w0, off_s, 4))
+        moved = mask4(w1, w0)
+        out_warp[tp] = (round(float((moved & ~zone_w).sum()) / max(float(moved.sum()), 1.0), 2), int(moved.sum()))
+    check(all(out_dust[tp] < 0.1 for tp in fx_types),
+          "poussiere: pour Rays, Echo, Prism et les huit formes propres elle reste sur la lumiere du type (moins de 10 % des pixels de poussiere hors de lui)", str(out_dust))
+    check(all(out_warp[tp][0] < 0.1 and out_warp[tp][1] > 0 for tp in fx_types),
+          "deformation: pour Rays, Echo, Prism et les huit formes propres elle ne deforme le fond que la ou le type est lumineux (moins de 10 % des pixels deformes hors de lui)", str(out_warp))
     # ---- aplat opaque (#368) : Opacity = 1 remplace le fond sous le halo, 0 = lumiere ajoutee (defaut, inchange)
     def renderer_bg(logo, rgb):
         r = gl.Renderer(ctx, size, None)
