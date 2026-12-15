@@ -9,7 +9,7 @@ import random
 
 from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value
 from core.barclock import cycle_phase, gate_since, gate_value
-from core.controls import effective_tempo
+from core.controls import MASTER_AUTOMATION_KEYS, effective_tempo
 from core.labels import label as ui_name
 
 
@@ -97,7 +97,7 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "fxl_int1":         ("Logo: intensite onde de choc", 0.0, 2.0, "sinus", 31, True),
     "fxl_int2":         ("Logo: intensite aberration", 0.0, 2.0, "sinus", 71, True),
     "fxl_int3":         ("Logo: intensite glitch", 0.0, 2.0, "aleatoire", 83, True),
-    # Tous les curseurs continus de rendu et de mix restants (#377) : COUPES par defaut (rien ne bouge tout seul), plage = toute la plage du curseur. Les masters : #378.
+    # Tous les curseurs continus de rendu et de mix restants (#377) : COUPES par defaut (rien ne bouge tout seul), plage = toute la plage du curseur. Les masters : en bas de la table (#378).
     "noise_amount": ("Noise: intensity", 0.0, 1.0, "sinus", 229, False),
     "hue_cycle": (ui_name("fx.hue_cycle"), -90.0, 90.0, "sinus", 233, False),
     "hue_spectrum": (ui_name("fx.audio_hue"), 0.0, 1.0, "sinus", 239, False),
@@ -151,6 +151,12 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "bg_rd_speed": (coral("coral.pattern_speed"), 0.25, 8.0, "sinus", 541, False),
     "bg_rd_smooth": (coral("coral.smoothness"), 0.0, 1.0, "sinus", 557, False),
     "bg_rd_spawn": (coral("coral.spawns"), 0.0, 1.0, "sinus", 563, False),
+    # Les cinq masters (#378) : COUPES par defaut, plage = toute la plage du curseur. Ils se reglent dans la fenetre « Master automations » (bouton « Auto... » de l'onglet Masters).
+    "react_master": ("Master: Reac", 0.0, 2.0, "sinus", 569, False),
+    "overlay_master": ("Master: Overlay", 0.0, 1.0, "sinus", 571, False),
+    "bg_master": ("Master: Background", 0.0, 1.0, "sinus", 577, False),
+    "hue_master": ("Master: Hue", 0.0, 360.0, "sinus", 587, False),
+    "fx_master": ("Master: Effects", 0.0, 2.0, "sinus", 593, False),
 }
 
 # Anciennes plages des courbes (avant la version 2, quand une courbe ne couvrait qu'une partie du curseur). Elles servent a deux choses :
@@ -183,9 +189,10 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "cell_scale": (0.325, 1.675), "cell_fusion": (0.7, 1.2), "cell_speed": (0.0, 1.0), "cell_flat": (0.5, 1.0),
     "cell_react": (0.0, 1.0), "bg_react": (0.5, 1.5), "bg_rd_speed": (0.25, 4.125), 
     "bg_rd_smooth": (0.25, 0.75), "bg_rd_spawn": (0.5, 1.0), 
+    "react_master": (0.5, 1.5), "overlay_master": (0.5, 1.0), "bg_master": (0.5, 1.0), "hue_master": (0.0, 180.0), "fx_master": (0.5, 1.5),
 }
 # Reglages numeriques bornes qui n'ont PAS d'automation, avec la raison (#377). Un test (`check_automation_couverture`) impose que chaque reglage numerique borne soit
-# ici ou dans AUTOMATION_SPECS : un nouveau reglage ne peut pas etre oublie. Les masters : ticket #378 (interface a part pour ne pas polluer les reglages VJ).
+# ici ou dans AUTOMATION_SPECS : un nouveau reglage ne peut pas etre oublie. Les masters : #378 (cinq sur six, dans une fenetre a part).
 NON_AUTOMATABLE: dict[str, str] = {}
 for _key in ("bg_rd_drift", "bg_rd_dens_drift"):
     NON_AUTOMATABLE[_key] = "derive du motif ou de la densite : c'est deja un mouvement continu (decision du labyrinthe, #160 / #178)"
@@ -197,8 +204,9 @@ for _key in ("comp_sym", "comp_seg", "comp_auto_bars", "strobe_div", "strobe_hit
     NON_AUTOMATABLE[_key] = "entier (type, nombre de pas, de segments ou de foyers) : une courbe continue n'a pas de sens"
 for _key in ("breath_period", "melt_period", "comp_fade", "build_time", "trans_time", "text_ola_dur", "text_ola_every", "text_fill_dur", "text_fill_every", "bg_sto_tex_every",):
     NON_AUTOMATABLE[_key] = "duree ou cadence : une courbe dessus la ferait sauter en plein cycle"
-for _key in ("master", "react_master", "overlay_master", "hue_master", "bg_master", "fx_master", "tempo",):
-    NON_AUTOMATABLE[_key] = "master global : leur automation demande une interface a part (#378)"
+NON_AUTOMATABLE["master"] = "intensite globale du clavier (+ / -) : une courbe se battrait avec les touches (hors perimetre de #378)"
+NON_AUTOMATABLE["tempo"] = "tempo : une courbe dessus changerait la vitesse de toutes les courbes, y compris la sienne, et se battrait avec Tempo auto et le tap tempo (#378)"
+NON_AUTOMATABLE["panic_n"] = "compteur d'evenement de la panique : etat du moment, pas un reglage"
 for _key in ("sens_bg", "sens_logo", "lag_bg", "lag_logo", "smooth_bg", "smooth_logo", "sensitivity", "calm_react", "hit_sensitivity", "sync_lead_ms", "sync_lead_est",):
     NON_AUTOMATABLE[_key] = "calibration audio, latence et synchro : un decalage en direct deregle le son"
 for _key in ("strobe_dark", "strobe_max_hz", "strobe_max_s",):

@@ -1347,6 +1347,7 @@ def check_gui() -> None:
                     gui_spout_steps(c, s, out)
                     gui_gpu_steps(c, s, out)
                     gui_symtypes_steps(c, s, out)
+                    gui_masters_auto_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
                     gui_lib_btn_steps(c, s, out)
@@ -1825,6 +1826,12 @@ def check_gui() -> None:
           and st.get("after_uncheck") == sy_chk.types_text([n for n in sy_chk.DEFAULT_TYPES if n != 1]) and st.get("all") == sy_chk.types_text(sy_chk.SYM_TYPES)
           and st.get("origin") == sy_chk.types_text(sy_chk.DEFAULT_TYPES)),
           "symetrie auto (#325), fenetre « Types permis » : une case par type (16 : toutes les symetries sauf Aucune), cases d'origine cochees, decocher ecrit le reglage, Tout cocher / Types d'origine aussi, une seule fenetre", str(st))
+    ma = out.get("masters_auto_gui") or {}
+    check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("fixed")
+          and ma.get("windows") == 1 and ma.get("rows") == (5, 5) and ma.get("toggled_on") is True and ma.get("toggled_off") is False and ma.get("live")
+          and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
+          "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
+          "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -10802,6 +10809,81 @@ def gui_symtypes_steps(c, s, out) -> None:
     out["symtypes_gui"] = res
 
 
+def gui_masters_auto_steps(c, s, out) -> None:
+    """Automations des masters (#378) : un seul bouton « Auto... » a largeur fixe dans l'onglet Masters (rien ne bouge, pas de ~ en ligne), un point devant le nom d'un master
+    dont le ~ est allume, une seule fenetre « Master automations » (cinq lignes, Echap la ferme), courbes dispo avant l'ouverture de l'onglet, la panique decoche le ~ de l'editeur."""
+    root, params = c["root"], s.params
+    ui, auto = c["vj_ui"], c["automation"]
+    from core import automation as au_
+    keys = au_.MASTER_AUTOMATION_KEYS
+    res: dict = {"registered": all(k in auto.snapshot() for k in keys)}
+    btn = ui.get("master_auto_btn")
+    names = ui.get("master_names") or {}
+    if btn is None or set(names) != set(keys):
+        res["missing"] = True
+        out["masters_auto_gui"] = res
+        return
+    ui["tabs"][0].select(0)
+    root.update()
+
+    def pump(seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            root.update()
+            time.sleep(0.03)
+
+    def geo() -> list:
+        return [(w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()) for w in [btn] + [names[k][0] for k in keys]]
+
+    pump(0.3)
+    before = geo()
+    res["inline_ticks"] = sum(1 for w in gg_walk(btn.master) if w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~")
+    state = auto.state
+    saved = {k: state[k]["enabled"].get() for k in keys}
+    state["hue_master"]["enabled"].set(True)
+    pump(1.2)
+    on_text = names["hue_master"][0].cget("text")
+    state["hue_master"]["enabled"].set(False)
+    pump(1.2)
+    off_text = names["hue_master"][0].cget("text")
+    res["dot"] = (on_text.startswith("\u25cf "), off_text == names["hue_master"][1], len(on_text) <= 12)
+    res["fixed"] = geo() == before
+    fn = ui.get("master_auto_window")
+    fn()
+    fn()                                                              # un second appel ne cree pas une deuxieme fenetre
+    root.update_idletasks()
+    wins = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel" and str(w.title()) == "Master automations"]
+    res["windows"] = len(wins)
+    if wins:
+        win = wins[0]
+        boxes = [x for x in gg_walk(win) if x.winfo_class() == "Checkbutton" and str(x.cget("text")) == "~"]
+        curves = [x for x in gg_walk(win) if x.winfo_class() == "Button" and str(x.cget("text")) == auto.curve_label]
+        res["rows"] = (len(boxes), len(curves))
+        boxes[0].invoke()
+        res["toggled_on"] = state[keys[0]]["enabled"].get()
+        boxes[0].invoke()
+        res["toggled_off"] = state[keys[0]]["enabled"].get()
+        params["react_master"] = 1.5
+        pump(0.5)
+        texts = [win.getvar(str(x.cget("textvariable"))) for x in gg_walk(win) if x.winfo_class() == "Label" and str(x.cget("textvariable"))]
+        res["live"] = "150 %" in texts
+        params["react_master"] = 1.0
+        res["esc_bound"] = bool(win.bind("<Escape>"))
+        closer = [x for x in gg_walk(win) if x.winfo_class() == "Button" and str(x.cget("text")) == "Fermer"]
+        closer[0].invoke()
+        root.update()
+        res["closed"] = not win.winfo_exists()
+    state["react_master"]["enabled"].set(True)
+    state["hue_master"]["enabled"].set(True)
+    c["palette"].choose("panique")
+    pump(0.6)
+    res["panic_cut"] = not any(state[k]["enabled"].get() for k in keys)
+    for k, v in saved.items():
+        state[k]["enabled"].set(v)
+    pump(0.3)
+    out["masters_auto_gui"] = res
+
+
 def gg_walk(widget):
     yield widget
     for ch in widget.winfo_children():
@@ -13231,7 +13313,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 108 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
+    check(len(specs) == 113 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -13326,9 +13408,70 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 108, "les automations de #377 sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
-    check("master" in non and "hue_master" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non,
-          "masters (#378), limiteur du strobe, latence et phases du morceau restent exclus")
+    check(len(on) == 24 and len(specs) == 113, "les automations de #377 et des masters (#378) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
+          and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
+          "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
+
+
+def check_masters_auto_pure() -> None:
+    """Automations des cinq masters (#378, pur) : courbes coupees par defaut, tempo et master exclus, jamais capturees ni appliquees par une scene ou un preset,
+    gardees par les memoires de masters, coupees par la panique."""
+    print("-- masters : automations, salle, memoires et panique (pur)")
+    import copy
+    import json
+    import tempfile
+    from core import automation as au_
+    from core import controls as ct_
+    from core import params as prm_
+    from core import scenes as sc_
+    keys = au_.MASTER_AUTOMATION_KEYS
+    check(set(keys) == {"react_master", "overlay_master", "bg_master", "hue_master", "fx_master"},
+          "les cinq masters sont automatisables (Reac, Overlay, Background, Hue, Effets)", str(keys))
+    check(all(k in au_.AUTOMATION_SPECS and k in au_.DEFAULT_RANGES and au_.AUTOMATION_SPECS[k][5] is False for k in keys),
+          "chaque master a sa spec et sa plage par defaut, COUPEE par defaut (rien ne bouge tout seul)")
+    check("tempo" in au_.NON_AUTOMATABLE and "master" in au_.NON_AUTOMATABLE and not any(k in au_.NON_AUTOMATABLE for k in keys),
+          "le tempo et l'intensite globale (master) restent exclus, avec leur raison")
+    cur = json.loads(json.dumps(prm_.DEFAULT_PARAMS))
+    cur["_automation"] = au_.merge_automation(None)
+    cur["_automation"]["hue_master"]["enabled"] = True
+    cur["_automation"]["hue_master"]["period"] = 33.0
+    cur["_automation"]["fx_int0"]["enabled"] = True
+    snap = prm_.capture_overlay(cur)
+    check("hue_master" not in snap["_automation"] and "fx_int0" in snap["_automation"],
+          "une scene ou un preset overlay ne capture pas la courbe d'un master (les autres courbes, si)", str(sorted(k for k in snap["_automation"] if "master" in k)))
+    other = au_.merge_automation(None)
+    other["hue_master"]["enabled"] = False
+    other["hue_master"]["period"] = 5.0
+    other["fx_int0"]["period"] = 7.0
+    vals = prm_.overlay_preset_values({"_automation": other}, cur)
+    check(vals["_automation"]["hue_master"]["enabled"] is True and vals["_automation"]["hue_master"]["period"] == 33.0
+          and vals["_automation"]["fx_int0"]["period"] == 7.0,
+          "appliquer un preset overlay ne touche pas la courbe d'un master (celle du moment reste), les autres courbes changent")
+    scene = {"overlay": {"_automation": other}, "bg": "live"}
+    vals = sc_.scene_values(scene, cur)
+    check(vals["_automation"]["hue_master"]["enabled"] is True and vals["_automation"]["hue_master"]["period"] == 33.0,
+          "appliquer une scene ne coupe ni ne relance la courbe d'un master (un master qui monte sur 16 mesures continue)")
+    with tempfile.TemporaryDirectory() as tmp:
+        book = sc_.MasterBook(lambda: Path(tmp) / "masters.json")
+        check(book.save(0, "Montee", cur), "la memoire de masters s'enregistre")
+        slot = book.get(0)
+        auto = slot.get("automation") or {}
+        check(set(auto) == set(keys) and auto["hue_master"]["enabled"] is True and auto["hue_master"]["period"] == 33.0,
+              "la memoire de masters garde les courbes des cinq masters (et seulement elles)", str(sorted(auto)))
+        check("fx_int0" not in auto, "la memoire de masters ne garde pas les autres courbes")
+        book.save(1, "Sans courbe", {k: v for k, v in cur.items() if k != "_automation"})
+        check(book.get(1).get("automation") is None, "une memoire enregistree sans automation n'en invente pas (elle ne touchera pas aux courbes au rappel)")
+    p = copy.deepcopy(cur)
+    p["_automation"]["react_master"]["enabled"] = True
+    before = int(p.get("panic_n", 0))
+    ct_.panic(p)
+    check(all(p["_automation"][k]["enabled"] is False for k in keys) and p["_automation"]["fx_int0"]["enabled"] is True,
+          "la panique coupe le ~ des cinq masters, pas les autres courbes")
+    check(int(p["panic_n"]) == before + 1, "la panique incremente panic_n (la GUI coupe alors le ~ de l'editeur, qui l'emporte sur params)")
+    q = {k: v for k, v in cur.items() if k != "_automation"}
+    ct_.panic(q)
+    check("_automation" not in q or not any(q["_automation"].get(k, {}).get("enabled") for k in keys), "la panique sans etat d'automation ne plante pas")
 
 
 def check_automation_plage() -> None:
@@ -21101,7 +21244,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -21114,7 +21257,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )

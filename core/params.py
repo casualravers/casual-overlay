@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from core import halo_types, params_schema
-from core.automation import AUTOMATION_SPECS, merge_automation, set_param
+from core.automation import AUTOMATION_SPECS, MASTER_AUTOMATION_KEYS, merge_automation, set_param
 from core.routing import migrate_halo_reactions
 
 ROOT_DIR = Path(__file__).resolve().parent.parent       # dossier du programme (asset/, gl_shaders/...)
@@ -272,6 +272,8 @@ def _split_automation(state, current: dict, want_bg: bool) -> dict:
     `current`."""
     merged = merge_automation(current.get("_automation"))
     for key, entry in merge_automation(state).items():
+        if key in MASTER_AUTOMATION_KEYS:            # (#378) les masters sont de la salle : un preset ou une scene ne les touche jamais
+            continue
         if params_schema.is_bg(key) == want_bg:
             merged[key] = entry
     return merged
@@ -284,7 +286,7 @@ def capture_overlay(params: dict) -> dict:
     for key in OVERLAY_PRESET_EXCLUDED:
         snap.pop(key, None)
     if "_automation" in snap:
-        snap["_automation"] = {k: v for k, v in snap["_automation"].items() if k not in BG_AUTOMATION_KEYS}
+        snap["_automation"] = {k: v for k, v in snap["_automation"].items() if k not in BG_AUTOMATION_KEYS and k not in MASTER_AUTOMATION_KEYS}
     return snap
 
 

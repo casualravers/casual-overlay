@@ -143,6 +143,7 @@ TABLE: tuple[Param, ...] = (
     _p("drop_clear", 0, 0, 10 ** 9, scope="state", doc="Compteur : chaque increment coupe net l'effet du Drop en cours (PANIQUE)."),
     _p("drop_amount", 1.0, 0.0, 1.5, scope="room", doc="Force de l'effet du Drop (0 = aucun, 1 = normal)."),
     _p("foudre_clear", 0, 0, 10 ** 9, scope="state", doc="Compteur : chaque increment vide la foudre en cours (panique)."),
+    _p("panic_n", 0, 0, 10 ** 9, scope="state", doc="Compteur : chaque increment coupe le ~ des automations des masters dans l'editeur (panique, #378)."),
     _p("remote_on", 0.0, 0.0, 1.0, scope="state", doc="Telecommande telephone (case de l'onglet Affichage) : desactivee a chaque lancement, jamais sauvee, jamais dans un preset ni une scene."),
     _p("doodle_frame", "none", choices=("none", "noir", "bois"), scope="device",
        doc="Cadre des photos du public (onglet Affichage) : none = aucun, noir = bordure noire fine, bois = cadre de tableau en bois sombre a filet or. Ajoute au decodage, autour des photos seulement (#276)."),

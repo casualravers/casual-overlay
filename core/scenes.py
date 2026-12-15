@@ -74,6 +74,9 @@ class MasterBook:
             if isinstance(slot, dict) and isinstance(slot.get("values"), dict) and isinstance(slot.get("name"), str):
                 values = {k: v for k, v in prm.coerce_params(slot["values"]).items() if k in prm.MEMORY_KEYS and k in slot["values"]}
                 out[i] = {"name": slot["name"][:MAX_NAME] or f"M{i + 1}", "values": values}
+                if isinstance(slot.get("automation"), dict):      # (#378) les courbes des cinq masters, rappelees avec la memoire
+                    merged = auto.merge_automation(slot["automation"])
+                    out[i]["automation"] = {k: merged[k] for k in auto.MASTER_AUTOMATION_KEYS}
         return out
 
     def save(self, index: int, name: str, params: dict) -> bool:
@@ -82,6 +85,9 @@ class MasterBook:
         slots = self.slots()
         slots[index] = {"name": (name or "").strip()[:MAX_NAME] or f"M{index + 1}",
                         "values": json.loads(json.dumps({k: params[k] for k in prm.MEMORY_KEYS if k in params}))}
+        state = params.get("_automation")
+        if isinstance(state, dict) and any(k in state for k in auto.MASTER_AUTOMATION_KEYS):
+            slots[index]["automation"] = json.loads(json.dumps({k: state[k] for k in auto.MASTER_AUTOMATION_KEYS if k in state}))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps({"version": 1, "slots": slots}, indent=2), encoding="utf-8")
         return True
