@@ -11,6 +11,7 @@ Les lignes `info` (strobe, foudre, noise) decident deja seules : lecture seule, 
 from __future__ import annotations
 
 import math
+import random
 from collections import namedtuple
 
 from core import audio_layers as al
@@ -151,6 +152,78 @@ def is_default(params: dict, rid: str | None = None) -> bool:
     if rid is not None:
         return route_of(params, rid) == (BY_ID[rid].default, 1.0)
     return all(is_default(params, r.id) for r in routable())
+
+
+# --- Auto map (#387) : une source tiree au hasard (pondere) pour chaque ligne ------------------------------------------------------------------------
+AUTOMAP_SOURCES = tuple(s for _family, sources in SOURCE_FAMILIES[1:] for s in sources)        # niveaux, bandes, rythme, grilles (ni herite, ni auto, ni rien)
+AUTOMAP_BASE_WEIGHT = 0.3        # poids d'une source qui n'est pas dans le profil de la ligne : possible, rare
+AUTOMAP_MIN_SOURCES = 3          # au moins 3 sources differentes dans une carte (pas tout sur la meme)
+AUTOMAP_UNDO_MAX = 10            # tirages gardes pour Undo (cote GUI)
+AUTOMAP_ATTEMPTS = 8             # tirages successifs essayes avant de corriger a la main une carte trop uniforme
+# Poids par profil de lecture de la ligne (`READS` : 0 basses, 1 aigus, 2 kick ; aucun = l'instant de l'attaque ; global = teinte). A ajuster a l'oeil sur de la vraie musique.
+AUTOMAP_WEIGHTS = {
+    "basses": {"basses": 5, "tout": 3, "sub": 3, "corps": 2, "kick": 1, "mediums": 1, "elan": 1},
+    "aigus": {"aigus": 5, "frappes": 3, "presence": 2, "air": 2, "mediums": 1, "tout": 1},
+    "kick": {"kick": 5, "frappes": 3, "snare": 2, "elan": 2, "basses": 1, "tout": 1},
+    "instant": {"kick": 4, "frappes": 3, "snare": 3, "pouls": 2, "mesure": 2, "fin8": 1},
+    "global": {"tout": 4, "basses": 2, "mediums": 2, "aigus": 2},
+}
+
+
+def automap_lines() -> tuple[Route, ...]:
+    """Les lignes que l'Auto map tire : routables, hors halo (defaut « Rien », #259)."""
+    return tuple(r for r in routable() if r.default != NONE)
+
+
+def automap_profile(rid: str) -> str:
+    """Le profil de poids d'une ligne, d'apres ce qu'elle lit (`READS`)."""
+    reads = READS.get(rid)
+    if reads is None:
+        return "global"
+    if not reads:
+        return "instant"
+    return {0: "basses", 1: "aigus", 2: "kick"}[reads[0]]
+
+
+def _weights(rid: str) -> list[float]:
+    table = AUTOMAP_WEIGHTS[automap_profile(rid)]
+    return [float(table.get(s, AUTOMAP_BASE_WEIGHT)) for s in AUTOMAP_SOURCES]
+
+
+def _draw(seed: int, lines) -> dict[str, str]:
+    rng = random.Random(seed)
+    return {source_key(r.id): rng.choices(AUTOMAP_SOURCES, weights=_weights(r.id))[0] for r in lines}
+
+
+def _diversify(table: dict[str, str], lines) -> dict[str, str]:
+    """Corrige une carte qui a moins de AUTOMAP_MIN_SOURCES sources : quelques lignes (les plus repetees d'abord) prennent la source la plus naturelle de leur profil
+    qui manque encore. Ne change que le minimum de lignes."""
+    out = dict(table)
+    for r in lines:
+        if len(set(out.values())) >= AUTOMAP_MIN_SOURCES:
+            break
+        key = source_key(r.id)
+        if list(out.values()).count(out[key]) < 2:
+            continue                                   # seule sur sa source : on ne la defait pas
+        used = set(out.values())
+        table_w = AUTOMAP_WEIGHTS[automap_profile(r.id)]
+        free = [s for s in sorted(table_w, key=table_w.get, reverse=True) if s not in used]
+        if free:
+            out[key] = free[0]
+    return out
+
+
+def automap(seed: int) -> dict[str, str]:
+    """Une source tirable pour chaque ligne de `automap_lines()` : `{rt_<id>: source}`. Tirage pondere par profil de ligne ; meme graine = meme carte ; au moins
+    AUTOMAP_MIN_SOURCES sources differentes (nouveau tirage de la graine suivante, jusqu'a AUTOMAP_ATTEMPTS fois, puis correction minimale)."""
+    lines = automap_lines()
+    seed = int(seed)
+    table = {}
+    for attempt in range(AUTOMAP_ATTEMPTS):
+        table = _draw(seed if attempt == 0 else seed * 1000003 + attempt, lines)
+        if len(set(table.values())) >= AUTOMAP_MIN_SOURCES:
+            return table
+    return _diversify(table, lines)
 
 
 HALO_LINES = ("intensity", "reach", "warp", "dust", "speed", "wobble")
