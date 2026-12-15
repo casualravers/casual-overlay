@@ -11519,6 +11519,11 @@ def check_melt_styles() -> None:
     for s_ in ("wax", "glitch", "ash"):
         dark = np.abs(imgs[s_] - off).max(axis=2) > 25
         check(int(dark[box].sum()) > 300, f"style {s_}: l'image change sur une part visible du logo", str(int(dark[box].sum())))
+    # #388 : le debut et la fin du cycle sont progressifs : juste apres que la fonte quitte zero (phase 0.084 / 0.916 : u_melt ~ 0,002), l'image ne saute pas
+    for s_ in ms_.VALUES:
+        mid = float(np.abs(render(0.25, melt_on=1.0, melt_style=s_) - off).mean())
+        edge_diffs = {ph: round(float(np.abs(render(ph, melt_on=1.0, melt_style=s_) - off).mean()), 3) for ph in (0.084, 0.09, 0.91, 0.916)}
+        check(max(edge_diffs.values()) < 0.05 * max(mid, 1.0), f"style {s_}: pas de marche au debut ni a la fin du cycle (la fonte entre en fondu)", f"milieu {mid:.2f} / bords {edge_diffs}")
     # pre-rendu du logo avec le contour lumineux : meme image que l'ancien chemin
     glow = dict(logo_glow=0.95, logo_glow_radius=1.57)
     for s_ in ms_.VALUES:

@@ -48,6 +48,7 @@ from engine.reaction import PlantArgs, ReactionDiffusion
 from engine.video import LogoVideo
 
 SHADER_DIR = Path(__file__).resolve().parent.parent / "gl_shaders"
+MELT_FADE = 0.1            # fonte acide : le liseré, l'acide et les bandes arrivent en fondu sur les premiers 10 % de la dissolution (#388)
 BRAIN_HEALTH_S = 1.0       # visualizer du cerveau (#192) : jauges de sante publiees au plus une fois par seconde
 BRAIN_BANDS_S = 0.1        # niveaux par couche (jauge sources du cerveau) : au plus 10 fois par seconde
 
@@ -1498,6 +1499,9 @@ class Renderer:
         melt = s_ * s_ * (3.0 - 2.0 * s_) * min(max(float(p["melt_depth"]), 0.0), 1.0)
         if float(p["melt_on"]) < 0.5:
             melt = 0.0
+        ramp = min(MELT_FADE, 0.5 * min(max(float(p["melt_depth"]), 0.0), 1.0))          # largeur du fondu (jamais plus de la moitie de la profondeur reglee)
+        x_ = 1.0 if ramp <= 0.0 else min(max(melt / ramp, 0.0), 1.0)
+        self._set(sp, "u_melt_fade", x_ * x_ * (3.0 - 2.0 * x_))                          # la fonte arrive et part en douceur : plus de marche au seuil (#388)
         self._set(sp, "u_melt", melt)
         self._set(sp, "u_melt_scale", max(float(p["melt_scale"]), 0.1))
         self._set(sp, "u_melt_edge", max(float(p["melt_edge"]), 0.0))

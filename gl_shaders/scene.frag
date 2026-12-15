@@ -62,6 +62,7 @@ uniform vec3  u_rd_ground;
 // Fonte acide du logo (dissolution sur place) : un champ de bruit local au logo est compare a un seuil
 // qui monte avec u_melt ; ce qui est sous le seuil disparait, et la lisiere ronge brille d'un acide.
 uniform float u_melt;          // 0 = intact .. 1 = dissous (0 = effet coupe)
+uniform float u_melt_fade;     // 0..1 : fondu d'entree et de sortie de la fonte (#388) ; le rendu de la fonte se melange au logo intact avec ce poids
 uniform float u_melt_scale;    // finesse des trous
 uniform float u_melt_edge;     // largeur et intensite de la lisiere acide
 uniform vec3  u_melt_color;
@@ -849,7 +850,7 @@ vec4 logo_at(vec2 p) {
     vec2 q = d / (2.0 * u_logo_rect.zw) + 0.5;
     float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
     if (u_melt_style > 0.5 && u_melt > 0.001 && inside > 0.5) {
-        return melt_variant(q);
+        return mix(melt_tex(q), melt_variant(q), u_melt_fade);
     }
     float n = 1.0;
     if (u_melt > 0.001 && inside > 0.5) {
@@ -891,6 +892,7 @@ vec4 logo_at(vec2 p) {
         c = logo_cells(q, c);
     }
     if (u_melt > 0.001 && inside > 0.5) {
+        vec4 c_intact = c;                                              // le logo sans le liseré ni l'acide : le fondu de la fonte y revient (#388)
         float w = 0.07 + 0.22 * u_melt_edge;
         float m = u_melt * (1.0 + w + 0.03);
         float vis = smoothstep(m - 0.015, m + 0.015, n);                // matiere restante
@@ -905,6 +907,7 @@ vec4 logo_at(vec2 p) {
         float tint = band * clamp(0.9 * u_melt_edge, 0.0, 1.0);
         c.rgb = mix(c.rgb, acid * c.a, tint);
         c.rgb += acid * band * vis * a0 * u_melt_edge * 0.35;
+        c = mix(c_intact, c, u_melt_fade);
     }
     if (u_dissolve > 0.001 && inside > 0.5) {
         c = dissolve_blocks(q, c);
