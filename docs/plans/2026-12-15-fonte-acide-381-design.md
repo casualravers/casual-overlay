@@ -37,7 +37,11 @@ Observation : la cire change peu avec la profondeur (les gouttes s'allongent mai
 
 `core/melt_styles.py` (liste, defaut `acid`), parametre `melt_style` dans la table, uniform `u_melt_style` dans le moteur, trois fonctions de style dans `scene.frag` (`melt_wax`, `melt_glitch`, `melt_ash`, appelees tout au debut de `logo_at` : elles lisent le logo seul). **Pas encore fait** (apres le choix de David) : liste « Style » dans l'onglet fonte, noms anglais dans `core/labels.py`, tests, doc, PR ; et le branchement des styles apres les autres etapes de `logo_at` (remplissage, vague de lettres, cellules : aujourd'hui les nouveaux styles les ignorent).
 
-## A decider
+## Decisions (David : « garde les tous »)
+
+Les trois styles (cire, glitch, cendre) sont gardes, Acid reste le defaut et n'est pas modifie (pas de trait de bord ajoute a Acid). Liste « Style » dans la GUI, noms anglais (Acid, Wax, Glitch, Ash). Reste a l'etat de limite connue : les trois nouveaux styles remplacent le remplissage, la vague de lettres et les cellules pendant la fonte.
+
+## Ancien point a decider
 
 - Quels styles garder (parmi cire, glitch, cendre) et quoi changer dans leur rendu.
 - Acide : on le garde tel quel (defaut), ou on lui ajoute aussi un trait de bord ?

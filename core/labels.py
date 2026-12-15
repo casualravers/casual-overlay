@@ -42,6 +42,10 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 ("cell.style.glass", "Stained glass", ()),
 ("cell.style.nuclei", "Nuclei", ()),
 ("cell.style.hive", "Honeycomb", ()),
+("melt.style.acid", "Acid", ()),
+("melt.style.wax", "Wax", ()),
+("melt.style.glitch", "Glitch", ()),
+("melt.style.ash", "Ash", ()),
     ("fx.logo_aura", "Logo aura", ("Aura du logo",)),
     # phases du morceau
     ("vj.build_up", "Build-up", ("Montee",)),
