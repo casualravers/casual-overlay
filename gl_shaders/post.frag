@@ -309,7 +309,7 @@ vec3 halo_sparks(vec2 uv, float hue) {                      // particules qui pa
     float cnt = 8.0 + floor(clamp(u_holo_a, 0.0, 1.0) * 16.0 + 0.5);
     float spd = 0.25 + 1.25 * clamp(u_holo_b, 0.0, 1.0);
     vec2 d = halo_d(uv);
-    if (abs(d.x) < u_holo_box.x * 0.85 || abs(d.x) > u_holo_box.x + u_holo_range || abs(d.y) > u_holo_box.y * 0.6 + 0.35 * u_holo_range) return vec3(0.0);   // les particules ne vivent que de part et d'autre de la boite : le reste de l'ecran ne paie pas la boucle
+    if (abs(d.x) < u_holo_box.x + 0.005 || abs(d.x) > u_holo_box.x + u_holo_range || abs(d.y) > u_holo_box.y * 0.6 + 0.35 * u_holo_range) return vec3(0.0);   // les particules ne vivent que de part et d'autre de la boite : le reste de l'ecran ne paie pas la boucle
     vec3 acc = vec3(0.0);
     for (int i = 0; i < 24; i++) {
         if (float(i) >= cnt) break;
@@ -319,10 +319,10 @@ vec3 halo_sparks(vec2 uv, float hue) {                      // particules qui pa
         vec2 seed = vec2(fi, floor(t));                                   // une nouvelle trajectoire a chaque cycle
         float side = hash(vec2(fi, 2.7)) > 0.5 ? 1.0 : -1.0;
         float travel = u_holo_range * (0.35 + 0.65 * hash(seed + 7.9));
-        vec2 pos = vec2(side * (u_holo_box.x * 0.92 + travel * age), (hash(seed + 3.1) - 0.5) * 1.1 * u_holo_box.y + (hash(seed + 5.3) - 0.5) * 0.6 * u_holo_range * age);
+        vec2 pos = vec2(side * (u_holo_box.x + 0.035 + travel * age), (hash(seed + 3.1) - 0.5) * 1.1 * u_holo_box.y + (hash(seed + 5.3) - 0.5) * 0.6 * u_holo_range * age);
         float r = (0.006 + 0.007 * hash(seed + 9.1)) * (1.0 - 0.5 * age);
         float k = length(d - pos) / r;
-        acc += mix(vec3(1.0, 0.62, 0.22), holo_palette(hue + hash(vec2(fi, 4.4))), 0.25) * exp(-k * k) * (1.0 - age);
+        acc = max(acc, mix(vec3(1.0, 0.62, 0.22), holo_palette(hue + hash(vec2(fi, 4.4))), 0.25) * exp(-k * k) * (1.0 - age) * smoothstep(0.0, 0.18, age));      // naissance en fondu, a l'exterieur de la boite : jamais coupee par le sujet, particules qui se chevauchent sans se sommer (#374)
     }
     return acc * 2.2;
 }
