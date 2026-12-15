@@ -8,6 +8,7 @@ Fiche : docs/fonctions/gui.md (section Routage).
 from __future__ import annotations
 
 import math
+import random
 import tkinter as tk
 import types
 
@@ -41,6 +42,9 @@ class Routing:
         self.hover: str | None = None
         self.spectrum: tk.Canvas | None = None
         self._traced: set[str] = set()
+        self._undo: list[dict[str, str]] = []                  # cartes d'avant chaque Auto map (#387), la plus recente en dernier
+        self.seed_var: tk.StringVar | None = None
+        self.automap_msg: tk.Label | None = None
 
     # --- donnee -------------------------------------------------------------------------------------------------------------------
     def vars(self, rid: str) -> tuple[tk.StringVar, tk.DoubleVar]:
@@ -63,6 +67,50 @@ class Routing:
             src, dose = self.vars(rid)
             src.set(rt.BY_ID[rid].default)             # le defaut de la ligne : « Comme la couche », ou « Rien » pour le halo (#259)
             dose.set(1.0)
+
+    # --- Auto map (#387) ----------------------------------------------------------------------------------------------------------
+    def _map_now(self) -> dict[str, str]:
+        """Les sources des lignes que l'Auto map tire, telles qu'elles sont maintenant."""
+        return {rt.source_key(r.id): str(_get(self.vars(r.id)[0], r.default)) for r in rt.automap_lines()}
+
+    def _write_map(self, table: dict[str, str]) -> None:
+        for key, source in table.items():
+            self.vars(key[len("rt_"):])[0].set(source)
+
+    def _say(self, text: str) -> None:
+        if self.automap_msg is not None:
+            try:
+                self.automap_msg.configure(text=text)
+            except tk.TclError:
+                self.automap_msg = None
+        self._paint_undo()
+
+    def _paint_undo(self) -> None:
+        button = getattr(self, "undo_button", None)
+        if button is not None:
+            try:
+                button.configure(state="normal" if self._undo else "disabled")
+            except tk.TclError:
+                self.undo_button = None
+
+    def automap(self) -> None:
+        """Tire une source pour chaque ligne (core/routing.py, pondere) : la graine du champ Seed si elle est lisible, sinon une graine neuve (affichee)."""
+        raw = str(_get(self.seed_var, "")).strip() if self.seed_var is not None else ""
+        seed = int(raw) if raw.isdigit() else random.randint(1, 99999)
+        self._undo.append(self._map_now())
+        del self._undo[:-rt.AUTOMAP_UNDO_MAX]
+        table = rt.automap(seed)
+        self._write_map(table)
+        if self.seed_var is not None:
+            self.seed_var.set(str(seed))
+        self._say(f"{len(table)} lines drawn")
+
+    def undo(self) -> None:
+        """Revient a la carte d'avant le dernier Auto map."""
+        if not self._undo:
+            return
+        self._write_map(self._undo.pop())
+        self._say("Undone")
 
     # --- pastille -----------------------------------------------------------------------------------------------------------------
     def fill_menu(self, menu: tk.Menu, rid: str, with_dose: bool = True) -> None:
@@ -155,6 +203,21 @@ class Routing:
         self.spectrum = tk.Canvas(tab, width=SPEC_W, height=SPEC_H, bg=T.PANEL, highlightthickness=0)
         self.spectrum.grid(row=zone.next_row(), column=0, columnspan=5, sticky="w", padx=row_padx, pady=(4, 6))
         self.draw_spectrum()
+        bar = tk.Frame(tab)                                    # Auto map : largeurs fixes, rien ne bouge quand le voyant change
+        bar.grid(row=zone.next_row(), column=0, columnspan=5, sticky="w", padx=row_padx, pady=(0, 6))
+        self.automap_button = tk.Button(bar, text=ui_name("route.automap"), command=self.automap, font=T.FONT_SMALL)
+        self.automap_button.pack(side="left", padx=(0, 4))
+        self.undo_button = tk.Button(bar, text=ui_name("route.undo"), command=self.undo, font=T.FONT_SMALL, state="disabled")
+        self.undo_button.pack(side="left", padx=(0, 10))
+        tk.Label(bar, text=ui_name("route.seed"), fg=T.MUTED, font=T.FONT_SMALL).pack(side="left", padx=(0, 4))
+        self.seed_var = tk.StringVar(value="")
+        tk.Entry(bar, textvariable=self.seed_var, width=7).pack(side="left", padx=(0, 10))
+        self.automap_msg = tk.Label(bar, text="", fg=T.MUTED, font=T.FONT_SMALL, width=16, anchor="w")
+        self.automap_msg.pack(side="left")
+        tip = getattr(self.c, "Tooltip", None)
+        if tip is not None:
+            tip(self.automap_button, "Tire au hasard (pondere) une source pour chaque ligne : chaque clic donne une carte differente. Le halo et les dosages ne changent pas.")
+            tip(self.undo_button, "Revient a la carte d'avant le dernier Auto map (dix tirages en arriere).")
         for zname, title in (("fond", ui_name("ui.background")), ("logo", "Logo"), ("global", "Global")):
             add_separator(zone, title)
             for r in rt.ROUTES:

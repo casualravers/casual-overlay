@@ -188,6 +188,9 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("curve.off", "Off", ()),
     ("curve.multiply", "Multiply", ()),
     ("curve.add", "Add", ()),
+    ("route.automap", "Auto map", ()),
+    ("route.undo", "Undo", ()),
+    ("route.seed", "Seed", ()),
 )
 
 LABELS: dict[str, str] = {key: new for key, new, _old in RENAMED}

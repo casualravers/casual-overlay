@@ -11519,6 +11519,11 @@ def check_melt_styles() -> None:
     for s_ in ("wax", "glitch", "ash"):
         dark = np.abs(imgs[s_] - off).max(axis=2) > 25
         check(int(dark[box].sum()) > 300, f"style {s_}: l'image change sur une part visible du logo", str(int(dark[box].sum())))
+    # #388 : le debut et la fin du cycle sont progressifs : juste apres que la fonte quitte zero (phase 0.084 / 0.916 : u_melt ~ 0,002), l'image ne saute pas
+    for s_ in ms_.VALUES:
+        mid = float(np.abs(render(0.25, melt_on=1.0, melt_style=s_) - off).mean())
+        edge_diffs = {ph: round(float(np.abs(render(ph, melt_on=1.0, melt_style=s_) - off).mean()), 3) for ph in (0.084, 0.09, 0.91, 0.916)}
+        check(max(edge_diffs.values()) < 0.05 * max(mid, 1.0), f"style {s_}: pas de marche au debut ni a la fin du cycle (la fonte entre en fondu)", f"milieu {mid:.2f} / bords {edge_diffs}")
     # pre-rendu du logo avec le contour lumineux : meme image que l'ancien chemin
     glow = dict(logo_glow=0.95, logo_glow_radius=1.57)
     for s_ in ms_.VALUES:
@@ -12318,6 +12323,76 @@ def check_effets_auto() -> None:
         b4.levels(k / 60.0, 1 / 60.0, st, "bg", dict(rest, glitch=("aigus", 1.0)), "bg", fade=False)
     v = b4.levels(5.0, 1 / 60.0, st, "bg", dict(rest, glitch=("kick", 1.0)), "bg", fade=False)[2]
     check(v[1] == 0.0 and v[2] > 0.8, "effets auto: sans fondu (source choisie a la main) le changement de source est immediat", str(v))
+
+def check_routage_automap_gui() -> None:
+    """Auto map de l'onglet Routage (#387) : tirage ecrit les rt_<id>, graine rejouable, Undo, halo et dosages intacts, largeurs fixes."""
+    print("-- routage audio : Auto map (bouton, graine, Undo)")
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as exc:
+        print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
+        return
+    import gui_routing
+    from core import routing as rt
+    try:
+        root.withdraw()
+        params = dict(gl.DEFAULT_PARAMS, fx_on=[1, 1, 0, 1, 1], fx_link=1.0)
+        c = gui_routing.stub_context(params, {})
+        ui = gui_routing.install(c)
+        tab = tk.Frame(root)
+        tab.pack()
+
+        class Z:
+            def __init__(self):
+                self.r = -1
+
+            def next_row(self):
+                self.r += 1
+                return self.r
+        ui.build_tab(tab, Z(), lambda z, title=None: None,
+                     lambda parent, lo, hi, step, var, length=120: tk.Scale(parent, from_=lo, to=hi, resolution=step, orient="horizontal", variable=var, length=length))
+        pill = ui.rows["bg_wobble"]["pill"]
+        root.update_idletasks()
+        check(all(hasattr(ui, n) for n in ("automap_button", "undo_button", "seed_var", "automap_msg")) and ui.automap_button.cget("text") == ui_name("route.automap")
+              and ui.undo_button.cget("text") == ui_name("route.undo") and str(ui.undo_button.cget("state")) == "disabled",
+              "Auto map gui: boutons Auto map et Undo, champ Seed, Undo grise au depart", "")
+        ui.vars("bg_wobble")[1].set(0.5)
+        ui.vars("lg_holo_reach")[0].set("kick")
+        msg_w = ui.automap_msg.winfo_reqwidth()
+        ui.seed_var.set("42")
+        ui.automap_button.invoke()
+        root.update_idletasks()
+        want = rt.automap(42)
+        lines = rt.automap_lines()
+        got = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        check(got == want, "Auto map gui: le bouton ecrit la carte de la graine 42 dans les rt_<id>", str({k: (got[k], want[k]) for k in got if got[k] != want[k]}))
+        check(params["rg_bg_wobble"] == 0.5 and params["rt_lg_holo_reach"] == "kick" and params["rt_lg_holo_intensity"] == rt.NONE,
+              "Auto map gui: dosages et lignes du halo intacts", "")
+        check(str(ui.undo_button.cget("state")) == "normal" and str(len(lines)) in ui.automap_msg.cget("text") and ui.automap_msg.winfo_reqwidth() == msg_w,
+              "Auto map gui: voyant « N lines drawn » de largeur fixe, Undo disponible", ui.automap_msg.cget("text"))
+        check(pill.cget("text") == rt.pill_text(want["rt_bg_wobble"], 0.5, "bg"), "Auto map gui: les pastilles de l'onglet suivent", pill.cget("text"))
+        ui.seed_var.set("")
+        ui.automap_button.invoke()
+        second = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        seed2 = ui.seed_var.get()
+        check(seed2.isdigit() and second == rt.automap(int(seed2)) and second != want, "Auto map gui: sans graine, une graine neuve est tiree et affichee, la carte change", seed2)
+        ui.undo_button.invoke()
+        back = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        check(back == want, "Auto map gui: Undo revient a la carte d'avant le dernier tirage", "")
+        ui.undo_button.invoke()
+        check(all(params[rt.source_key(r.id)] == rt.INHERIT for r in lines) and str(ui.undo_button.cget("state")) == "disabled",
+              "Auto map gui: second Undo = reglages d'origine, Undo grise quand l'historique est vide", "")
+        for s in range(12):
+            ui.seed_var.set(str(100 + s))
+            ui.automap_button.invoke()
+        check(len(ui._undo) == rt.AUTOMAP_UNDO_MAX, "Auto map gui: l'historique garde dix tirages au plus", str(len(ui._undo)))
+        ui.seed_var.set("abc")
+        ui.automap_button.invoke()
+        check(ui.seed_var.get().isdigit(), "Auto map gui: une graine illisible est remplacee par une graine neuve", ui.seed_var.get())
+    finally:
+        root.destroy()
+
 
 def check_routage_rendu() -> None:
     """Routage audio par effet (#198) en pixels : une ligne modifiee ne change que son effet ; routes par defaut = image d'avant."""
@@ -21101,7 +21176,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure")
 
 
 SUITE = (
@@ -21112,11 +21187,11 @@ SUITE = (
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
-    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
+    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -21354,6 +21429,44 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_routage_automap_pure() -> None:
+    """Auto map du routage (#387, pur) : une source tiree au hasard (pondere) pour chaque ligne, graine reproductible, plancher de diversite."""
+    print("-- routage : Auto map (tirage pondere, graine, plancher de diversite)")
+    from core import routing as rt
+    lines = rt.automap_lines()
+    ids = [r.id for r in lines]
+    check(ids and all(r.kind != "info" and r.default != rt.NONE for r in lines) and not any(i.startswith("lg_holo_") for i in ids)
+          and {"bg_wobble", "bg_ripple", "lg_melt", "breath", "hue"} <= set(ids), "Auto map : les lignes tirees sont les routables hors halo et hors lecture seule", str(ids))
+    banned = {rt.INHERIT, "auto", "rien"}
+    check(banned.isdisjoint(rt.AUTOMAP_SOURCES) and {"basses", "kick", "frappes", "sub", "pouls", "fin8"} <= set(rt.AUTOMAP_SOURCES),
+          "Auto map : sources tirables = niveaux, bandes, rythme, grilles (ni herite, ni auto, ni rien)", str(rt.AUTOMAP_SOURCES))
+    one = rt.automap(1)
+    check(set(one) == {rt.source_key(i) for i in ids} and all(v in rt.AUTOMAP_SOURCES for v in one.values()),
+          "Auto map : une source tirable pour chaque ligne, sous la cle rt_<id>", str(one))
+    check(rt.automap(1) == one and rt.automap(2) != one and len({tuple(sorted(rt.automap(s).items())) for s in range(20)}) >= 18,
+          "Auto map : meme graine = meme carte, graines differentes = cartes differentes", "")
+    n, got = 2000, {"bg_wobble": {}, "bg_glitch": {}, "bg_sparkle": {}, "bg_ripple": {}}
+    for seed in range(n):
+        m = rt.automap(seed)
+        for rid, counts in got.items():
+            src = m[rt.source_key(rid)]
+            counts[src] = counts.get(src, 0) + 1
+    heavy = {"bg_wobble": ("basses", "tout", "sub", "corps"), "bg_glitch": ("kick", "frappes", "snare", "elan"),
+             "bg_sparkle": ("aigus", "frappes", "presence", "air"), "bg_ripple": ("kick", "frappes", "snare", "pouls", "mesure")}
+    shares = {rid: sum(counts.get(s, 0) for s in heavy[rid]) / n for rid, counts in got.items()}
+    check(all(share > 0.5 for share in shares.values()), "Auto map : les sources naturelles de chaque ligne sortent plus d'une fois sur deux", str(shares))
+    check(got["bg_wobble"].get("basses", 0) > 4 * got["bg_wobble"].get("fin32", 1) and got["bg_wobble"].get("fin32", 0) > 0,
+          "Auto map : une source hors profil reste possible mais rare", str((got["bg_wobble"].get("basses"), got["bg_wobble"].get("fin32"))))
+    check(all(len(set(rt.automap(s).values())) >= rt.AUTOMAP_MIN_SOURCES for s in range(300)) and rt.AUTOMAP_MIN_SOURCES == 3,
+          "Auto map : au moins 3 sources differentes dans chaque carte", "")
+    same = {rt.source_key(i): "basses" for i in ids}
+    fixed = rt._diversify(same, lines)
+    changed = [k for k in same if fixed[k] != same[k]]
+    check(len(set(fixed.values())) >= rt.AUTOMAP_MIN_SOURCES and all(v in rt.AUTOMAP_SOURCES for v in fixed.values()) and 0 < len(changed) <= 4,
+          "Auto map : une carte toute sur la meme source est corrigee par quelques lignes seulement", f"{set(fixed.values())} {changed}")
+    check(rt.AUTOMAP_UNDO_MAX == 10, "Auto map : dix tirages d'historique", "")
 
 
 def check_routage_complet_pure() -> None:
