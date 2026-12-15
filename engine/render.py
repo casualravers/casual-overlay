@@ -457,6 +457,7 @@ class Renderer:
         self._fx_t = None
         self.fx_now = {"bg": None, "logo": None}                                       # effets actifs par couche (voyant) ; None = la couche n'est pas en auto par effet
         self._routes = routing.RouteBank()                                             # routage audio par effet (#198) : un vecteur par ligne modifiee
+        self.levels_now: dict[str, float] = {}                                        # niveau de CHAQUE ligne de routage (#376), y compris celles qui heritent de la couche : barres de l'onglet Routage
         self.routes_now: dict[str, tuple[str, float]] = {}                             # ligne modifiee -> (source resolue, niveau) : voyants de l'onglet Routage
         self._layer_filters = (LayerFilter(), LayerFilter())                         # retard et lissage de la reaction au son : fond, logo
         self._hue_spec = 0.0                                                          # teinte tiree du spectre, lissee
@@ -1316,6 +1317,7 @@ class Renderer:
         # Le voyant (routes_now) ne montre que les lignes reglees par l'utilisateur (pas celles du logo lie, qui suivent le fond) ; une ligne qui
         # n'est plus calculee perd sa memoire (prune : pas d'onde fantome quand on la reroute) ; fx_now dit la source routee, pas celle du tableau.
         self.routes_now = {}
+        self.levels_now = {}
         active: list[str] = []
         if not routing.is_default(p):
             au_bg_fx, au_logo_fx = list(au_bg_fx), list(au_logo_fx)
@@ -1347,12 +1349,17 @@ class Renderer:
             if logo_since is not None:
                 au_logo_fx = list(au_logo_fx)
                 au_logo_fx[RIPPLE_FX] = (0.0, 0.0, 1.0, float(logo_since))
+        for rid, (layer, i) in routing.FX_LINES.items():                   # barres de niveau (#376) : une ligne qui herite de la couche (ou du fond, logo lie) montre le niveau qu'elle lit
+            vec = (au_bg_fx if layer == "bg" else au_logo_fx)[i]
+            self.levels_now[rid] = routing.level_of(vec)
         any_route = bool(active) or not routing.is_default(p)
         base_all = (float(bass), float(high), float(beat), float(state.get("since_beat", NO_KICK)))      # lignes globales : le son entier
 
         def line(rid: str, base: tuple) -> tuple:
             """Vecteur d'une ligne hors shader (motif, reactions du logo, globales) : `base` tel quel si elle est par defaut (image d'avant)."""
             if not any_route or routing.is_default(p, rid):
+                if routing.BY_ID[rid].default == routing.INHERIT:
+                    self.levels_now[rid] = routing.level_of(base)             # ligne par defaut : elle lit le vecteur de sa couche, on montre son niveau (#376)
                 return base
             layer = routing.BY_ID[rid].layer
             if layer == "logo":
@@ -1365,6 +1372,7 @@ class Renderer:
             info = self._routes.info(rid)
             if info is not None:
                 self.routes_now[rid] = info
+                self.levels_now[rid] = info[1]
             return v
         dt = 0.0 if self._last_t is None else min(max(t - self._last_t, 0.0), 0.1)
         self._last_t = t

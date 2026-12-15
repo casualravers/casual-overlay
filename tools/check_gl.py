@@ -11919,6 +11919,15 @@ def check_routage_gui() -> None:
         ui.refresh()
         x1 = ui.rows["bg_glitch"]["level"].coords(ui.rows["bg_glitch"]["bar"])[2]
         check(abs(x1 - gui_routing.LEVEL_W * 0.5) < 1.0, "routage gui: le temoin suit le niveau publie par le rendu", str(x1))
+        status["routes_now"] = {}
+        status["levels_now"] = {"bg_wobble": 0.8, "lg_wobble": 0.4, "bg_chroma": 0.0}              # lignes heritees de la couche (#376) : leur barre monte aussi
+        ui.refresh()
+        xw = [ui.rows[k]["level"].coords(ui.rows[k]["bar"])[2] for k in ("bg_wobble", "lg_wobble", "bg_chroma")]
+        check(abs(xw[0] - gui_routing.LEVEL_W * 0.8) < 1.0 and abs(xw[1] - gui_routing.LEVEL_W * 0.4) < 1.0 and xw[2] < 1.0,
+              "routage gui: une ligne « Comme le fond / le logo » montre son niveau (levels_now), comme une ligne reglee a la main", str(xw))
+        status["levels_now"] = {}
+        status["routes_now"] = {"bg_glitch": ("aigus", 0.5)}
+        ui.refresh()
         ui.set_hover("bg_glitch")
         texts = [ui.spectrum.itemcget(i, "text") for i in ui.spectrum.find_all() if ui.spectrum.type(i) == "text"]
         ui.set_hover("bg_chroma")
@@ -12073,6 +12082,22 @@ def check_routage_rendu() -> None:
     same = render(rt_bg_wobble="herite", rg_bg_wobble=1.0, **wob)
     check(changed(ref, still) > 2000 and int(np.abs(same - ref).max()) == 0 and r.routes_now == {},
           "routage: routes par defaut = chemin d'avant (aucun calcul de ligne, image identique)")
+    # barres de niveau (#376) : une ligne qui herite de la couche montre le niveau qu'elle lit, sans rien changer a l'image
+    silent = dict(bass_only, bass=0.0)
+    img_b = render(src_bg="basses", src_logo="basses", **wob)
+    lv_b = dict(r.levels_now)
+    no_routes = r.routes_now == {}
+    render(silent, src_bg="basses", src_logo="basses", **wob)
+    lv_s = dict(r.levels_now)
+    render(src_bg="aigus", src_logo="aigus", **wob)
+    lv_a = dict(r.levels_now)
+    check(lv_b.get("bg_wobble", 0.0) > 0.5 and lv_b.get("lg_wobble", 0.0) > 0.5 and lv_b.get("lg_glow", 0.0) > 0.5 and no_routes,
+          "routage: lignes heritees (ondulation du fond, ondulation du logo lie, lueur du logo) : barre > 0,5 avec des basses fortes, sans qu'aucune ligne soit « modifiee »", str(lv_b))
+    check(lv_s.get("bg_wobble", 1.0) < 0.05 and lv_s.get("lg_wobble", 1.0) < 0.05 and lv_a.get("bg_wobble", 1.0) < 0.05,
+          "routage: lignes heritees : barre a zero sans basses, et a zero quand la couche ecoute les aigus (des basses seules)", str((lv_s.get("bg_wobble"), lv_a.get("bg_wobble"))))
+    check(not any(k.startswith("lg_holo_") for k in lv_b), "routage: les six lignes de reglage du halo (defaut « Rien ») n'ont pas de niveau : elles ne reagissent a rien", str(sorted(lv_b)))
+    check(int(np.abs(render(src_bg="basses", src_logo="basses", **wob) - img_b).max()) == 0,
+          "routage: publier les niveaux ne change pas l'image (meme rendu deux fois)")
     render(rt_bg_wobble="aigus", rg_bg_wobble=0.3, **wob)
     back = render(**wob)
     check(int(np.abs(back - ref).max()) == 0 and r._routes.info("bg_wobble") is None,
