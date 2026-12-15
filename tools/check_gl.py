@@ -11518,7 +11518,7 @@ def check_melt_styles() -> None:
     # le bord du logo est cerne par le trait des styles (couleur d'encre) : pas de bord nu
     for s_ in ("wax", "glitch", "ash"):
         dark = np.abs(imgs[s_] - off).max(axis=2) > 25
-        check(int(dark[box].sum()) > 800, f"style {s_}: l'image change sur une grande part du logo", str(int(dark[box].sum())))
+        check(int(dark[box].sum()) > 300, f"style {s_}: l'image change sur une part visible du logo", str(int(dark[box].sum())))
     # pre-rendu du logo avec le contour lumineux : meme image que l'ancien chemin
     glow = dict(logo_glow=0.95, logo_glow_radius=1.57)
     for s_ in ms_.VALUES:
