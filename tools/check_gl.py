@@ -882,6 +882,7 @@ def check_gui() -> None:
             # automations: etat de l'editeur d'audio2wave -> params (synchro toutes les 200 ms)
             auto = c["automation"]
             out["auto_registered"] = set(auto.snapshot()) == set(gl.AUTOMATION_SPECS)        # snapshot(): types simples, pas de tk.Variable
+            out["auto_missing"] = sorted(set(gl.AUTOMATION_SPECS) - set(auto.snapshot()))[:30]
             edit = auto.capture()                                  # ecritures par l'API publique (capture / apply), pas par `.state`
             edit["bg_hue"]["enabled"] = False
             edit["logo_x"]["enabled"] = True
@@ -1311,6 +1312,7 @@ def check_gui() -> None:
                     gui_clips_steps(c, s, out)
                     gui_spout_steps(c, s, out)
                     gui_gpu_steps(c, s, out)
+                    gui_symtypes_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
                     gui_lib_btn_steps(c, s, out)
@@ -1783,6 +1785,12 @@ def check_gui() -> None:
     check(mg.get("hidden0") and mg.get("shown") and mg.get("no_shift") and mg.get("cleared") and mg.get("clicked") and mg.get("auto") and mg.get("no_drop_msg"),
           "messages de scene (#324) : plus de ligne reservee ; un message est un bandeau pose sous la barre (rien ne se decale), disparait seul ou d'un clic ; plus de « Drop detecte »",
           str(mg))
+    st = out.get("symtypes_gui") or {}
+    from core import symetrie as sy_chk
+    check(st.get("missing") or (st.get("windows") == 1 and st.get("boxes") == len(sy_chk.SYM_TYPES) and st.get("checked") == len(sy_chk.DEFAULT_TYPES)
+          and st.get("after_uncheck") == sy_chk.types_text([n for n in sy_chk.DEFAULT_TYPES if n != 1]) and st.get("all") == sy_chk.types_text(sy_chk.SYM_TYPES)
+          and st.get("origin") == sy_chk.types_text(sy_chk.DEFAULT_TYPES)),
+          "symetrie auto (#325), fenetre « Types permis » : une case par type (16 : toutes les symetries sauf Aucune), cases d'origine cochees, decocher ecrit le reglage, Tout cocher / Types d'origine aussi, une seule fenetre", str(st))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -2074,7 +2082,7 @@ def check_gui() -> None:
     check(isinstance(cm_, tuple) and cm_[5] == ("s", None, 4.0, 0.0) and cm_[6] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "gate"),
           "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
-          f"{out.get('compact_buttons')} boutons")
+          f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")
@@ -7417,6 +7425,42 @@ def check_symetrie_auto() -> None:
     g2 = sy.GlitchAxis(seed=9)
     g2.update(0)
     check([g2.update(i) for i in range(1, 25)] == hops, "miroir glitch: reproductible (graine)")
+    # ---- types permis et moment du changement (#325)
+    from core import params_schema as ps_
+    check(sy.parse_types("1, 2;5,junk,99,0,-3,2.0") == (1, 2, 5) and sy.parse_types("") == () and sy.parse_types(None) == () and sy.types_text([5, 1, 1, 99]) == "1,5"
+          and sy.parse_types(sy.types_text(sy.SYM_TYPES)) == sy.SYM_TYPES and sy.DEFAULT_TYPES == (1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 16),
+          "symetrie auto: types permis lus d'un texte (entiers 1 a 16, doublons et bruit ignores), defaut = ceux des phases d'origine")
+    check(all(sy.pool_for(ph, sy.DEFAULT_TYPES) == sy.POOLS[ph] and sy.pool_for(ph, ()) == sy.POOLS[ph] and sy.pool_for(ph) == sy.POOLS[ph] for ph in sy.POOLS)
+          and sy.pool_for("groove", (3, 9)) == (3, 9) and sy.pool_for("groove", (1, 2)) == (1, 2) and sy.pool_for("groove", (3, 10)) == (3, 10) and sy.pool_for("peak", (10,)) == (10,),
+          "symetrie auto: types permis par defaut = pools d'origine (identiques) ; decocher exclut, un type hors phases vaut pour toutes, rien de la phase = tout ce qui est coche")
+
+    def run(seed, allowed=None, when="bar", drops_at=(), steps=160, phase="groove"):
+        sx, seen, d = sy.SymAuto(seed=seed), [], 0
+        for i in range(steps):
+            if i in drops_at:
+                d += 1
+            fr = sx.update(i * 0.5, i, phase, d, bars=1, fade=0.3, base_sym=3, base_seg=6, allowed=allowed, when=when)
+            seen.append((fr.a, fr.b))
+        return seen
+    check(run(11) == run(11, allowed=sy.DEFAULT_TYPES) == run(11, allowed=(), when="bar"),
+          "symetrie auto: sans reglage (types d'origine, a la mesure) la suite de symetries est exactement celle d'avant #325 (meme graine)")
+    only12 = {s for pair in run(12, allowed=(1, 2), steps=400) for s in pair} - {3}
+    check(only12 and only12 <= {1, 2}, "symetrie auto: avec seulement les miroirs coches, l'auto ne choisit jamais autre chose (hors la symetrie de depart)", str(only12))
+    ext = {s for pair in run(13, allowed=(3, 10), steps=400) for s in pair}
+    check(ext <= {3, 10} and 10 in ext, "symetrie auto: un type coche qui n'est dans aucune phase (nuage de clones) peut etre choisi", str(ext))
+    nodrop = run(14, when="drop", steps=240)
+    check(all(a == 3 and b == 3 for a, b in nodrop), "symetrie auto: moment = drop seulement : sans drop, la symetrie ne change jamais (240 temps)", str(set(nodrop)))
+    withdrop = run(14, when="drop", drops_at=(50,), steps=100)
+    check(all(p == (3, 3) for p in withdrop[:50]) and any(p[1] != 3 for p in withdrop[50:60]) and len({p[0] for p in withdrop[70:]}) == 1 and withdrop[-1][0] != 3,
+          "symetrie auto: moment = drop seulement : un drop change la symetrie, avec fondu, puis elle reste", str(withdrop[48:64]))
+    never = run(15, when="never", drops_at=(20, 60), steps=200)
+    check(all(a == 3 and b == 3 for a, b in never), "symetrie auto: moment = jamais : ni mesure ni drop ne la changent", str(set(never)))
+    bar = run(16, when="bar", drops_at=(), steps=100)
+    check(len({a for a, _ in bar}) > 1, "symetrie auto: moment = mesure (defaut) : elle change toute seule")
+    d = ps_.DEFAULT_PARAMS if hasattr(ps_, "DEFAULT_PARAMS") else {p.key: p.default for p in ps_.TABLE}
+    check(d["comp_auto_types"] == sy.types_text(sy.DEFAULT_TYPES) and d["comp_auto_when"] == "bar" and ps_.validate("comp_auto_when", "drop") == (True, "drop")
+          and not ps_.validate("comp_auto_when", "jamais")[0] and ps_.validate("comp_auto_types", "1,2")[0] and ps_.BY_KEY["comp_auto_types"].scope == "room",
+          "symetrie auto: reglages comp_auto_types / comp_auto_when dans la table (defaut = comportement d'avant, valeur inconnue refusee, portee salle comme comp_auto_bars)")
 
 
 def check_phase() -> None:
@@ -10684,6 +10728,44 @@ def gui_msg_steps(c, s, out) -> None:
                       "no_drop_msg": "Drop detecte" not in src and "DROP detecte" not in src, "geo": (geo0, geo1)}
 
 
+def gui_symtypes_steps(c, s, out) -> None:
+    """Symetrie auto (#325) : la fenetre « Types permis » ecrit `comp_auto_types` case par case, « Types d'origine » le remet, une seule fenetre."""
+    root, params = c["root"], s.params
+    fn = c["vj_ui"].get("sym_types_window")
+    if fn is None:
+        out["symtypes_gui"] = {"missing": True}
+        return
+    from core import symetrie as sy_
+    saved = params["comp_auto_types"]
+    params["comp_auto_types"] = sy_.types_text(sy_.DEFAULT_TYPES)
+    fn()
+    fn()                                                              # un second appel ne cree pas une deuxieme fenetre
+    root.update_idletasks()
+    wins = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel" and "types permis" in str(w.title())]
+    res = {"windows": len(wins)}
+    if wins:
+        win = wins[0]
+        boxes = [x for x in gg_walk(win) if x.winfo_class() == "Checkbutton"]
+        btns = {x.cget("text"): x for x in gg_walk(win) if x.winfo_class() == "Button"}
+        res["boxes"] = len(boxes)
+        res["checked"] = sum(1 for x in boxes if int(x.tk.globalgetvar(str(x.cget("variable")))) == 1)
+        boxes[0].invoke()                                               # decoche le premier type (miroir gauche)
+        res["after_uncheck"] = params["comp_auto_types"]
+        btns["Tout cocher"].invoke()
+        res["all"] = params["comp_auto_types"]
+        btns["Types d'origine"].invoke()
+        res["origin"] = params["comp_auto_types"]
+        win.destroy()
+    params["comp_auto_types"] = saved
+    out["symtypes_gui"] = res
+
+
+def gg_walk(widget):
+    yield widget
+    for ch in widget.winfo_children():
+        yield from gg_walk(ch)
+
+
 def gui_gpu_steps(c, s, out) -> None:
     """Barre des scenes : voyant du budget GPU (#318) : gris sans niveau, vert / orange / rouge selon `status["gpu_level"]`, largeur fixe."""
     root = c["root"]
@@ -11919,6 +12001,15 @@ def check_routage_gui() -> None:
         ui.refresh()
         x1 = ui.rows["bg_glitch"]["level"].coords(ui.rows["bg_glitch"]["bar"])[2]
         check(abs(x1 - gui_routing.LEVEL_W * 0.5) < 1.0, "routage gui: le temoin suit le niveau publie par le rendu", str(x1))
+        status["routes_now"] = {}
+        status["levels_now"] = {"bg_wobble": 0.8, "lg_wobble": 0.4, "bg_chroma": 0.0}              # lignes heritees de la couche (#376) : leur barre monte aussi
+        ui.refresh()
+        xw = [ui.rows[k]["level"].coords(ui.rows[k]["bar"])[2] for k in ("bg_wobble", "lg_wobble", "bg_chroma")]
+        check(abs(xw[0] - gui_routing.LEVEL_W * 0.8) < 1.0 and abs(xw[1] - gui_routing.LEVEL_W * 0.4) < 1.0 and xw[2] < 1.0,
+              "routage gui: une ligne « Comme le fond / le logo » montre son niveau (levels_now), comme une ligne reglee a la main", str(xw))
+        status["levels_now"] = {}
+        status["routes_now"] = {"bg_glitch": ("aigus", 0.5)}
+        ui.refresh()
         ui.set_hover("bg_glitch")
         texts = [ui.spectrum.itemcget(i, "text") for i in ui.spectrum.find_all() if ui.spectrum.type(i) == "text"]
         ui.set_hover("bg_chroma")
@@ -12073,6 +12164,22 @@ def check_routage_rendu() -> None:
     same = render(rt_bg_wobble="herite", rg_bg_wobble=1.0, **wob)
     check(changed(ref, still) > 2000 and int(np.abs(same - ref).max()) == 0 and r.routes_now == {},
           "routage: routes par defaut = chemin d'avant (aucun calcul de ligne, image identique)")
+    # barres de niveau (#376) : une ligne qui herite de la couche montre le niveau qu'elle lit, sans rien changer a l'image
+    silent = dict(bass_only, bass=0.0)
+    img_b = render(src_bg="basses", src_logo="basses", **wob)
+    lv_b = dict(r.levels_now)
+    no_routes = r.routes_now == {}
+    render(silent, src_bg="basses", src_logo="basses", **wob)
+    lv_s = dict(r.levels_now)
+    render(src_bg="aigus", src_logo="aigus", **wob)
+    lv_a = dict(r.levels_now)
+    check(lv_b.get("bg_wobble", 0.0) > 0.5 and lv_b.get("lg_wobble", 0.0) > 0.5 and lv_b.get("lg_glow", 0.0) > 0.5 and no_routes,
+          "routage: lignes heritees (ondulation du fond, ondulation du logo lie, lueur du logo) : barre > 0,5 avec des basses fortes, sans qu'aucune ligne soit « modifiee »", str(lv_b))
+    check(lv_s.get("bg_wobble", 1.0) < 0.05 and lv_s.get("lg_wobble", 1.0) < 0.05 and lv_a.get("bg_wobble", 1.0) < 0.05,
+          "routage: lignes heritees : barre a zero sans basses, et a zero quand la couche ecoute les aigus (des basses seules)", str((lv_s.get("bg_wobble"), lv_a.get("bg_wobble"))))
+    check(not any(k.startswith("lg_holo_") for k in lv_b), "routage: les six lignes de reglage du halo (defaut « Rien ») n'ont pas de niveau : elles ne reagissent a rien", str(sorted(lv_b)))
+    check(int(np.abs(render(src_bg="basses", src_logo="basses", **wob) - img_b).max()) == 0,
+          "routage: publier les niveaux ne change pas l'image (meme rendu deux fois)")
     render(rt_bg_wobble="aigus", rg_bg_wobble=0.3, **wob)
     back = render(**wob)
     check(int(np.abs(back - ref).max()) == 0 and r._routes.info("bg_wobble") is None,
@@ -12678,8 +12785,11 @@ def check_masters() -> None:
         lr_.draw(fbo, size, quiet, dict(base, holo_on=0.0, bg_master=0.0, logo_pulse=0.0, **kw), 1.0)
         return read_target(ctx, fbo, size).astype(int)
     # symetries vivantes (#267, lot 3) : un rendu neuf par essai, horloge pilotee par `t` (secondes), kicks / frappes / phase / drops injectes
-    def live_run(frames, **kw):
+    def live_run(frames, seed=None, **kw):
         rr = gl.Renderer(ctx, size, None)
+        if seed is not None:                                   # tirage de la symetrie auto reproductible (sinon : graine du systeme)
+            from core import symetrie as sym_mod
+            rr.sym_auto = sym_mod.SymAuto(seed=seed)
         rr.video_tex.write(grad.tobytes())
         out = []
         for i, (t_, st_) in enumerate(frames):
@@ -12704,6 +12814,17 @@ def check_masters() -> None:
           f"types {types} fondu {[round(m_, 2) for m_ in mixes]}")
     off = live_run(auto_frames, comp_sym=3, comp_auto=0.0)
     check(all(f.a == 3 and f.mix == 0.0 for _, f in off), "symetrie auto (#267): coupee, la symetrie reglee ne bouge jamais")
+    # types permis et moment du changement (#325), en pixels : le rendu relit les reglages a chaque image
+    only_mir = live_run(auto_frames, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0, comp_auto_types="1,2")
+    seen_m = {f.a for _, f in only_mir} | {f.b for _, f in only_mir}
+    never_ = live_run(auto_frames, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0, comp_auto_when="never")
+    drop_frames = [(t_, dict(st_, **{"hits": 0})) for t_, st_ in auto_frames]
+    check(seen_m <= {1, 2, 3} and seen_m != {3} and all(f.a == 3 and f.mix == 0.0 for _, f in never_) and np.array_equal(never_[-1][0], off[-1][0]),
+          "symetrie auto (#325): le rendu applique les types permis (miroirs seulement) et « jamais » (image identique a la symetrie fixe)", f"{sorted(seen_m)}")
+    default_ = live_run(auto_frames, seed=21, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0, comp_auto_types="1,2,3,4,5,6,7,8,9,12,13,16", comp_auto_when="bar")
+    plain_ = live_run(auto_frames, seed=21, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0)
+    check(len({f.a for _, f in plain_}) > 1 and all(np.array_equal(a_[0], b_[0]) and a_[1] == b_[1] for a_, b_ in zip(default_, plain_)),
+          "symetrie auto (#325): reglages par defaut = rendu d'avant, image pour image")
     kick_frames = [(0.0, {"beats": 0})] + [(0.1 * i, {"beats": 1}) for i in range(1, 16)]
     kk = live_run(kick_frames, comp_sym=4, comp_seg=6, comp_seg_kick=1.0)
     segs = [f.seg_a for _, f in kk]
@@ -12921,7 +13042,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 55 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338), coupees par defaut
+    check(len(specs) == 108 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -12999,6 +13120,28 @@ def check_automation() -> None:
         core_params.PARAMS_PATH = original
 
 
+def check_automation_couverture() -> None:
+    """Garde-fou (#377, pur) : chaque reglage numerique borne est automatisable OU a une raison de ne pas l'etre ; un futur reglage ne peut pas etre oublie."""
+    print("-- automations : tous les curseurs continus ont une courbe, les autres une raison (pur)")
+    from core import automation as au_
+    from core import params_schema as ps_
+    bounded = [p.key for p in ps_.TABLE if p.lo is not None and p.hi is not None and not p.choices]
+    specs, non = au_.AUTOMATION_SPECS, au_.NON_AUTOMATABLE
+    unknown = [k for k in bounded if k not in specs and k not in non and not k.startswith(("fx_int", "fxl_int"))]
+    check(not unknown, "chaque reglage numerique borne est dans AUTOMATION_SPECS ou dans NON_AUTOMATABLE (avec sa raison)", ", ".join(unknown[:8]))
+    both = sorted(set(specs) & set(non))
+    stale = [k for k in non if k not in ps_.BY_KEY]
+    check(not both and not stale and all(isinstance(r, str) and len(r) > 10 for r in non.values()),
+          "aucun reglage a la fois automatise et exclu, aucune exclusion pour un reglage disparu, chaque raison est un vrai texte", f"{both[:4]} {stale[:4]}")
+    outside = [k for k, s in specs.items() if k in ps_.BY_KEY and not (ps_.BY_KEY[k].lo <= s[1] < s[2] <= ps_.BY_KEY[k].hi)]
+    check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
+    default = au_.default_automation()
+    on = sorted(k for k, e in default.items() if e["enabled"])
+    check(len(on) == 24 and len(specs) == 108, "les automations de #377 sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check("master" in non and "hue_master" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non,
+          "masters (#378), limiteur du strobe, latence et phases du morceau restent exclus")
+
+
 def check_automation_plage() -> None:
     """Courbes d'automation sur toute la plage du curseur (0 a 100 %), anciennes courbes converties a l'identique (pur)."""
     print("-- automations : de 0 a 100 % du curseur, presets d'avant intacts (pur)")
@@ -13009,6 +13152,14 @@ def check_automation_plage() -> None:
     here = Path(__file__).resolve().parent.parent
     src = "".join(path.read_text(encoding="utf-8") for path in sorted((here / "gui").glob("gui_*.py")))
     sliders = {m.group(1): (float(m.group(2)), float(m.group(3))) for m in re.finditer(r'param_slider\(\w+, (?:"[^"]*"|ui_name\("[^"]*"\)), "(\w+)", ([-\d.]+), ([-\d.]+),', src)}
+    # (#377) autres constructeurs de curseurs : une ligne de tuples (« libelle », « cle », bas, haut, pas, ...) qui passe par param_slider, et l'aide `slider` de l'onglet VJ (bas, haut, pas, facteur : la plage du
+    # reglage est celle du curseur divisee par le facteur) ; les deux options du halo (A, B) sont dessinees a la main, de 0 a 1
+    for m in re.finditer(r'\("[^"]*", "(\w+)", ([-\d.]+), ([-\d.]+), [-\d.]+,', src):
+        sliders.setdefault(m.group(1), (float(m.group(2)), float(m.group(3))))
+    for m in re.finditer(r'slider\(f, (?:\(\d+, \d+\)|\d+), "(\w+)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
+        sliders.setdefault(m.group(1), (round(float(m.group(2)) / float(m.group(4)), 6), round(float(m.group(3)) / float(m.group(4)), 6)))
+    sliders.setdefault("holo_a", (0.0, 1.0))
+    sliders.setdefault("holo_b", (0.0, 1.0))
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
     lists = [k for k in au_.AUTOMATION_SPECS if k.startswith(("fx_int", "fxl_int"))]
     check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists)
@@ -20694,7 +20845,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -20707,7 +20858,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )

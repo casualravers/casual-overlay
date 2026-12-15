@@ -16,6 +16,7 @@ from core import highlights as core_hl
 from core import recording as core_rec
 from core import scenes
 from core import sessionlog
+from core import symetrie
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
 import json
@@ -32,6 +33,15 @@ def install(c):
     """Installe ce bloc dans la fenetre construite par `gl_gui.build_window` ; `c` donne les noms de la fenetre dont il depend."""
     from gl_gui import BANNER_FG, SCENE_COLOR, SHORTCUTS_HELP          # import tardif : gl_gui importe ce module
     Tooltip = c.Tooltip
+    automation = c.automation                # bouton de courbe des curseurs automatisables (#377) ; `auto_vars` : ce que le moteur ecrit, suivi par les curseurs
+    auto_vars = c.auto_vars
+    # Curseurs de l'onglet VJ qui ont une courbe (#377). Les onglets sont construits a la demande : les courbes sont donc enregistrees des le demarrage, dans des
+    # cadres invisibles, pour qu'une scene chargee avant l'ouverture de l'onglet garde ses courbes ; l'onglet n'ajoute que la case et le bouton qui les pilotent.
+    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_cx", "comp_cy", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum")
+    hidden_holders = tk.Frame(c.root)
+    for _key in VJ_AUTO_KEYS:
+        _label, _lo, _hi = gl.AUTOMATION_SPECS[_key][:3]
+        automation.register(tk.Frame(hidden_holders), _key, _label, _lo, _hi)
     a2w = c.a2w
     after = c.after
     ui_every = c.ui_every
@@ -102,6 +112,16 @@ def install(c):
         if key == "comp_pix":                                          # taille du bloc en pixels ecran (#277) : 2 x 4^curseur, de 2 a 8 px
             return "aucun" if value <= 0 else f"{2.0 * 4.0 ** (value / 100.0):.1f} px"
         return f"{value:.{dec}f}{unit}"
+
+    class FollowKnob:
+        """Pour `auto_vars` (#377) : recoit la valeur du reglage calculee par le moteur et met a jour le curseur de l'onglet (a l'echelle affichee) et son texte, sans
+        rien ecrire dans `params` (le moteur l'a deja fait)."""
+        def __init__(self, key, var, text, factor, dec, unit):
+            self.key, self.var, self.text, self.factor, self.dec, self.unit = key, var, text, factor, dec, unit
+
+        def set(self, value) -> None:
+            self.var.set(round(float(value) * self.factor, self.dec))
+            self.text.set(knob_text(self.key, float(self.var.get()), self.dec, self.unit))
 
     def block_view(raw: str) -> str:
         """Le texte d'un voyant, un element par ligne (un « | » = une ligne) ; « - » si rien a dire (#250)."""
@@ -461,8 +481,28 @@ def install(c):
             scale = tk.Scale(f, from_=lo, to=hi, resolution=step, orient="horizontal", showvalue=False, variable=var, length=96,
                              width=10, sliderlength=14, bd=0, highlightthickness=0, bg=a2w.GUI_PANEL_BG, command=moved)
             scale.grid(row=row, column=col + 1, sticky="ew")
-            tk.Label(f, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(
-                row=row, column=col + 2, sticky="e", padx=(2, 6))
+            if key in gl.AUTOMATION_SPECS:          # la courbe du reglage (#377) : un petit bouton a droite de la valeur, comme dans les autres onglets
+                cell = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+                cell.grid(row=row, column=col + 2, sticky="e", padx=(2, 6))
+                tk.Label(cell, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).pack(side="left")
+                st = automation.state[key]
+                holder = tk.Frame(cell, bg=a2w.GUI_PANEL_BG)
+                holder.pack(side="left", padx=(2, 0))
+
+                def toggled(st=st) -> None:
+                    if st["enabled"].get():
+                        st["start"] = time.monotonic()
+
+                check = tk.Checkbutton(holder, text="~", variable=st["enabled"], command=toggled)
+                check.pack(side="left")
+                Tooltip(check, "Fait varier ce reglage tout seul en suivant sa propre courbe (petite vague a cote) au lieu de le laisser fixe a la position du curseur.")
+                edit_btn = tk.Button(holder, text=automation.curve_label, padx=3, pady=0, command=lambda k=key: automation.open_editor(k))
+                edit_btn.pack(side="left", padx=(4, 0))
+                Tooltip(edit_btn, "Ouvre l'editeur de courbe pour CE reglage : glisse les points pour dessiner une forme libre, ou pars d'un preset, et regle sa propre vitesse.")
+                auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
+            else:
+                tk.Label(f, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(
+                    row=row, column=col + 2, sticky="e", padx=(2, 6))
             name.bind("<Double-Button-1>", lambda e, v=var, d=default: v.set(d))
             Tooltip(name, tip + " Double-clic sur le nom : valeur d'origine.")
             Tooltip(scale, tip)
@@ -528,6 +568,51 @@ def install(c):
             var.trace_add("write", lambda *_a: shown.set(names.get(int(var.get() or 0), "Aucune")))
             Tooltip(mb, "Symetrie appliquee a toute l'image (fond et logo, sauf si « Logo hors symetrie » est coche) : miroirs, papillon, kaleidoscopes "
                         "(rosace a centre reglable, deux centres, spirale), nid d'abeille, nuage de clones. Toutes se replient en miroir : pas de couture.")
+
+        def sym_types_window() -> None:
+            """Fenetre « Types permis » de la symetrie auto (#325) : une case par type, ecrit `comp_auto_types` (cocher / decocher prend effet tout de suite)."""
+            old = vj_ui.get("sym_types")
+            try:
+                if old is not None and old.winfo_exists():
+                    old.lift()
+                    return
+            except tk.TclError:
+                pass
+            win = vj_ui["sym_types"] = tk.Toplevel(root)
+            win.title("Symetrie auto : types permis")
+            win.configure(bg=a2w.GUI_PANEL_BG)
+            tk.Label(win, text="Types que la symetrie auto a le droit d'utiliser (tous les types, a toutes les phases).\nUn type decoche n'est jamais choisi ; rien de coche = les types d'origine.",
+                     justify="left", anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG).pack(padx=14, pady=(12, 6), anchor="w")
+            allowed = set(symetrie.parse_types(params.get("comp_auto_types", "")))
+            boxes: dict = {}
+
+            def write() -> None:
+                params["comp_auto_types"] = symetrie.types_text([v for v, var in boxes.items() if var.get()])
+
+            def preset(values) -> None:
+                for v, var in boxes.items():
+                    var.set(1 if v in values else 0)
+                write()
+
+            for title, items in SYM_GROUPS:
+                if not title:
+                    continue
+                box = tk.LabelFrame(win, text=title, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, bd=1)
+                box.pack(fill="x", padx=14, pady=3)
+                for text, value in items:
+                    var = tk.IntVar(value=1 if value in allowed else 0)
+                    boxes[value] = var
+                    tk.Checkbutton(box, text=text, variable=var, command=write, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
+                                   activebackground=a2w.GUI_PANEL_BG, activeforeground=a2w.GUI_FG).pack(side="left", padx=4)
+            bar = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
+            bar.pack(fill="x", padx=14, pady=(8, 12))
+            tk.Button(bar, text="Types d'origine", command=lambda: preset(symetrie.DEFAULT_TYPES), padx=10).pack(side="left")
+            tk.Button(bar, text="Tout cocher", command=lambda: preset(symetrie.SYM_TYPES), padx=10).pack(side="left", padx=6)
+            tk.Button(bar, text="Fermer", command=win.destroy, padx=14).pack(side="right")
+            win.bind("<Escape>", lambda e: win.destroy())
+            win.transient(root)
+
+        vj_ui["sym_types_window"] = sym_types_window
 
         # ---- Masters
         def fill_0(f) -> None:
@@ -750,6 +835,11 @@ def install(c):
                    row=6, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
             slider(f, (7, 0), "comp_auto_bars", "Mesures", 1, 16, 1, 1.0, "", 4, "Symetrie auto : nombre de mesures (4 temps) entre deux changements. Un drop change tout de suite.")
             slider(f, (7, 3), "comp_fade", "Fondu", 0.2, 4.0, 0.1, 1.0, " s", 1.5, "Symetrie auto : duree du fondu entre deux types, en secondes.", dec=1)
+            radios(f, "comp_auto_when", (("Mesure", "bar"), ("Drop seul", "drop"), ("Jamais", "never")), row=8, col=0, span=4,
+                   tip="Symetrie auto : moment du changement. Mesure = toutes les N mesures et sur un drop (comme avant) ; Drop seul = uniquement sur un drop ; "
+                       "Jamais = la symetrie de depart reste (l'auto ne change plus).")
+            sym_types_btn = button(f, "Types...", sym_types_window, row=8, column=4, columnspan=2, sticky="e", padx=6, pady=(2, 0))
+            Tooltip(sym_types_btn, "Choisir les types de symetrie que l'auto a le droit d'utiliser (exclure un type qui ne plait pas, ou en ajouter un hors des phases d'origine).")
             slider(f, (1, 3), "comp_pix", ui_name("fx.pixelate"), 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
             slider(f, (2, 3), "comp_trail", ui_name("fx.trails"), 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
             slider(f, (3, 0), "comp_warp", ui_name("fx.warp"), 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")

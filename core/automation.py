@@ -97,6 +97,60 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "fxl_int1":         ("Logo: intensite onde de choc", 0.0, 2.0, "sinus", 31, True),
     "fxl_int2":         ("Logo: intensite aberration", 0.0, 2.0, "sinus", 71, True),
     "fxl_int3":         ("Logo: intensite glitch", 0.0, 2.0, "aleatoire", 83, True),
+    # Tous les curseurs continus de rendu et de mix restants (#377) : COUPES par defaut (rien ne bouge tout seul), plage = toute la plage du curseur. Les masters : #378.
+    "noise_amount": ("Noise: intensity", 0.0, 1.0, "sinus", 229, False),
+    "hue_cycle": (ui_name("fx.hue_cycle"), -90.0, 90.0, "sinus", 233, False),
+    "hue_spectrum": (ui_name("fx.audio_hue"), 0.0, 1.0, "sinus", 239, False),
+    "hue_beat_step": ("Hue beat: step", 0.0, 360.0, "sinus", 241, False),
+    "hue_beat_a": (ui_name("fx.hue_a"), 0.0, 360.0, "sinus", 251, False),
+    "hue_beat_b": (ui_name("fx.hue_b"), 0.0, 360.0, "sinus", 257, False),
+    "breath_overlay": (ui_name("fx.breath_overlay"), 0.0, 1.0, "sinus", 263, False),
+    "breath_bg": (ui_name("fx.breath_bg"), 0.0, 1.0, "sinus", 269, False),
+    "breath_pulse": ("Breath: pulse", 0.0, 1.0, "sinus", 271, False),
+    "comp_amount": ("Composition: amount", 0.0, 1.0, "sinus", 277, False),
+    "comp_cx": ("Composition: center X", 0.0, 1.0, "sinus", 281, False),
+    "comp_cy": ("Composition: center Y", 0.0, 1.0, "sinus", 283, False),
+    "comp_tile": ("Composition: tile size", 0.0, 1.0, "sinus", 293, False),
+    "comp_rot": ("Composition: rotation", -90.0, 90.0, "sinus", 307, False),
+    "comp_pix": ("Composition: pixelate", 0.0, 1.0, "sinus", 311, False),
+    "comp_trail": ("Composition: trails", 0.0, 0.97, "sinus", 313, False),
+    "comp_warp": ("Composition: warp", 0.0, 1.0, "sinus", 317, False),
+    "foudre_amount": ("Lightning: intensity", 0.0, 1.5, "sinus", 331, False),
+    "foudre_reach": ("Lightning: reach", 0.4, 1.5, "sinus", 337, False),
+    "drop_amount": ("Drop: intensity", 0.0, 1.5, "sinus", 347, False),
+    "text_border": ("Text: border", 0.0, 8.0, "sinus", 349, False),
+    "text_ola_fade": ("Letter wave: letter fade", 0.1, 1.5, "sinus", 353, False),
+    "text_fill_stagger": ("Letter fill: start gap", 0.0, 8.0, "sinus", 359, False),
+    "text_fill_scale": ("Letter fill: fineness", 0.5, 2.0, "sinus", 367, False),
+    "text_fill_contrast": ("Letter fill: contrast", 0.0, 1.0, "sinus", 373, False),
+    "text_front_edge": ("Letter fill: front line", 0.0, 30.0, "sinus", 379, False),
+    "text_front_glint": ("Letter fill: glint", 0.0, 1.0, "sinus", 383, False),
+    "text_fill_edge": ("Letter fill: edge", 1.0, 8.0, "sinus", 389, False),
+    "logo_jitter": ("Logo: jitter", 0.0, 0.03, "sinus", 397, False),
+    "holo_react": ("Holo halo: audio reaction", 0.0, 2.0, "sinus", 401, False),
+    "holo_a": ("Holo halo: option A", 0.0, 1.0, "sinus", 409, False),
+    "holo_b": ("Holo halo: option B", 0.0, 1.0, "sinus", 419, False),
+    "holo_levels": ("Holo halo: levels", 2.0, 8.0, "sinus", 421, False),
+    "holo_edge": ("Holo halo: edge", 0.0, 1.0, "sinus", 431, False),
+    "holo_outline": ("Holo halo: outline", 0.0, 1.0, "sinus", 433, False),
+    "holo_sat": ("Holo halo: saturation", 0.0, 2.0, "sinus", 439, False),
+    "holo_spread": ("Holo halo: spread", 0.0, 1.0, "sinus", 443, False),
+    "holo_fill": ("Holo halo: opacity", 0.0, 1.0, "sinus", 449, False),
+    "holo_hue": ("Holo halo: hue", 0.0, 1.0, "sinus", 457, False),
+    "melt_depth": ("Acid melt: depth", 0.0, 1.0, "sinus", 461, False),
+    "melt_scale": ("Acid melt: grain", 0.3, 4.0, "sinus", 463, False),
+    "melt_edge": ("Acid melt: edge", 0.0, 2.0, "sinus", 467, False),
+    "melt_react": ("Acid melt: audio reaction", 0.0, 2.0, "sinus", 479, False),
+    "cell_amount": ("Cells: amount", 0.0, 1.0, "sinus", 487, False),
+    "cell_scale": ("Cells: size", 0.3, 3.0, "sinus", 491, False),
+    "cell_fusion": ("Cells: radius", 0.2, 1.2, "sinus", 499, False),
+    "cell_speed": ("Cells: speed", 0.0, 2.0, "sinus", 503, False),
+    "cell_flat": ("Cells: flatness", 0.0, 1.0, "sinus", 509, False),
+    "cell_react": ("Cells: audio reaction", 0.0, 2.0, "sinus", 521, False),
+    "bg_react": ("Background: audio reaction", 0.0, 2.0, "sinus", 523, False),
+    "bg_rd_speed": (coral("coral.pattern_speed"), 0.25, 8.0, "sinus", 541, False),
+    "bg_rd_smooth": (coral("coral.smoothness"), 0.0, 1.0, "sinus", 557, False),
+    "bg_rd_spawn": (coral("coral.spawns"), 0.0, 1.0, "sinus", 563, False),
 }
 
 # Anciennes plages des courbes (avant la version 2, quand une courbe ne couvrait qu'une partie du curseur). Elles servent a deux choses :
@@ -115,7 +169,49 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "holo_intensity": (0.5, 1.8), "holo_reach": (0.8, 1.8), "holo_warp": (0.4, 1.6), "holo_dust": (0.4, 1.6), "holo_speed": (0.05, 0.4),
     "holo_wobble": (0.1, 0.7), "holo_wobble_speed": (0.3, 1.5),
     "fx_int4": (0.6, 1.2), "fxl_int0": (0.4, 1.2), "fxl_int1": (0.4, 1.3), "fxl_int2": (0.3, 1.2), "fxl_int3": (0.15, 1.0),
+    "noise_amount": (0.35, 0.85), "hue_cycle": (-45.0, 45.0), "hue_spectrum": (0.0, 0.5), "hue_beat_step": (0.0, 180.0),
+    "hue_beat_a": (0.0, 180.0), "hue_beat_b": (90.0, 270.0), "breath_overlay": (0.0, 0.5), "breath_bg": (0.0, 0.5),
+    "breath_pulse": (0.0, 0.5), "comp_amount": (0.5, 1.0), "comp_cx": (0.25, 0.75), "comp_cy": (0.25, 0.75),
+    "comp_tile": (0.05, 0.55), "comp_rot": (-45.0, 45.0), "comp_pix": (0.0, 0.5), "comp_trail": (0.0, 0.485),
+    "comp_warp": (0.0, 0.5), "foudre_amount": (0.325, 1.075), "foudre_reach": (0.725, 1.275), "drop_amount": (0.625, 1.375),
+    "text_border": (0.0, 4.0), "text_ola_fade": (0.65, 1.35), "text_fill_stagger": (1.0, 5.0), "text_fill_scale": (0.625, 1.375),
+    "text_fill_contrast": (0.5, 1.0), "text_front_edge": (0.0, 15.0), "text_front_glint": (0.25, 0.75), "text_fill_edge": (1.25, 4.75),
+    "logo_jitter": (0.0, 0.015), "holo_react": (0.0, 1.0), "holo_a": (0.25, 0.75), "holo_b": (0.25, 0.75),
+    "holo_levels": (2.5, 5.5), "holo_edge": (0.5, 1.0), "holo_outline": (0.25, 0.75), "holo_sat": (0.5, 1.5),
+    "holo_spread": (0.5, 1.0), "holo_fill": (0.0, 0.5), "holo_hue": (0.0, 0.5), "melt_depth": (0.5, 1.0),
+    "melt_scale": (0.3, 2.15), "melt_edge": (0.5, 1.5), "melt_react": (0.0, 1.0), "cell_amount": (0.4, 0.9),
+    "cell_scale": (0.325, 1.675), "cell_fusion": (0.7, 1.2), "cell_speed": (0.0, 1.0), "cell_flat": (0.5, 1.0),
+    "cell_react": (0.0, 1.0), "bg_react": (0.5, 1.5), "bg_rd_speed": (0.25, 4.125), 
+    "bg_rd_smooth": (0.25, 0.75), "bg_rd_spawn": (0.5, 1.0), 
 }
+# Reglages numeriques bornes qui n'ont PAS d'automation, avec la raison (#377). Un test (`check_automation_couverture`) impose que chaque reglage numerique borne soit
+# ici ou dans AUTOMATION_SPECS : un nouveau reglage ne peut pas etre oublie. Les masters : ticket #378 (interface a part pour ne pas polluer les reglages VJ).
+NON_AUTOMATABLE: dict[str, str] = {}
+for _key in ("bg_rd_drift", "bg_rd_dens_drift"):
+    NON_AUTOMATABLE[_key] = "derive du motif ou de la densite : c'est deja un mouvement continu (decision du labyrinthe, #160 / #178)"
+for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "text_ola_on", "text_fill_on", "text_fill_clear", "holo_on", "melt_on", "cell_on", "bg_sto_invert", "bg_sto_tex_sync", "bg_rd_instant", "bg_rd_bud", "bg_rd_mask_invert", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap",):
+    NON_AUTOMATABLE[_key] = "interrupteur ou case a cocher (0 / 1) : une courbe ne ferait que battre"
+for _key in ("fx_int", "fxl_int",):
+    NON_AUTOMATABLE[_key] = "liste d'un reglage par effet : chaque effet a deja sa courbe (fx_int0..4, fxl_int0..3)"
+for _key in ("comp_sym", "comp_seg", "comp_auto_bars", "strobe_div", "strobe_hits", "text_bars", "text_idx", "melt_beats", "breath_beats", "bg_rd_dens_count", "bg_rd_branches", "bg_rd_mask_count", "drop_fx", "foudre_drop", "drop_clear", "foudre_clear",):
+    NON_AUTOMATABLE[_key] = "entier (type, nombre de pas, de segments ou de foyers) : une courbe continue n'a pas de sens"
+for _key in ("breath_period", "melt_period", "comp_fade", "build_time", "trans_time", "text_ola_dur", "text_ola_every", "text_fill_dur", "text_fill_every", "bg_sto_tex_every",):
+    NON_AUTOMATABLE[_key] = "duree ou cadence : une courbe dessus la ferait sauter en plein cycle"
+for _key in ("master", "react_master", "overlay_master", "hue_master", "bg_master", "fx_master", "tempo",):
+    NON_AUTOMATABLE[_key] = "master global : leur automation demande une interface a part (#378)"
+for _key in ("sens_bg", "sens_logo", "lag_bg", "lag_logo", "smooth_bg", "smooth_logo", "sensitivity", "calm_react", "hit_sensitivity", "sync_lead_ms", "sync_lead_est",):
+    NON_AUTOMATABLE[_key] = "calibration audio, latence et synchro : un decalage en direct deregle le son"
+for _key in ("strobe_dark", "strobe_max_hz", "strobe_max_s",):
+    NON_AUTOMATABLE[_key] = "securite du strobe : le limiteur reste maitre"
+for _key in ("phase_tempo", "phase_react", "phase_fx", "phase_overlay", "phase_bg", "phase_hue", "phase_breath",):
+    NON_AUTOMATABLE[_key] = "phases du morceau : deja pilotees par la phase detectee"
+for _key in ("build", "text_fade",):
+    NON_AUTOMATABLE[_key] = "etat du moment, ecrit par un bouton ou par le moteur"
+for _key in ("master_w", "library_w", "rec_fps", "rec_delay_ms", "qr_size",):
+    NON_AUTOMATABLE[_key] = "reglage de fenetre, de materiel ou d'enregistrement"
+for _key in ("rg_bg_wobble", "rg_bg_ripple", "rg_bg_glitch", "rg_bg_chroma", "rg_bg_flash", "rg_bg_scroll", "rg_bg_sparkle", "rg_lg_wobble", "rg_lg_ripple", "rg_lg_glitch", "rg_lg_chroma", "rg_lg_pulse", "rg_lg_jitter", "rg_lg_glow", "rg_lg_holo", "rg_lg_holo_intensity", "rg_lg_holo_reach", "rg_lg_holo_warp", "rg_lg_holo_dust", "rg_lg_holo_speed", "rg_lg_holo_wobble", "rg_lg_melt", "rg_lg_cells", "rg_breath", "rg_hue",):
+    NON_AUTOMATABLE[_key] = "dosage de routage : il se regle dans la table de routage, hors perimetre des automations"
+del _key
 CURVE_VERSION = 2            # marque « v » de chaque entree : 2 = points sur toute la plage du curseur ; absente = ancienne plage (a convertir)
 
 

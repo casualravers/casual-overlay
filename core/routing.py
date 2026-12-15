@@ -285,6 +285,14 @@ def _scaled(vec: tuple, dose: float) -> tuple:
     return (vec[0] * dose, vec[1] * dose, vec[2] * dose, vec[3])
 
 
+def level_of(vec) -> float:
+    """Niveau (0..1) d'un vecteur audio (bass, high, beat, since) : la plus forte de ses trois composantes (voyants de l'onglet Routage)."""
+    try:
+        return min(max(float(max(vec[0], vec[1], vec[2])), 0.0), 1.0)
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+
+
 class RouteBank:
     """Vecteur audio (bass, high, beat, since) de chaque ligne, image par image.
 

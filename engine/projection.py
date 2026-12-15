@@ -610,6 +610,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         spout.after_draw(ctx.screen, size, rec_src if recording.active or rec_src is None else False)       # envoie l'image (celle de l'enregistrement s'il y en a un) et la copie dans la fenetre
         s.status["sources"] = renderer.sources_now                                    # voyants de l'interface : sources par couche, dernier eclair
         s.status["fx_now"] = renderer.fx_now                                          # effets actifs par couche (reactivite par effet, mode auto)
+        s.status["levels_now"] = dict(renderer.levels_now)                            # niveau de chaque ligne de routage, heritees comprises (#376)
         s.status["routes_now"] = dict(renderer.routes_now)                            # routage audio par effet (#198) : ligne -> (source, niveau)
         s.status["strobe_info"] = renderer.strobe_info
         s.status["rd"] = renderer.rd_note                                              # palette labyrinthe : liberte sans effet en 16 bits

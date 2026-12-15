@@ -249,10 +249,11 @@ class Routing:
         """Temoins de niveau (source resolue publiee par le rendu) et grisage des lignes (effet coupe, reaction a 0)."""
         status = getattr(getattr(self.c, "s", None), "status", None) or {}
         now = status.get("routes_now") or {}
+        levels = status.get("levels_now") or {}                  # niveau de toutes les lignes, y compris celles qui heritent de la couche (#376)
         for rid, cells in self.rows.items():
             bar = cells.get("bar")
             if bar is not None:
-                level = float(now.get(rid, ("", 0.0))[1]) if rid in now else 0.0
+                level = float(now[rid][1]) if rid in now else float(levels.get(rid, 0.0))
                 try:
                     cells["level"].coords(bar, 0, 0, LEVEL_W * min(max(level, 0.0), 1.0), LEVEL_H)
                 except tk.TclError:

@@ -26,15 +26,44 @@ POOLS = {
     "peak": (4, 7, 8, SYM_GLITCH),
 }
 DEFAULT_PHASE = "groove"
+SYM_TYPES = tuple(range(1, 16)) + (SYM_GLITCH,)    # tous les types que l'auto peut utiliser (comp_sym 1 a 16 ; 0 = aucune)
+DEFAULT_TYPES = tuple(sorted({s for pool in POOLS.values() for s in pool}))     # types permis par defaut : ceux des POOLS d'origine (comportement d'avant #325)
+WHEN_VALUES = ("bar", "drop", "never")            # moment du changement : a la mesure (et sur un drop), sur un drop seulement, jamais
 SEG_BY_PHASE = {"build": 8, "peak": 12}           # segments des kaleidoscopes pendant l'auto : la rosace s'ouvre en montee, se resserre au pic
 SEG_MAX = 24
 
 SymFrame = collections.namedtuple("SymFrame", "a b mix seg_a seg_b")      # types courant / suivant, avancement du fondu (0..1), segments de chacun
 
 
-def pool_for(phase) -> tuple:
-    """Types de symetrie permis pour cette phase (phase inconnue ou absente : ceux du groove)."""
-    return POOLS.get(phase, POOLS[DEFAULT_PHASE])
+def parse_types(text) -> tuple:
+    """Types permis lus d'un texte (« 1,2,5,... », reglage `comp_auto_types`) : entiers de 1 a 16, sans doublon, tries ; le reste est ignore.
+    Texte vide ou illisible : ()."""
+    out = set()
+    for part in str(text if text is not None else "").replace(";", ",").split(","):
+        try:
+            n = int(float(part.strip()))
+        except ValueError:
+            continue
+        if n in SYM_TYPES:
+            out.add(n)
+    return tuple(sorted(out))
+
+
+def types_text(types) -> str:
+    """Texte du reglage `comp_auto_types` pour ces types (inverse de `parse_types`)."""
+    return ",".join(str(n) for n in parse_types(",".join(str(n) for n in types)))
+
+
+def pool_for(phase, allowed=None) -> tuple:
+    """Types de symetrie permis pour cette phase (phase inconnue ou absente : ceux du groove). `allowed` (tuple de types, `parse_types`) filtre :
+    on garde ceux de la phase qui sont coches, plus les types coches que AUCUNE phase n'utilise d'origine (ils valent pour toutes) ; si rien ne reste,
+    tous les types coches ; `allowed` vide ou absent : les types d'origine de la phase (comportement d'avant #325)."""
+    base = POOLS.get(phase, POOLS[DEFAULT_PHASE])
+    allowed = tuple(allowed) if allowed else ()
+    if not allowed:
+        return base
+    extras = tuple(s for s in allowed if s not in DEFAULT_TYPES)
+    return tuple(s for s in base if s in allowed) + extras or allowed
 
 
 def kick_segments(base: int, pulse: float) -> int:
@@ -70,18 +99,22 @@ class SymAuto:
         self.timer = BarTimer(bars).arm(beats, now)
         self._bars = bars
 
-    def _pick(self, phase) -> int:
-        choices = [s for s in pool_for(phase) if s != self.cur] or list(pool_for(phase))
+    def _pick(self, phase, allowed=None) -> int:
+        pool = pool_for(phase, allowed)
+        choices = [s for s in pool if s != self.cur] or list(pool)
         return self.rng.choice(choices)
 
     @staticmethod
     def _seg(sym: int, phase, base_seg: int) -> int:
         return SEG_BY_PHASE.get(phase, base_seg) if sym in KALEIDOS else base_seg
 
-    def update(self, now: float, beats: int, phase, drops: int, bars: int = 4, fade: float = 1.5, base_sym: int = 0, base_seg: int = 6) -> SymFrame:
+    def update(self, now: float, beats: int, phase, drops: int, bars: int = 4, fade: float = 1.5, base_sym: int = 0, base_seg: int = 6,
+               allowed=None, when: str = "bar") -> SymFrame:
+        """`allowed` : types permis (`parse_types`), None / vide = ceux d'origine. `when` : `bar` (a la mesure et sur un drop, comme avant), `drop` (sur un drop
+        seulement), `never` (jamais : la symetrie de depart reste)."""
         bars = max(int(bars), 1)
         if self.cur is None:                          # premier appel : on garde la symetrie reglee a la main, sinon on en tire une dans la phase
-            self.cur = int(base_sym) if int(base_sym) > 0 else self.rng.choice(pool_for(phase))
+            self.cur = int(base_sym) if int(base_sym) > 0 else self.rng.choice(pool_for(phase, allowed))
             self._drops = drops
             self._arm(beats, now, bars)
         mix = 0.0
@@ -96,8 +129,9 @@ class SymAuto:
             if self._bars != bars:
                 self._arm(beats, now, bars)
             dropped = drops != self._drops
-            if self.timer.due(beats, now) or dropped:
-                self.nxt = self._pick(phase)
+            go = False if when == "never" else dropped if when == "drop" else (self.timer.due(beats, now) or dropped)
+            if go:
+                self.nxt = self._pick(phase, allowed)
                 self.t_fade = now
         self._drops = drops
         other = self.nxt if self.nxt is not None else self.cur
