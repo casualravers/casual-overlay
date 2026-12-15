@@ -1311,6 +1311,7 @@ def check_gui() -> None:
                     gui_clips_steps(c, s, out)
                     gui_spout_steps(c, s, out)
                     gui_gpu_steps(c, s, out)
+                    gui_symtypes_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
                     gui_lib_btn_steps(c, s, out)
@@ -1783,6 +1784,12 @@ def check_gui() -> None:
     check(mg.get("hidden0") and mg.get("shown") and mg.get("no_shift") and mg.get("cleared") and mg.get("clicked") and mg.get("auto") and mg.get("no_drop_msg"),
           "messages de scene (#324) : plus de ligne reservee ; un message est un bandeau pose sous la barre (rien ne se decale), disparait seul ou d'un clic ; plus de « Drop detecte »",
           str(mg))
+    st = out.get("symtypes_gui") or {}
+    from core import symetrie as sy_chk
+    check(st.get("missing") or (st.get("windows") == 1 and st.get("boxes") == len(sy_chk.SYM_TYPES) and st.get("checked") == len(sy_chk.DEFAULT_TYPES)
+          and st.get("after_uncheck") == sy_chk.types_text([n for n in sy_chk.DEFAULT_TYPES if n != 1]) and st.get("all") == sy_chk.types_text(sy_chk.SYM_TYPES)
+          and st.get("origin") == sy_chk.types_text(sy_chk.DEFAULT_TYPES)),
+          "symetrie auto (#325), fenetre « Types permis » : une case par type (16 : toutes les symetries sauf Aucune), cases d'origine cochees, decocher ecrit le reglage, Tout cocher / Types d'origine aussi, une seule fenetre", str(st))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -7417,6 +7424,42 @@ def check_symetrie_auto() -> None:
     g2 = sy.GlitchAxis(seed=9)
     g2.update(0)
     check([g2.update(i) for i in range(1, 25)] == hops, "miroir glitch: reproductible (graine)")
+    # ---- types permis et moment du changement (#325)
+    from core import params_schema as ps_
+    check(sy.parse_types("1, 2;5,junk,99,0,-3,2.0") == (1, 2, 5) and sy.parse_types("") == () and sy.parse_types(None) == () and sy.types_text([5, 1, 1, 99]) == "1,5"
+          and sy.parse_types(sy.types_text(sy.SYM_TYPES)) == sy.SYM_TYPES and sy.DEFAULT_TYPES == (1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 16),
+          "symetrie auto: types permis lus d'un texte (entiers 1 a 16, doublons et bruit ignores), defaut = ceux des phases d'origine")
+    check(all(sy.pool_for(ph, sy.DEFAULT_TYPES) == sy.POOLS[ph] and sy.pool_for(ph, ()) == sy.POOLS[ph] and sy.pool_for(ph) == sy.POOLS[ph] for ph in sy.POOLS)
+          and sy.pool_for("groove", (3, 9)) == (3, 9) and sy.pool_for("groove", (1, 2)) == (1, 2) and sy.pool_for("groove", (3, 10)) == (3, 10) and sy.pool_for("peak", (10,)) == (10,),
+          "symetrie auto: types permis par defaut = pools d'origine (identiques) ; decocher exclut, un type hors phases vaut pour toutes, rien de la phase = tout ce qui est coche")
+
+    def run(seed, allowed=None, when="bar", drops_at=(), steps=160, phase="groove"):
+        sx, seen, d = sy.SymAuto(seed=seed), [], 0
+        for i in range(steps):
+            if i in drops_at:
+                d += 1
+            fr = sx.update(i * 0.5, i, phase, d, bars=1, fade=0.3, base_sym=3, base_seg=6, allowed=allowed, when=when)
+            seen.append((fr.a, fr.b))
+        return seen
+    check(run(11) == run(11, allowed=sy.DEFAULT_TYPES) == run(11, allowed=(), when="bar"),
+          "symetrie auto: sans reglage (types d'origine, a la mesure) la suite de symetries est exactement celle d'avant #325 (meme graine)")
+    only12 = {s for pair in run(12, allowed=(1, 2), steps=400) for s in pair} - {3}
+    check(only12 and only12 <= {1, 2}, "symetrie auto: avec seulement les miroirs coches, l'auto ne choisit jamais autre chose (hors la symetrie de depart)", str(only12))
+    ext = {s for pair in run(13, allowed=(3, 10), steps=400) for s in pair}
+    check(ext <= {3, 10} and 10 in ext, "symetrie auto: un type coche qui n'est dans aucune phase (nuage de clones) peut etre choisi", str(ext))
+    nodrop = run(14, when="drop", steps=240)
+    check(all(a == 3 and b == 3 for a, b in nodrop), "symetrie auto: moment = drop seulement : sans drop, la symetrie ne change jamais (240 temps)", str(set(nodrop)))
+    withdrop = run(14, when="drop", drops_at=(50,), steps=100)
+    check(all(p == (3, 3) for p in withdrop[:50]) and any(p[1] != 3 for p in withdrop[50:60]) and len({p[0] for p in withdrop[70:]}) == 1 and withdrop[-1][0] != 3,
+          "symetrie auto: moment = drop seulement : un drop change la symetrie, avec fondu, puis elle reste", str(withdrop[48:64]))
+    never = run(15, when="never", drops_at=(20, 60), steps=200)
+    check(all(a == 3 and b == 3 for a, b in never), "symetrie auto: moment = jamais : ni mesure ni drop ne la changent", str(set(never)))
+    bar = run(16, when="bar", drops_at=(), steps=100)
+    check(len({a for a, _ in bar}) > 1, "symetrie auto: moment = mesure (defaut) : elle change toute seule")
+    d = ps_.DEFAULT_PARAMS if hasattr(ps_, "DEFAULT_PARAMS") else {p.key: p.default for p in ps_.TABLE}
+    check(d["comp_auto_types"] == sy.types_text(sy.DEFAULT_TYPES) and d["comp_auto_when"] == "bar" and ps_.validate("comp_auto_when", "drop") == (True, "drop")
+          and not ps_.validate("comp_auto_when", "jamais")[0] and ps_.validate("comp_auto_types", "1,2")[0] and ps_.BY_KEY["comp_auto_types"].scope == "room",
+          "symetrie auto: reglages comp_auto_types / comp_auto_when dans la table (defaut = comportement d'avant, valeur inconnue refusee, portee salle comme comp_auto_bars)")
 
 
 def check_phase() -> None:
@@ -10684,6 +10727,44 @@ def gui_msg_steps(c, s, out) -> None:
                       "no_drop_msg": "Drop detecte" not in src and "DROP detecte" not in src, "geo": (geo0, geo1)}
 
 
+def gui_symtypes_steps(c, s, out) -> None:
+    """Symetrie auto (#325) : la fenetre « Types permis » ecrit `comp_auto_types` case par case, « Types d'origine » le remet, une seule fenetre."""
+    root, params = c["root"], s.params
+    fn = c["vj_ui"].get("sym_types_window")
+    if fn is None:
+        out["symtypes_gui"] = {"missing": True}
+        return
+    from core import symetrie as sy_
+    saved = params["comp_auto_types"]
+    params["comp_auto_types"] = sy_.types_text(sy_.DEFAULT_TYPES)
+    fn()
+    fn()                                                              # un second appel ne cree pas une deuxieme fenetre
+    root.update_idletasks()
+    wins = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel" and "types permis" in str(w.title())]
+    res = {"windows": len(wins)}
+    if wins:
+        win = wins[0]
+        boxes = [x for x in gg_walk(win) if x.winfo_class() == "Checkbutton"]
+        btns = {x.cget("text"): x for x in gg_walk(win) if x.winfo_class() == "Button"}
+        res["boxes"] = len(boxes)
+        res["checked"] = sum(1 for x in boxes if int(x.tk.globalgetvar(str(x.cget("variable")))) == 1)
+        boxes[0].invoke()                                               # decoche le premier type (miroir gauche)
+        res["after_uncheck"] = params["comp_auto_types"]
+        btns["Tout cocher"].invoke()
+        res["all"] = params["comp_auto_types"]
+        btns["Types d'origine"].invoke()
+        res["origin"] = params["comp_auto_types"]
+        win.destroy()
+    params["comp_auto_types"] = saved
+    out["symtypes_gui"] = res
+
+
+def gg_walk(widget):
+    yield widget
+    for ch in widget.winfo_children():
+        yield from gg_walk(ch)
+
+
 def gui_gpu_steps(c, s, out) -> None:
     """Barre des scenes : voyant du budget GPU (#318) : gris sans niveau, vert / orange / rouge selon `status["gpu_level"]`, largeur fixe."""
     root = c["root"]
@@ -12703,8 +12784,11 @@ def check_masters() -> None:
         lr_.draw(fbo, size, quiet, dict(base, holo_on=0.0, bg_master=0.0, logo_pulse=0.0, **kw), 1.0)
         return read_target(ctx, fbo, size).astype(int)
     # symetries vivantes (#267, lot 3) : un rendu neuf par essai, horloge pilotee par `t` (secondes), kicks / frappes / phase / drops injectes
-    def live_run(frames, **kw):
+    def live_run(frames, seed=None, **kw):
         rr = gl.Renderer(ctx, size, None)
+        if seed is not None:                                   # tirage de la symetrie auto reproductible (sinon : graine du systeme)
+            from core import symetrie as sym_mod
+            rr.sym_auto = sym_mod.SymAuto(seed=seed)
         rr.video_tex.write(grad.tobytes())
         out = []
         for i, (t_, st_) in enumerate(frames):
@@ -12729,6 +12813,17 @@ def check_masters() -> None:
           f"types {types} fondu {[round(m_, 2) for m_ in mixes]}")
     off = live_run(auto_frames, comp_sym=3, comp_auto=0.0)
     check(all(f.a == 3 and f.mix == 0.0 for _, f in off), "symetrie auto (#267): coupee, la symetrie reglee ne bouge jamais")
+    # types permis et moment du changement (#325), en pixels : le rendu relit les reglages a chaque image
+    only_mir = live_run(auto_frames, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0, comp_auto_types="1,2")
+    seen_m = {f.a for _, f in only_mir} | {f.b for _, f in only_mir}
+    never_ = live_run(auto_frames, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0, comp_auto_when="never")
+    drop_frames = [(t_, dict(st_, **{"hits": 0})) for t_, st_ in auto_frames]
+    check(seen_m <= {1, 2, 3} and seen_m != {3} and all(f.a == 3 and f.mix == 0.0 for _, f in never_) and np.array_equal(never_[-1][0], off[-1][0]),
+          "symetrie auto (#325): le rendu applique les types permis (miroirs seulement) et « jamais » (image identique a la symetrie fixe)", f"{sorted(seen_m)}")
+    default_ = live_run(auto_frames, seed=21, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0, comp_auto_types="1,2,3,4,5,6,7,8,9,12,13,16", comp_auto_when="bar")
+    plain_ = live_run(auto_frames, seed=21, comp_sym=3, comp_auto=1.0, comp_auto_bars=1, comp_fade=1.0)
+    check(len({f.a for _, f in plain_}) > 1 and all(np.array_equal(a_[0], b_[0]) and a_[1] == b_[1] for a_, b_ in zip(default_, plain_)),
+          "symetrie auto (#325): reglages par defaut = rendu d'avant, image pour image")
     kick_frames = [(0.0, {"beats": 0})] + [(0.1 * i, {"beats": 1}) for i in range(1, 16)]
     kk = live_run(kick_frames, comp_sym=4, comp_seg=6, comp_seg_kick=1.0)
     segs = [f.seg_a for _, f in kk]

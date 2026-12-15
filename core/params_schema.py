@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, halo_types, recording, routing, spout, sto_fields
+from core import audio_layers, halo_types, recording, routing, spout, sto_fields, symetrie
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -98,6 +98,10 @@ TABLE: tuple[Param, ...] = (
     _p("comp_auto", 0.0, 0.0, 1.0, scope="room", doc="Symetrie auto (#267) : 1 = le type change tout seul (a la mesure ou sur un drop), choisi selon la phase du morceau, avec un fondu ; la symetrie reglee sert de depart."),
     _p("comp_auto_bars", 4, 1, 16, scope="room", doc="Symetrie auto : nombre de mesures (4 temps) entre deux changements."),
     _p("comp_fade", 1.5, 0.2, 4.0, scope="room", doc="Symetrie auto : duree du fondu entre deux types, en secondes."),
+    _p("comp_auto_types", symetrie.types_text(symetrie.DEFAULT_TYPES), scope="room",
+       doc="Symetrie auto (#325) : types que l'auto a le droit d'utiliser, liste de valeurs de comp_sym separees par des virgules (defaut : ceux d'origine, 1,2,3,4,5,6,7,8,9,12,13,16). Un type decoche est exclu de toutes les phases ; un type coche que l'auto n'utilisait pas vaut pour toutes. Rien de coche = ceux d'origine."),
+    _p("comp_auto_when", "bar", choices=symetrie.WHEN_VALUES, scope="room",
+       doc="Symetrie auto (#325) : moment du changement : bar = a la mesure et sur un drop (comme avant), drop = sur un drop seulement, never = jamais (la symetrie de depart reste)."),
     _p("comp_seg_kick", 0.0, 0.0, 1.0, scope="room", doc="1 = le nombre de segments double sur chaque kick et revient avec l'enveloppe (kaleidoscopes)."),
     _p("comp_amount", 1.0, 0.0, 1.0, scope="room", doc="Intensite de la symetrie : 0 = image naturelle, 1 = symetrie pleine (melange des coordonnees, #267)."),
     _p("comp_logo_free", 0.0, 0.0, 1.0, scope="room", doc="1 = le logo reste hors symetrie (le fond se plie, le logo est dessine intact ; pixelisation, deformation et drop le touchent toujours, #267)."),

@@ -16,6 +16,7 @@ from core import highlights as core_hl
 from core import recording as core_rec
 from core import scenes
 from core import sessionlog
+from core import symetrie
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
 import json
@@ -529,6 +530,51 @@ def install(c):
             Tooltip(mb, "Symetrie appliquee a toute l'image (fond et logo, sauf si « Logo hors symetrie » est coche) : miroirs, papillon, kaleidoscopes "
                         "(rosace a centre reglable, deux centres, spirale), nid d'abeille, nuage de clones. Toutes se replient en miroir : pas de couture.")
 
+        def sym_types_window() -> None:
+            """Fenetre « Types permis » de la symetrie auto (#325) : une case par type, ecrit `comp_auto_types` (cocher / decocher prend effet tout de suite)."""
+            old = vj_ui.get("sym_types")
+            try:
+                if old is not None and old.winfo_exists():
+                    old.lift()
+                    return
+            except tk.TclError:
+                pass
+            win = vj_ui["sym_types"] = tk.Toplevel(root)
+            win.title("Symetrie auto : types permis")
+            win.configure(bg=a2w.GUI_PANEL_BG)
+            tk.Label(win, text="Types que la symetrie auto a le droit d'utiliser (tous les types, a toutes les phases).\nUn type decoche n'est jamais choisi ; rien de coche = les types d'origine.",
+                     justify="left", anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG).pack(padx=14, pady=(12, 6), anchor="w")
+            allowed = set(symetrie.parse_types(params.get("comp_auto_types", "")))
+            boxes: dict = {}
+
+            def write() -> None:
+                params["comp_auto_types"] = symetrie.types_text([v for v, var in boxes.items() if var.get()])
+
+            def preset(values) -> None:
+                for v, var in boxes.items():
+                    var.set(1 if v in values else 0)
+                write()
+
+            for title, items in SYM_GROUPS:
+                if not title:
+                    continue
+                box = tk.LabelFrame(win, text=title, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, bd=1)
+                box.pack(fill="x", padx=14, pady=3)
+                for text, value in items:
+                    var = tk.IntVar(value=1 if value in allowed else 0)
+                    boxes[value] = var
+                    tk.Checkbutton(box, text=text, variable=var, command=write, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, selectcolor=a2w.GUI_BG,
+                                   activebackground=a2w.GUI_PANEL_BG, activeforeground=a2w.GUI_FG).pack(side="left", padx=4)
+            bar = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
+            bar.pack(fill="x", padx=14, pady=(8, 12))
+            tk.Button(bar, text="Types d'origine", command=lambda: preset(symetrie.DEFAULT_TYPES), padx=10).pack(side="left")
+            tk.Button(bar, text="Tout cocher", command=lambda: preset(symetrie.SYM_TYPES), padx=10).pack(side="left", padx=6)
+            tk.Button(bar, text="Fermer", command=win.destroy, padx=14).pack(side="right")
+            win.bind("<Escape>", lambda e: win.destroy())
+            win.transient(root)
+
+        vj_ui["sym_types_window"] = sym_types_window
+
         # ---- Masters
         def fill_0(f) -> None:
             for i, args in enumerate((
@@ -750,6 +796,11 @@ def install(c):
                    row=6, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
             slider(f, (7, 0), "comp_auto_bars", "Mesures", 1, 16, 1, 1.0, "", 4, "Symetrie auto : nombre de mesures (4 temps) entre deux changements. Un drop change tout de suite.")
             slider(f, (7, 3), "comp_fade", "Fondu", 0.2, 4.0, 0.1, 1.0, " s", 1.5, "Symetrie auto : duree du fondu entre deux types, en secondes.", dec=1)
+            radios(f, "comp_auto_when", (("Mesure", "bar"), ("Drop seul", "drop"), ("Jamais", "never")), row=8, col=0, span=4,
+                   tip="Symetrie auto : moment du changement. Mesure = toutes les N mesures et sur un drop (comme avant) ; Drop seul = uniquement sur un drop ; "
+                       "Jamais = la symetrie de depart reste (l'auto ne change plus).")
+            sym_types_btn = button(f, "Types...", sym_types_window, row=8, column=4, columnspan=2, sticky="e", padx=6, pady=(2, 0))
+            Tooltip(sym_types_btn, "Choisir les types de symetrie que l'auto a le droit d'utiliser (exclure un type qui ne plait pas, ou en ajouter un hors des phases d'origine).")
             slider(f, (1, 3), "comp_pix", ui_name("fx.pixelate"), 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
             slider(f, (2, 3), "comp_trail", ui_name("fx.trails"), 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
             slider(f, (3, 0), "comp_warp", ui_name("fx.warp"), 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")

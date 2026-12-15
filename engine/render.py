@@ -802,7 +802,7 @@ class Renderer:
         if float(p["comp_auto"]) >= 0.5:
             phase = (state.get("phase") or {}).get("name")
             f = self.sym_auto.update(self._comp_t, beats, phase, int(p.get("drop_fx", 0)), bars=int(p["comp_auto_bars"]), fade=float(p["comp_fade"]),
-                                     base_sym=base_sym, base_seg=base_seg)
+                                     base_sym=base_sym, base_seg=base_seg, allowed=symetrie.parse_types(p["comp_auto_types"]), when=str(p["comp_auto_when"]))
         else:
             self.sym_auto.reset()
             f = symetrie.SymFrame(base_sym, base_sym, 0.0, base_seg, base_seg)
