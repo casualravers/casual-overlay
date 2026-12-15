@@ -44,6 +44,8 @@ class Routing:
         self._traced: set[str] = set()
         self._undo: list[dict[str, str]] = []                  # cartes d'avant chaque Auto map (#387), la plus recente en dernier
         self.seed_var: tk.StringVar | None = None
+        self._seed_typed = False                              # (#391) le champ Seed a ete modifie PAR L'UTILISATEUR depuis le dernier tirage (sinon la graine affichee est celle de l'appli)
+        self._seed_writing = False                            # l'appli ecrit elle-meme dans le champ : ce n'est pas une saisie
         self.automap_msg: tk.Label | None = None
 
     # --- donnee -------------------------------------------------------------------------------------------------------------------
@@ -93,16 +95,27 @@ class Routing:
             except tk.TclError:
                 self.undo_button = None
 
+    def _seed_edited(self, *_args) -> None:
+        """Toute ecriture dans le champ Seed qui ne vient pas de l'appli est une saisie (frappe, collage, `set` d'un test) : cette graine-la sera rejouee."""
+        if not self._seed_writing:
+            self._seed_typed = True
+
     def automap(self) -> None:
-        """Tire une source pour chaque ligne (core/routing.py, pondere) : la graine du champ Seed si elle est lisible, sinon une graine neuve (affichee)."""
+        """Tire une source pour chaque ligne (core/routing.py, pondere) : la graine du champ Seed si l'utilisateur l'a TAPEE (lisible), sinon une graine neuve (affichee).
+        Une graine affichee par l'appli n'est jamais rejouee au clic suivant (#391) : chaque clic donne une nouvelle carte ; pour reproduire une carte, on retape sa graine."""
         raw = str(_get(self.seed_var, "")).strip() if self.seed_var is not None else ""
-        seed = int(raw) if raw.isdigit() else random.randint(1, 99999)
+        seed = int(raw) if self._seed_typed and raw.isdigit() else random.randint(1, 99999)
         self._undo.append(self._map_now())
         del self._undo[:-rt.AUTOMAP_UNDO_MAX]
         table = rt.automap(seed)
         self._write_map(table)
         if self.seed_var is not None:
-            self.seed_var.set(str(seed))
+            self._seed_writing = True
+            try:
+                self.seed_var.set(str(seed))
+            finally:
+                self._seed_writing = False
+        self._seed_typed = False
         self._say(f"{len(table)} lines drawn")
 
     def undo(self) -> None:
@@ -211,6 +224,7 @@ class Routing:
         self.undo_button.pack(side="left", padx=(0, 10))
         tk.Label(bar, text=ui_name("route.seed"), fg=T.MUTED, font=T.FONT_SMALL).pack(side="left", padx=(0, 4))
         self.seed_var = tk.StringVar(value="")
+        self.seed_var.trace_add("write", self._seed_edited)
         tk.Entry(bar, textvariable=self.seed_var, width=7).pack(side="left", padx=(0, 10))
         self.automap_msg = tk.Label(bar, text="", fg=T.MUTED, font=T.FONT_SMALL, width=16, anchor="w")
         self.automap_msg.pack(side="left")
