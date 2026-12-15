@@ -405,10 +405,25 @@ class CurveWindow:
         self.readout = tk.Label(body, text=IDLE_TEXT, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w")
         self.readout.pack(fill="x")
 
-        # champs propres a chaque geste : un seul visible a la fois, dans un cadre de hauteur fixe (la fenetre ne change pas de taille)
-        lower = tk.Frame(body, bg=bg)                         # tout ce qui change d'un geste a l'autre : sa hauteur est celle du geste le plus haut (le vide reste en bas, #359)
+        # tout ce qui change d'un geste a l'autre est dans un bloc a hauteur fixe (celle du geste le plus haut) : le vide d'un geste court reste en bas (#359).
+        # Les outils de dessin (SHAPE, TOOLS, POINTS) sont en tete du bloc, juste sous le trace : ils ne bougent pas d'un geste a l'autre (sauf Phrase hit, ou ils sont remplaces par une note)
+        lower = tk.Frame(body, bg=bg)
         lower.pack(fill="x")
         self.lower = lower
+        # outils de dessin (formes, inverser...) ou, en Phrase hit, une note : meme principe de cadre a hauteur fixe
+        tstack = tk.Frame(lower, bg=bg)
+        tstack.pack(fill="x")
+        tstack.columnconfigure(0, weight=1)
+        for name in ("draw", "gate"):
+            f = tk.Frame(tstack, bg=bg)
+            f.grid(row=0, column=0, sticky="nsew")
+            self.tools[name] = f
+        self._build_tools(self.tools["draw"])
+        tk.Label(self.tools["gate"], text=GATE_NOTE, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W
+                 ).pack(fill="x", pady=(12, 0))
+        self.tool_stack = tstack
+
+        # champs propres a chaque geste : un seul visible a la fois, dans un cadre de hauteur fixe (la fenetre ne change pas de taille)
         stack = tk.Frame(lower, bg=bg)
         stack.pack(fill="x")
         stack.columnconfigure(0, weight=1)
@@ -424,18 +439,6 @@ class CurveWindow:
             self._build_evt(self.fields["evt"])
         self.field_stack = stack
 
-        # outils de dessin (formes, inverser...) ou, en Phrase hit, une note : meme principe de cadre a hauteur fixe
-        tstack = tk.Frame(lower, bg=bg)
-        tstack.pack(fill="x")
-        tstack.columnconfigure(0, weight=1)
-        for name in ("draw", "gate"):
-            f = tk.Frame(tstack, bg=bg)
-            f.grid(row=0, column=0, sticky="nsew")
-            self.tools[name] = f
-        self._build_tools(self.tools["draw"])
-        tk.Label(self.tools["gate"], text=GATE_NOTE, bg=bg, fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=CANVAS_W
-                 ).pack(fill="x", pady=(12, 0))
-        self.tool_stack = tstack
         if self.can_events:
             mstack = tk.Frame(lower, bg=bg)
             mstack.pack(fill="x")
