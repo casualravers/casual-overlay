@@ -18,6 +18,33 @@ LIBRARY_PATH = Path.home() / ".audio2wave" / "curve_library.json"
 NAME_MAX = 40
 
 
+def stairs_points(n: int, steps: int = 4, descending: bool = False) -> list[float]:
+    """Escalier (#383) : `n` points qui montent (ou descendent) par `steps` paliers egaux, de 0 a 1 (le dernier palier est a 1).
+    Le trace relie les points en ligne droite : une marche est donc raide sur UN intervalle de points, pas verticale. `steps` est ramene a 2..n."""
+    n = max(int(n), 2)
+    k = min(max(int(steps), 2), n)
+    levels = [min(i * k // n, k - 1) / (k - 1) for i in range(n)]
+    return [1.0 - v for v in levels] if descending else levels
+
+
+def pulses_points(n: int, pulses: int = 4, duty: float = 0.5) -> list[float]:
+    """Creneaux (#383) : `n` points qui alternent bas (0) / haut (1) par blocs nets, `pulses` creneaux par tour (au plus la moitie des points),
+    le haut occupant la part `duty` (0..1) de chaque creneau. Chaque creneau garde toujours un point haut ET un point bas (jamais une ligne plate)."""
+    n = max(int(n), 2)
+    p = min(max(int(pulses), 1), max(n // 2, 1))
+    duty = min(max(float(duty), 0.0), 1.0)
+    groups: dict[int, list[int]] = {}
+    for i in range(n):
+        groups.setdefault(i * p // n, []).append(i)
+    out = [0.0] * n
+    for idxs in groups.values():
+        m = len(idxs)
+        high = min(max(round(duty * m), 1), m - 1) if m >= 2 else 1
+        for rank, i in enumerate(idxs):
+            out[i] = 1.0 if rank < high else 0.0
+    return out
+
+
 def normalize_name(name) -> str:
     """Nom rogne, espaces fusionnes, 40 caracteres au plus ; "" s'il est vide."""
     return " ".join(str(name or "").split())[:NAME_MAX].strip()

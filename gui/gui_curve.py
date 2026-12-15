@@ -44,6 +44,8 @@ MOD_NOTE = "Phrase hit n'est pas module : un creneau reste net. La modulation ch
 LENGTH_CHOICES = (0.25, 0.5, 1.0, 2.0, 4.0)       # durees de l'enveloppe On event (secondes) ; core.automod accepte toute duree de 0,1 a 8 s
 GRID_CHOICES = (("beat", "1 per beat"), ("half", "2 per beat"), ("free", "Free"))   # aimantation des points a la grille des temps (Bars loop)
 POINT_CHOICES = (12, 24, 48)
+STAIRS_CHOICES = ((3, False), (4, False), (6, False), (8, False), (4, True))        # (marches, descendant) : menu « Stairs » de la rangee SHAPE (#383)
+PULSES_CHOICES = ((2, 0.5), (4, 0.5), (8, 0.5), (4, 0.25), (4, 0.75), (8, 0.25))      # (creneaux par tour, rapport cyclique) : menu « Pulses »
 HANDLE_MAX = 48                                  # au-dela, seule la poignee survolee est dessinee
 GATE_NOTE = "Phrase hit : rien a dessiner. Regle la phrase et la partie haute ci-dessus ; la zone haute est coloree sur le trace."
 CANVAS_W, CANVAS_H = 560, 200
@@ -626,6 +628,21 @@ class CurveWindow:
                          (ui_name("curve.square"), live.automate_curve_carre), (ui_name("curve.saw"), live.automate_curve_dents_de_scie),
                          (ui_name("curve.random"), live.automate_curve_aleatoire)):
             self._button(shapes, text, lambda fn=fn: self.set_points(fn(len(self.state["points"]))))
+        # Stairs et Pulses (#383) : deux menus dans la meme rangee (aucune rangee de plus, la fenetre ne grandit pas) ; choisir une entree pose la forme sur le nombre de points actuel.
+        self.shape_menus = {}
+        for key, choices, make, text_of, tip in (
+                ("stairs", STAIRS_CHOICES, lambda n, c: curvelib.stairs_points(n, c[0], c[1]), lambda c: f"{c[0]} steps" + (", down" if c[1] else ""),
+                 "Escalier : la courbe monte (ou descend) par paliers egaux. Choisis le nombre de marches."),
+                ("pulses", PULSES_CHOICES, lambda n, c: curvelib.pulses_points(n, c[0], c[1]), lambda c: f"{c[0]} pulses, {round(c[1] * 100)}%",
+                 "Creneaux : la courbe alterne entre bas et haut par blocs nets. Choisis le nombre de creneaux par tour et la part du haut.")):
+            mb = tk.Menubutton(shapes, text=ui_name("curve." + key) + " \u25be", relief="raised", padx=8)
+            mb.pack(side="left", padx=(0, 4))
+            menu = tk.Menu(mb, tearoff=0)
+            for choice in choices:
+                menu.add_command(label=text_of(choice), command=lambda c=choice, mk=make: self.set_points(mk(len(self.state["points"]), c)))
+            mb["menu"] = menu
+            self.Tooltip(mb, tip)
+            self.shape_menus[key] = mb
         tools = self._row(frame, ui_name("curve.tools").upper(), (8, 0))
         self.Tooltip(self._button(tools, ui_name("curve.invert"), lambda: self.set_points(invert_points(state["points"]))),
                      "Retourne la courbe : le haut devient le bas.")
