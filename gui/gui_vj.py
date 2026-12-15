@@ -33,6 +33,15 @@ def install(c):
     """Installe ce bloc dans la fenetre construite par `gl_gui.build_window` ; `c` donne les noms de la fenetre dont il depend."""
     from gl_gui import BANNER_FG, SCENE_COLOR, SHORTCUTS_HELP          # import tardif : gl_gui importe ce module
     Tooltip = c.Tooltip
+    automation = c.automation                # bouton de courbe des curseurs automatisables (#377) ; `auto_vars` : ce que le moteur ecrit, suivi par les curseurs
+    auto_vars = c.auto_vars
+    # Curseurs de l'onglet VJ qui ont une courbe (#377). Les onglets sont construits a la demande : les courbes sont donc enregistrees des le demarrage, dans des
+    # cadres invisibles, pour qu'une scene chargee avant l'ouverture de l'onglet garde ses courbes ; l'onglet n'ajoute que la case et le bouton qui les pilotent.
+    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_cx", "comp_cy", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum")
+    hidden_holders = tk.Frame(c.root)
+    for _key in VJ_AUTO_KEYS:
+        _label, _lo, _hi = gl.AUTOMATION_SPECS[_key][:3]
+        automation.register(tk.Frame(hidden_holders), _key, _label, _lo, _hi)
     a2w = c.a2w
     after = c.after
     ui_every = c.ui_every
@@ -103,6 +112,16 @@ def install(c):
         if key == "comp_pix":                                          # taille du bloc en pixels ecran (#277) : 2 x 4^curseur, de 2 a 8 px
             return "aucun" if value <= 0 else f"{2.0 * 4.0 ** (value / 100.0):.1f} px"
         return f"{value:.{dec}f}{unit}"
+
+    class FollowKnob:
+        """Pour `auto_vars` (#377) : recoit la valeur du reglage calculee par le moteur et met a jour le curseur de l'onglet (a l'echelle affichee) et son texte, sans
+        rien ecrire dans `params` (le moteur l'a deja fait)."""
+        def __init__(self, key, var, text, factor, dec, unit):
+            self.key, self.var, self.text, self.factor, self.dec, self.unit = key, var, text, factor, dec, unit
+
+        def set(self, value) -> None:
+            self.var.set(round(float(value) * self.factor, self.dec))
+            self.text.set(knob_text(self.key, float(self.var.get()), self.dec, self.unit))
 
     def block_view(raw: str) -> str:
         """Le texte d'un voyant, un element par ligne (un « | » = une ligne) ; « - » si rien a dire (#250)."""
@@ -462,8 +481,28 @@ def install(c):
             scale = tk.Scale(f, from_=lo, to=hi, resolution=step, orient="horizontal", showvalue=False, variable=var, length=96,
                              width=10, sliderlength=14, bd=0, highlightthickness=0, bg=a2w.GUI_PANEL_BG, command=moved)
             scale.grid(row=row, column=col + 1, sticky="ew")
-            tk.Label(f, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(
-                row=row, column=col + 2, sticky="e", padx=(2, 6))
+            if key in gl.AUTOMATION_SPECS:          # la courbe du reglage (#377) : un petit bouton a droite de la valeur, comme dans les autres onglets
+                cell = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+                cell.grid(row=row, column=col + 2, sticky="e", padx=(2, 6))
+                tk.Label(cell, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).pack(side="left")
+                st = automation.state[key]
+                holder = tk.Frame(cell, bg=a2w.GUI_PANEL_BG)
+                holder.pack(side="left", padx=(2, 0))
+
+                def toggled(st=st) -> None:
+                    if st["enabled"].get():
+                        st["start"] = time.monotonic()
+
+                check = tk.Checkbutton(holder, text="~", variable=st["enabled"], command=toggled)
+                check.pack(side="left")
+                Tooltip(check, "Fait varier ce reglage tout seul en suivant sa propre courbe (petite vague a cote) au lieu de le laisser fixe a la position du curseur.")
+                edit_btn = tk.Button(holder, text=automation.curve_label, padx=3, pady=0, command=lambda k=key: automation.open_editor(k))
+                edit_btn.pack(side="left", padx=(4, 0))
+                Tooltip(edit_btn, "Ouvre l'editeur de courbe pour CE reglage : glisse les points pour dessiner une forme libre, ou pars d'un preset, et regle sa propre vitesse.")
+                auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
+            else:
+                tk.Label(f, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(
+                    row=row, column=col + 2, sticky="e", padx=(2, 6))
             name.bind("<Double-Button-1>", lambda e, v=var, d=default: v.set(d))
             Tooltip(name, tip + " Double-clic sur le nom : valeur d'origine.")
             Tooltip(scale, tip)

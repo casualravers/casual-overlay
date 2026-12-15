@@ -251,6 +251,7 @@ def install(c):
         ab_holder = compact_scale(cz.parent, 0.0, 1.0, 0.01, ab_var, 120)
         ab_holder.grid(row=r_ab, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
         Tooltip(ab_holder, tip)
+        add_auto(cz, r_ab, key, ab_var)                  # courbe d'automation du reglage (#377)
         holo_ab_labels.append((ab_label, which))
         holo_ab_widgets += [ab_label, ab_holder]
 

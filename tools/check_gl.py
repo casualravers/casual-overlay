@@ -882,6 +882,7 @@ def check_gui() -> None:
             # automations: etat de l'editeur d'audio2wave -> params (synchro toutes les 200 ms)
             auto = c["automation"]
             out["auto_registered"] = set(auto.snapshot()) == set(gl.AUTOMATION_SPECS)        # snapshot(): types simples, pas de tk.Variable
+            out["auto_missing"] = sorted(set(gl.AUTOMATION_SPECS) - set(auto.snapshot()))[:30]
             edit = auto.capture()                                  # ecritures par l'API publique (capture / apply), pas par `.state`
             edit["bg_hue"]["enabled"] = False
             edit["logo_x"]["enabled"] = True
@@ -2081,7 +2082,7 @@ def check_gui() -> None:
     check(isinstance(cm_, tuple) and cm_[5] == ("s", None, 4.0, 0.0) and cm_[6] == ("bars", 2.0, 1.0, {"phrase": 4, "last": 1.0}, "gate"),
           "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
-          f"{out.get('compact_buttons')} boutons")
+          f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")
@@ -13041,7 +13042,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 55 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338), coupees par defaut
+    check(len(specs) == 108 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -13119,6 +13120,28 @@ def check_automation() -> None:
         core_params.PARAMS_PATH = original
 
 
+def check_automation_couverture() -> None:
+    """Garde-fou (#377, pur) : chaque reglage numerique borne est automatisable OU a une raison de ne pas l'etre ; un futur reglage ne peut pas etre oublie."""
+    print("-- automations : tous les curseurs continus ont une courbe, les autres une raison (pur)")
+    from core import automation as au_
+    from core import params_schema as ps_
+    bounded = [p.key for p in ps_.TABLE if p.lo is not None and p.hi is not None and not p.choices]
+    specs, non = au_.AUTOMATION_SPECS, au_.NON_AUTOMATABLE
+    unknown = [k for k in bounded if k not in specs and k not in non and not k.startswith(("fx_int", "fxl_int"))]
+    check(not unknown, "chaque reglage numerique borne est dans AUTOMATION_SPECS ou dans NON_AUTOMATABLE (avec sa raison)", ", ".join(unknown[:8]))
+    both = sorted(set(specs) & set(non))
+    stale = [k for k in non if k not in ps_.BY_KEY]
+    check(not both and not stale and all(isinstance(r, str) and len(r) > 10 for r in non.values()),
+          "aucun reglage a la fois automatise et exclu, aucune exclusion pour un reglage disparu, chaque raison est un vrai texte", f"{both[:4]} {stale[:4]}")
+    outside = [k for k, s in specs.items() if k in ps_.BY_KEY and not (ps_.BY_KEY[k].lo <= s[1] < s[2] <= ps_.BY_KEY[k].hi)]
+    check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
+    default = au_.default_automation()
+    on = sorted(k for k, e in default.items() if e["enabled"])
+    check(len(on) == 24 and len(specs) == 108, "les automations de #377 sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check("master" in non and "hue_master" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non,
+          "masters (#378), limiteur du strobe, latence et phases du morceau restent exclus")
+
+
 def check_automation_plage() -> None:
     """Courbes d'automation sur toute la plage du curseur (0 a 100 %), anciennes courbes converties a l'identique (pur)."""
     print("-- automations : de 0 a 100 % du curseur, presets d'avant intacts (pur)")
@@ -13129,6 +13152,14 @@ def check_automation_plage() -> None:
     here = Path(__file__).resolve().parent.parent
     src = "".join(path.read_text(encoding="utf-8") for path in sorted((here / "gui").glob("gui_*.py")))
     sliders = {m.group(1): (float(m.group(2)), float(m.group(3))) for m in re.finditer(r'param_slider\(\w+, (?:"[^"]*"|ui_name\("[^"]*"\)), "(\w+)", ([-\d.]+), ([-\d.]+),', src)}
+    # (#377) autres constructeurs de curseurs : une ligne de tuples (« libelle », « cle », bas, haut, pas, ...) qui passe par param_slider, et l'aide `slider` de l'onglet VJ (bas, haut, pas, facteur : la plage du
+    # reglage est celle du curseur divisee par le facteur) ; les deux options du halo (A, B) sont dessinees a la main, de 0 a 1
+    for m in re.finditer(r'\("[^"]*", "(\w+)", ([-\d.]+), ([-\d.]+), [-\d.]+,', src):
+        sliders.setdefault(m.group(1), (float(m.group(2)), float(m.group(3))))
+    for m in re.finditer(r'slider\(f, (?:\(\d+, \d+\)|\d+), "(\w+)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
+        sliders.setdefault(m.group(1), (round(float(m.group(2)) / float(m.group(4)), 6), round(float(m.group(3)) / float(m.group(4)), 6)))
+    sliders.setdefault("holo_a", (0.0, 1.0))
+    sliders.setdefault("holo_b", (0.0, 1.0))
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
     lists = [k for k in au_.AUTOMATION_SPECS if k.startswith(("fx_int", "fxl_int"))]
     check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists)
@@ -20814,7 +20845,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -20827,7 +20858,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )
