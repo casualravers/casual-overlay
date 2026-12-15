@@ -719,6 +719,127 @@ vec4 dissolve_blocks(vec2 q, vec4 c) {
     return c * on;
 }
 
+
+// ---- Styles de la fonte (#381, prototype) : 0 = acide (d'origine, plus bas), 1 = cire, 2 = glitch, 3 = cendre. Chaque style rend le logo seul (texture) :
+// l'integration finale les fera passer par le meme chemin que le reste de `logo_at` (remplissage, vague, cellules).
+uniform float u_melt_style;
+const vec3 MELT_INK = vec3(0.08, 0.06, 0.20);
+
+vec4 melt_tex(vec2 q) {
+    float inb = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+    vec4 c = textureLod(u_logo, clamp(q, 0.0, 1.0), 0.0);
+    c.rgb *= mix(1.0, c.a, u_logo_straight);
+    return c * inb;
+}
+
+// Trait fin (environ 1,5 pixel) le long du bord de ce qui est dessine : le bord est ferme par la couleur d'encre, comme les cellules.
+vec2 melt_px() {
+    return vec2(1.5 / (2.0 * u_logo_rect.z * u_res.x), 1.5 / (2.0 * u_logo_rect.w * u_res.y));
+}
+
+// --- CIRE : chaque colonne a sa coulee ; le bord bas des lettres s'allonge en goutte qui s'amincit puis finit en bulbe.
+vec4 melt_wax_at(vec2 q) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    float xs = q.x * ar * 16.0 * u_melt_scale;
+    float id = floor(xs);
+    float fx = fract(xs) - 0.5;
+    float h1 = chash(vec2(id, 1.7));
+    float h2 = chash(vec2(id, 5.3));
+    float len = u_melt * (0.06 + 0.55 * h1 * h1);
+    vec4 best = melt_tex(q);
+    float drip = 0.0;
+    float sway = (h2 - 0.5) * 0.18;
+    for (int k = 1; k <= 6; k++) {
+        float t = float(k) / 6.0;
+        float w = 0.30 + 0.55 * (1.0 - t) + 0.22 * smoothstep(0.78, 1.0, t);       // s'amincit, puis le bulbe de la goutte
+        float m = 1.0 - smoothstep(0.5 * w - 0.05, 0.5 * w, abs(fx - sway * t));
+        vec4 s = melt_tex(vec2(q.x, q.y - len * t)) * m;
+        if (s.a > best.a + 0.02) {
+            best = s;
+            drip = 1.0;
+        }
+    }
+    float shine = (1.0 - smoothstep(0.0, 0.14, abs(fx + 0.12))) * 0.30;
+    best.rgb += best.a * shine * drip;                                  // le reflet ne se pose que sur les gouttes
+    return best;
+}
+vec4 melt_wax(vec2 q) {
+    vec4 b = melt_wax_at(q);
+    vec2 e = melt_px();
+    float lo = min(min(melt_wax_at(q + vec2(e.x, 0.0)).a, melt_wax_at(q - vec2(e.x, 0.0)).a), min(melt_wax_at(q + vec2(0.0, e.y)).a, melt_wax_at(q - vec2(0.0, e.y)).a));
+    float edge = clamp((b.a - lo) * 1.6, 0.0, 1.0);
+    return vec4(mix(b.rgb, MELT_INK * b.a, edge), b.a);
+}
+
+// --- GLITCH : bandes horizontales qui glissent, separation des canaux rouge / bleu, quelques bandes eteintes ; ca bouge par pas.
+vec4 melt_glitch_at(vec2 q, float ch) {
+    float rows = 22.0 * u_melt_scale;
+    float rid = floor(q.y * rows);
+    float tt = floor(u_melt_t * 1.5);
+    float hh = chash(vec2(rid, tt));
+    float act = step(0.62 - 0.40 * u_melt, hh);
+    float sh = (chash(vec2(rid, tt + 9.0)) - 0.5) * 0.36 * u_melt * act;
+    float gone = step(0.93 - 0.18 * u_melt, chash(vec2(rid, tt + 3.0))) * act;                // une bande de temps en temps disparait
+    return melt_tex(vec2(q.x - sh - ch * 0.025 * u_melt * act, q.y)) * (1.0 - gone);
+}
+vec4 melt_glitch_full(vec2 q) {
+    vec4 r = melt_glitch_at(q, 1.0);
+    vec4 g = melt_glitch_at(q, 0.0);
+    vec4 b = melt_glitch_at(q, -1.0);
+    float a = max(r.a, max(g.a, b.a));
+    vec3 rgb = vec3(r.r, g.g, b.b);
+    rgb = min(rgb, vec3(a));
+    return vec4(rgb, a);
+}
+vec4 melt_glitch(vec2 q) {
+    vec4 b = melt_glitch_full(q);
+    vec2 e = melt_px();
+    float lo = min(min(melt_glitch_full(q + vec2(e.x, 0.0)).a, melt_glitch_full(q - vec2(e.x, 0.0)).a), min(melt_glitch_full(q + vec2(0.0, e.y)).a, melt_glitch_full(q - vec2(0.0, e.y)).a));
+    float edge = clamp((b.a - lo) * 1.6, 0.0, 1.0);
+    float scan = 1.0 - 0.10 * step(0.5, fract(q.y * 90.0)) * smoothstep(0.0, 0.5, u_melt);
+    return vec4(mix(b.rgb, MELT_INK * b.a, edge) * scan, b.a);
+}
+
+// --- CENDRE : le logo se consume du bas vers le haut ; les carres se retrecissent, prennent la couleur de la braise puis noircissent.
+vec4 melt_ash(vec2 q) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (34.0 * u_melt_scale);
+    vec2 v = q * sc;
+    vec2 id = floor(v);
+    vec2 f = fract(v) - 0.5;
+    float h = chash(id);
+    float b = clamp(u_melt * 2.1 - (0.70 * (1.0 - q.y) + 0.30 * h), 0.0, 1.0);          // avancement de la combustion de cette case
+    vec4 orig = melt_tex(q);
+    float e = cells_edge(v, sc, 0.9);                                                        // la silhouette restante est fermee par un trait
+    orig.rgb = mix(orig.rgb, MELT_INK * orig.a, e);
+    if (b <= 0.001) {
+        return orig;
+    }
+    float sz = 0.5 * (1.0 - smoothstep(0.30, 1.0, b));
+    vec2 jit = (vec2(chash(id + 3.1), chash(id + 7.7)) - 0.5) * 0.35 * b;
+    float d = max(abs(f.x - jit.x), abs(f.y - jit.y));
+    float body = 1.0 - smoothstep(sz - 0.04, sz, d);
+    vec4 cc = melt_tex((id + 0.5) / sc);
+    vec3 col = cc.a > 0.004 ? cc.rgb / cc.a : vec3(1.0);
+    vec3 ember = mix(col, u_melt_color * 1.15, smoothstep(0.05, 0.55, b));
+    ember = mix(ember, vec3(0.12, 0.10, 0.14), smoothstep(0.65, 1.0, b));
+    float rim = smoothstep(sz - 0.14, sz - 0.06, d) * body;
+    vec3 rgb = mix(ember, MELT_INK, rim * 0.85);
+    float a = body * smoothstep(0.1, 0.5, cc.a);
+    vec4 blocks = vec4(rgb * a, a);
+    return mix(orig, blocks, smoothstep(0.0, 0.12, b));
+}
+
+vec4 melt_variant(vec2 q) {
+    if (u_melt_style > 2.5) {
+        return melt_ash(q);
+    }
+    if (u_melt_style > 1.5) {
+        return melt_glitch(q);
+    }
+    return melt_wax(q);
+}
+
 vec4 logo_at(vec2 p) {
     vec2 d = p - u_logo_rect.xy;
     if (u_logo_cs.y != 0.0) {
@@ -727,6 +848,9 @@ vec4 logo_at(vec2 p) {
     }
     vec2 q = d / (2.0 * u_logo_rect.zw) + 0.5;
     float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+    if (u_melt_style > 0.5 && u_melt > 0.001 && inside > 0.5) {
+        return melt_variant(q);
+    }
     float n = 1.0;
     if (u_melt > 0.001 && inside > 0.5) {
         n = melt_field(q);

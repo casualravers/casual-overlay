@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from core import cell_styles
+from core import melt_styles
 from core import sessionlog
 from core import symetrie
 from core import doodles
@@ -1502,6 +1503,7 @@ class Renderer:
         self._set(sp, "u_melt_edge", max(float(p["melt_edge"]), 0.0))
         self._set(sp, "u_melt_color", hex_to_rgb(p["melt_color"], DEFAULT_PARAMS["melt_color"]))
         self._set(sp, "u_melt_t", self._melt_clock)
+        self._set(sp, "u_melt_style", float(melt_styles.index(p["melt_style"])))
         # Cellules du logo: derive integree (changer la vitesse ne fait pas sauter les gouttes).
         c_react = max(float(p["cell_react"]), 0.0)
         cell_au = line("lg_cells", lg_au)
