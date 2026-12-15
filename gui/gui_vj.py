@@ -17,6 +17,7 @@ from core import recording as core_rec
 from core import scenes
 from core import sessionlog
 from core import symetrie
+from core.controls import MASTER_AUTOMATION_KEYS
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
 import json
@@ -37,7 +38,7 @@ def install(c):
     auto_vars = c.auto_vars
     # Curseurs de l'onglet VJ qui ont une courbe (#377). Les onglets sont construits a la demande : les courbes sont donc enregistrees des le demarrage, dans des
     # cadres invisibles, pour qu'une scene chargee avant l'ouverture de l'onglet garde ses courbes ; l'onglet n'ajoute que la case et le bouton qui les pilotent.
-    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_cx", "comp_cy", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum")
+    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_cx", "comp_cy", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum", *MASTER_AUTOMATION_KEYS)
     hidden_holders = tk.Frame(c.root)
     for _key in VJ_AUTO_KEYS:
         _label, _lo, _hi = gl.AUTOMATION_SPECS[_key][:3]
@@ -187,6 +188,13 @@ def install(c):
                         text.set(want)
                 except tk.TclError:
                     pass
+        for key, (name, base) in vj_ui.get("master_names", {}).items():       # (#378) un point devant le nom d'un master qui bouge tout seul
+            try:
+                want = ("\u25cf " if automation.state[key]["enabled"].get() else "") + base
+                if name.cget("text") != want:
+                    name.configure(text=want)
+            except (tk.TclError, KeyError):
+                pass
         bpm = vj_ui.get("bpm")
         if bpm is not None:
             try:
@@ -437,8 +445,9 @@ def install(c):
         nb.pack(fill="both", expand=True, padx=2, pady=(2, 0))
         skin.tab_bar(nb)            # les onglets occupent toute la largeur (#280)
         knobs: list = []
+        master_names: dict = {}                 # (#378) cle du master -> (libelle de son curseur, nom de base) : un point devant le nom quand sa courbe tourne
         vars_: dict = {}
-        vj_ui["knobs"], vj_ui["vars"] = knobs, vars_
+        vj_ui["knobs"], vj_ui["vars"], vj_ui["master_names"] = knobs, vars_, master_names
 
         pending: dict = {}                                  # onglet -> fonction qui le remplit (a la premiere selection : le panneau est cher a habiller)
 
@@ -481,7 +490,7 @@ def install(c):
             scale = tk.Scale(f, from_=lo, to=hi, resolution=step, orient="horizontal", showvalue=False, variable=var, length=96,
                              width=10, sliderlength=14, bd=0, highlightthickness=0, bg=a2w.GUI_PANEL_BG, command=moved)
             scale.grid(row=row, column=col + 1, sticky="ew")
-            if key in gl.AUTOMATION_SPECS:          # la courbe du reglage (#377) : un petit bouton a droite de la valeur, comme dans les autres onglets
+            if key in gl.AUTOMATION_SPECS and key not in MASTER_AUTOMATION_KEYS:          # la courbe du reglage (#377) ; celle des masters a sa fenetre (#378) : un petit bouton a droite de la valeur, comme dans les autres onglets
                 cell = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
                 cell.grid(row=row, column=col + 2, sticky="e", padx=(2, 6))
                 tk.Label(cell, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).pack(side="left")
@@ -503,6 +512,9 @@ def install(c):
             else:
                 tk.Label(f, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(
                     row=row, column=col + 2, sticky="e", padx=(2, 6))
+            if key in MASTER_AUTOMATION_KEYS:        # (#378) le curseur suit la courbe du master, et un point devant son nom dit qu'elle tourne
+                auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
+                master_names[key] = (name, label)
             name.bind("<Double-Button-1>", lambda e, v=var, d=default: v.set(d))
             Tooltip(name, tip + " Double-clic sur le nom : valeur d'origine.")
             Tooltip(scale, tip)
@@ -614,6 +626,73 @@ def install(c):
 
         vj_ui["sym_types_window"] = sym_types_window
 
+        MASTER_BAR_W = 120                          # largeur du voyant de valeur (px)
+        MASTER_AUTO_ROWS = (("react_master", "Reac"), ("overlay_master", "Overlay"), ("bg_master", ui_name("ui.background")),
+                            ("hue_master", ui_name("fx.hue")), ("fx_master", "Effets"))
+
+        def master_auto_window() -> None:
+            """Fenetre « Master automations » (#378) : une ligne par master (case ~, bouton de courbe, valeur en direct). L'onglet Masters ne change pas, il garde son
+            seul bouton « Auto... » ; une seule fenetre a la fois (la rappeler la remet devant), Echap la ferme."""
+            old = vj_ui.get("master_auto")
+            try:
+                if old is not None and old.winfo_exists():
+                    old.lift()
+                    return
+            except tk.TclError:
+                pass
+            win = vj_ui["master_auto"] = tk.Toplevel(root)
+            win.title("Master automations")
+            win.configure(bg=a2w.GUI_PANEL_BG)
+            tk.Label(win, text="Chaque master peut suivre sa propre courbe. Elles restent quand une scene change, se rappellent avec les memoires de masters,\n"
+                               "et la panique (X) les coupe. Le tempo reste manuel, tap ou auto.", justify="left", anchor="w", bg=a2w.GUI_PANEL_BG,
+                     fg=a2w.GUI_MUTED_FG).pack(padx=14, pady=(12, 6), anchor="w")
+            grid = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
+            grid.pack(padx=14, pady=(0, 6), anchor="w")
+            live: dict = {}
+            for r, (key, name) in enumerate(MASTER_AUTO_ROWS):
+                st = automation.state[key]
+                lo, hi = gl.AUTOMATION_SPECS[key][1:3]
+                tk.Label(grid, text=name, width=12, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG).grid(row=r, column=0, sticky="w", padx=(0, 6), pady=2)
+
+                def toggled(st=st) -> None:
+                    if st["enabled"].get():
+                        st["start"] = time.monotonic()
+
+                check = tk.Checkbutton(grid, text="~", variable=st["enabled"], command=toggled)
+                check.grid(row=r, column=1)
+                Tooltip(check, "Fait varier ce master tout seul en suivant sa propre courbe. La panique (X) coupe cette case.")
+                edit = tk.Button(grid, text=automation.curve_label, padx=3, pady=0, command=lambda k=key: automation.open_editor(k))
+                edit.grid(row=r, column=2, padx=(4, 10))
+                Tooltip(edit, "Ouvre l'editeur de courbe de ce master : forme libre ou preset, vitesse en secondes ou en mesures.")
+                bar = tk.Canvas(grid, width=MASTER_BAR_W, height=10, bg=a2w.GUI_BG, highlightthickness=0)
+                bar.grid(row=r, column=3, padx=(0, 6))
+                shown = tk.StringVar(value="")
+                tk.Label(grid, textvariable=shown, width=8, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(row=r, column=4)
+                live[key] = (bar, shown, lo, hi)
+
+            def tick() -> None:
+                try:
+                    if not win.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                for key, (bar, shown, lo, hi) in live.items():
+                    value = float(params.get(key, lo))
+                    frac = min(max((value - lo) / (hi - lo), 0.0), 1.0)
+                    bar.delete("all")
+                    bar.create_rectangle(0, 0, int(MASTER_BAR_W * frac), 10, fill=SCENE_COLOR, width=0)
+                    shown.set(f"{value:.0f}\u00b0" if key == "hue_master" else f"{value * 100:.0f} %")
+                win.after(150, tick)
+
+            tick()
+            bar_row = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
+            bar_row.pack(fill="x", padx=14, pady=(4, 12))
+            tk.Button(bar_row, text="Fermer", command=win.destroy, padx=14).pack(side="right")
+            win.bind("<Escape>", lambda e: win.destroy())
+            win.transient(root)
+
+        vj_ui["master_auto_window"] = master_auto_window
+
         # ---- Masters
         def fill_0(f) -> None:
             for i, args in enumerate((
@@ -641,6 +720,11 @@ def install(c):
                          "disparaissent. Avec « Temps 1 auto », le 1 se pose aussi tout seul (reprise des kicks, drop) ; ton appui reste prioritaire.")
             bpm = vj_ui["bpm"] = tk.Label(f, text="\u2014 BPM", width=BPM_LABEL_W, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)   # largeur fixe : \u00ab -- BPM \u00bb et \u00ab 120 BPM auto  1 auto (reprise) \u00bb ne decalent pas l'onglet
             bpm.grid(row=3, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+            auto_btn = button(f, "Auto...", master_auto_window, row=3, column=5, sticky="e", padx=6, pady=(3, 0))
+            auto_btn.configure(width=7)                          # largeur fixe : rien ne bouge (#378)
+            vj_ui["master_auto_btn"] = auto_btn
+            Tooltip(auto_btn, "Ouvre la fenetre des automations des masters : une courbe par master (Reac, Overlay, Background, Hue, Effets), "
+                              "sauvegardee avec la salle et les memoires de masters. Le tempo reste manuel, tap ou auto.")
             toggle(f, "bpm_auto", "Tempo auto", "Le master du tempo suit le BPM detecte a partir des kicks (120 BPM = 100 %). "
                                                  "Il faut des kicks reguliers : sans BPM fiable, le tempo ne bouge pas.",
                    row=4, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
@@ -913,6 +997,9 @@ def install(c):
                     scene_msg.set(f"Memoire {i + 1} vide : clique Sauver puis une memoire (ou clic droit)")
                     return
                 params.update(slot["values"])
+                if slot.get("automation"):                  # (#378) les courbes des cinq masters reviennent avec la memoire
+                    params["_automation"] = {**params.get("_automation", {}), **slot["automation"]}
+                    automation.apply(slot["automation"])
                 for key in ("build",):
                     params[key] = 0.0
                 sync_master_panel()
@@ -1170,6 +1257,11 @@ def install(c):
         """PANIQUE : coupe effets, strobe, montee, composition, teinte, mode silence ; masters remis a 100 % ; le VJ se met en pause et le
         verrou saute (la main est rendue). Les medias, le fond et le logo ne sont pas touches."""
         changed = gl.panic(params)
+        for key in MASTER_AUTOMATION_KEYS:                 # (#378) le ~ de l'editeur l'emporte sur params (recopie toutes les 200 ms) : on le coupe aussi
+            try:
+                automation.state[key]["enabled"].set(False)
+            except (tk.TclError, KeyError):
+                pass
         build_ui["t0"] = None
         vj["running"] = False
         s.lock_resume = False

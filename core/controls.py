@@ -94,6 +94,11 @@ def spectral_hue(bass: float, high: float) -> float:
     return SPECTRUM_HUE_COLD * high / (high + bass + 0.08)
 
 
+# Les masters dont on peut dessiner la courbe (#378) : sauvegardes avec la SALLE et leurs memoires de masters (jamais avec une scene ni un preset) ; la panique coupe leur `~`.
+# Defini ici (et re-exporte par `automation`) parce que `automation` importe ce module : l'inverse ferait une boucle.
+MASTER_AUTOMATION_KEYS: tuple[str, ...] = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master")
+
+
 def panic(params: dict) -> list[str]:
     """Remet a zero ce qui deforme, masque ou fait clignoter l'image. Rend la liste des reglages qui ont change (pour le journal)."""
     changed: list[str] = []
@@ -112,6 +117,13 @@ def panic(params: dict) -> list[str]:
     params["strobe_hits"] = int(params.get("strobe_hits", 0))                       # pas d'eclair en attente
     params["foudre_clear"] = int(params.get("foudre_clear", 0)) + 1                 # la foudre en cours est videe
     params["drop_clear"] = int(params.get("drop_clear", 0)) + 1                     # l'impact du Drop en cours est coupe net
+    state = params.get("_automation")                                              # (#378) les masters automatises cessent de bouger tout seuls
+    if isinstance(state, dict):
+        cut = {key: {**state[key], "enabled": False} for key in MASTER_AUTOMATION_KEYS if isinstance(state.get(key), dict) and state[key].get("enabled")}
+        if cut:
+            params["_automation"] = {**state, **cut}                               # remplacement atomique : le fil GL ne voit jamais un etat a moitie ecrit
+            changed.extend(f"auto:{key}" for key in cut)
+    params["panic_n"] = int(params.get("panic_n", 0)) + 1                           # la GUI coupe alors aussi le ~ de l'editeur (qui l'emporte sur params)
     return changed
 
 
