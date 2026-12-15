@@ -350,11 +350,205 @@ float ctri(float x) {
     return abs(fract(x) * 2.0 - 1.0);       // onde triangulaire 0..1..0, bon marche
 }
 
+
+uniform float u_cell_style;   // style des cellules (core/cell_styles.py) : 0 = bulles (d'origine), 1 = vitrail, 2 = noyaux, 3 = nid d'abeille
+
+// Contour de la silhouette du logo (#380) : une cellule coupee par le bord d'une lettre doit etre fermee par un trait, comme les autres bords.
+// `v` = position en cases, `w` = epaisseur en cases ; 1 sur la bande du logo la plus proche du dehors, 0 ailleurs.
+float cells_edge(vec2 v, vec2 sc, float w) {
+    float here = textureLod(u_logo, clamp(v / sc, 0.0, 1.0), 0.0).a;
+    float lo = here;
+    for (int k = 0; k < 8; k++) {
+        float ang = float(k) * 0.7853982;
+        vec2 d = vec2(cos(ang), sin(ang)) * w;
+        vec2 uvn = (v + d) / sc;                                               // hors de la texture = vide : un logo qui touche le bord de son image est cerne aussi
+        float inb = step(0.0, uvn.x) * step(uvn.x, 1.0) * step(0.0, uvn.y) * step(uvn.y, 1.0);
+        lo = min(lo, textureLod(u_logo, clamp(uvn, 0.0, 1.0), 0.0).a * inb);
+    }
+    return clamp((here - lo) * 1.6, 0.0, 1.0);
+}
+
+// --- Style 1 : VITRAIL. Cellules polygonales (frontieres de Voronoi) separees par un plomb sombre qui s'epaissit avec la decomposition.
+vec4 cells_glass(vec2 q, vec4 c) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
+    vec2 v = q * sc;
+    vec2 ci = floor(v);
+    vec2 mid = 0.5 * sc;
+    float D = u_cell;
+    float d1 = 9.0;
+    float d2 = 9.0;
+    vec2 s1 = v;
+    vec2 c1 = v;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 id = ci + vec2(float(i), float(j));
+            vec3 hh = chash3(id);
+            vec2 s = id + 0.5 + 0.8 * (hh.xy - 0.5);
+            float h1 = hh.z;
+            float h2 = fract(h1 * 7.31 + hh.x * 3.77 + hh.y * 1.93);
+            vec2 wob = vec2(ctri(u_cell_t * (0.5 + h1) + h2), ctri(u_cell_t * (0.45 + h2) + h1)) * 2.0 - 1.0;
+            vec2 out_dir = (s - mid) / max(length(s - mid), 0.001);
+            vec2 ctr = s + D * (0.16 * wob + 0.10 * out_dir);
+            float dd = length(v - ctr);
+            if (dd < d1) {
+                d2 = d1;
+                d1 = dd;
+                s1 = s;
+                c1 = ctr;
+            } else if (dd < d2) {
+                d2 = dd;
+            }
+        }
+    }
+    float lead = 0.05 + 0.20 * D * (0.6 + 0.5 * min(max(u_cell_fusion, 0.2), 1.2));
+    float fill = smoothstep(lead, lead + 0.07, d2 - d1);
+    vec2 qs = (s1 + (v - c1)) / sc;
+    float in_logo = step(0.0, qs.x) * step(qs.x, 1.0) * step(0.0, qs.y) * step(qs.y, 1.0);
+    vec4 piece = textureLod(u_logo, clamp(qs, 0.0, 1.0), 0.5);
+    piece.rgb *= mix(1.0, piece.a, u_logo_straight);
+    piece *= in_logo;
+    vec4 cc = textureLod(u_logo, clamp(s1 / sc, 0.0, 1.0), 3.0);
+    cc.rgb *= mix(1.0, cc.a, u_logo_straight);
+    vec3 own_col = piece.a > 0.02 ? piece.rgb / piece.a : vec3(1.0);
+    vec3 flat_col = cc.a > 0.004 ? cc.rgb / cc.a : own_col;
+    vec3 col = mix(own_col, flat_col, u_cell_flat);
+    float tone = 1.08 - 0.34 * smoothstep(0.0, 0.7, d1);
+    vec4 cellc = vec4(col * tone * piece.a, piece.a);
+    float leadA = (1.0 - fill) * max(piece.a, c.a);
+    vec4 res = cellc * fill + vec4(u_cell_ink * leadA, leadA);
+    float rim = cells_edge(v, sc, 0.12) * c.a;                              // le bord des lettres est ferme par le meme plomb
+    res.rgb = mix(res.rgb, u_cell_ink * max(res.a, rim * c.a), rim);
+    res.a = max(res.a, rim * c.a);
+    return mix(c, res, D);
+}
+
+// --- Style 2 : NOYAUX. Cellules vivantes, lisibles de loin : corps plein, membrane epaisse (teinte plus sombre de la cellule), gros noyau qui bat et derive, un reflet.
+vec4 cells_nuclei(vec2 q, vec4 c) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
+    vec2 v = q * sc;
+    vec2 ci = floor(v);
+    vec2 mid = 0.5 * sc;
+    float D = u_cell;
+    float Rb = 0.78 * min(max(u_cell_fusion, 0.2), 1.2) * (1.0 - 0.20 * D);
+    float best = 1.0;
+    vec2 best_seed = v;
+    vec2 best_ctr = v;
+    float best_h = 0.0;
+    float best_rad = 1.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 id = ci + vec2(float(i), float(j));
+            vec3 hh = chash3(id);
+            vec2 s = id + 0.5 + 0.68 * (hh.xy - 0.5);
+            float h1 = hh.z;
+            float h2 = fract(h1 * 7.31 + hh.x * 3.77 + hh.y * 1.93);
+            vec2 wob = vec2(ctri(u_cell_t * (0.5 + h1) + h2), ctri(u_cell_t * (0.45 + h2) + h1)) * 2.0 - 1.0;
+            vec2 out_dir = (s - mid) / max(length(s - mid), 0.001);
+            vec2 ctr = s + D * (0.24 * wob + 0.10 * out_dir);
+            float breathe = 1.0 + 0.07 * sin(u_cell_t * (1.1 + h2) * 2.0 + 6.2831 * h1);         // la cellule respire
+            float rad = Rb * (0.85 + 0.35 * h1) * breathe;
+            float r = length(v - ctr) / rad;
+            if (r < best) {
+                best = r;
+                best_seed = s;
+                best_ctr = ctr;
+                best_h = h1;
+                best_rad = rad;
+            }
+        }
+    }
+    if (best >= 1.0) {
+        float e0 = cells_edge(v, sc, 0.12) * c.a;                                 // entre deux cellules, le bord de la lettre reste cerne
+        return vec4(u_cell_ink * e0, e0);
+    }
+    vec2 qs = (best_seed + (v - best_ctr)) / sc;
+    float in_logo = step(0.0, qs.x) * step(qs.x, 1.0) * step(0.0, qs.y) * step(qs.y, 1.0);
+    vec4 piece = textureLod(u_logo, clamp(qs, 0.0, 1.0), 0.5);
+    piece.rgb *= mix(1.0, piece.a, u_logo_straight);
+    piece *= in_logo;
+    vec4 cc = textureLod(u_logo, clamp(best_seed / sc, 0.0, 1.0), 3.0);
+    cc.rgb *= mix(1.0, cc.a, u_logo_straight);
+    vec3 own_col = piece.a > 0.02 ? piece.rgb / piece.a : vec3(1.0);
+    vec3 flat_col = cc.a > 0.004 ? cc.rgb / cc.a : own_col;
+    vec3 col = mix(own_col, flat_col, u_cell_flat);
+    vec2 lp = (v - best_ctr) / best_rad;
+    float ang = u_cell_t * (0.5 + best_h) + best_h * 6.2831;
+    vec2 noff = 0.20 * vec2(cos(ang), sin(ang * 1.3));
+    float nrad = 0.40 + 0.05 * sin(u_cell_t * 2.3 + best_h * 9.0);                              // le noyau bat
+    float nuc = 1.0 - smoothstep(nrad - 0.05, nrad + 0.03, length(lp - noff));
+    float membrane = smoothstep(0.68, 0.78, best) * (1.0 - smoothstep(0.93, 1.0, best));
+    float shine = 1.0 - smoothstep(0.08, 0.20, length(lp - vec2(-0.40, -0.44)));
+    vec3 shade = col * 0.55 + u_cell_ink * 0.45;                                                // teinte sombre de la cellule
+    vec3 body = col * (1.02 - 0.20 * best * best);
+    vec3 inner = mix(body, mix(col * 0.38, u_cell_ink, 0.55), clamp(nuc, 0.0, 1.0));
+    inner += vec3(0.45) * shine * (1.0 - nuc);
+    vec3 rgb = mix(inner, shade, membrane);
+    rgb = mix(rgb, u_cell_ink, smoothstep(0.90, 0.99, best) * 0.85);
+    float edge = cells_edge(v, sc, 0.12) * c.a;                                  // les cellules coupees par le bord d'une lettre sont fermees par un trait
+    rgb = mix(rgb, u_cell_ink, edge * 0.9);
+    float a = max(piece.a, edge);
+    return mix(c, vec4(rgb * a, a), D);
+}
+
+// --- Style 3 : NID D'ABEILLE. Cases hexagonales pleines (une seule a evaluer : le moins cher) : elles se retrecissent chacune a son rythme sans jamais disparaitre,
+// le logo garde sa forme (couverture lue sur les 7 cases voisines) et chaque case a sa teinte, plus claire au centre.
+float cells_hexd(vec2 p) {
+    p = abs(p);
+    return max(dot(p, vec2(0.5, 0.8660254)), p.x);
+}
+vec4 cells_hive(vec2 q, vec4 c) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (9.0 * u_cell_scale);                                   // cases plus grosses que les bulles : un aplat se lit de loin
+    vec2 v = q * sc;
+    float D = u_cell;
+    vec2 rr = vec2(1.0, 1.7320508);
+    vec2 hh2 = rr * 0.5;
+    vec2 ga = mod(v, rr) - hh2;
+    vec2 gb = mod(v - hh2, rr) - hh2;
+    vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+    vec2 cen = v - gv;
+    vec3 h = chash3(cen);
+    float pulse = 0.5 + 0.5 * sin(u_cell_t * (1.2 + 1.6 * h.x) + 6.2831 * h.y);
+    float size = 0.5 * (1.0 - D * (0.07 + 0.30 * (1.0 - pulse)));                    // au plus 37 % plus petite : la case ne disparait jamais
+    float dist = cells_hexd(gv);
+    float body = 1.0 - smoothstep(size - 0.025, size, dist);
+    float rim = smoothstep(size - 0.13, size - 0.07, dist) * body;
+    // La silhouette du logo reste exacte (alpha du pixel) : les hexagones sont creuses DANS les lettres, jamais a cote. Couleur : celle du centre de la case si elle est dans le logo, sinon la couleur du pixel.
+    vec4 cc = textureLod(u_logo, clamp(cen / sc, 0.0, 1.0), 1.0);
+    cc.rgb *= mix(1.0, cc.a, u_logo_straight);
+    vec3 own = c.a > 0.02 ? c.rgb / c.a : vec3(1.0);
+    vec3 flat_col = cc.a > 0.2 ? cc.rgb / cc.a : own;
+    vec3 col = mix(own, flat_col, u_cell_flat);
+    col *= 0.86 + 0.26 * h.z;                                                          // chaque case a sa teinte
+    col *= 0.92 + 0.16 * (1.0 - smoothstep(0.0, size, dist)) * pulse;                  // un peu plus lumineuse au centre, au rythme de la case (sans delaver la couleur)
+    vec3 rgb = mix(col, u_cell_ink, rim * 0.85);
+    float edge = cells_edge(v, sc, 0.12) * c.a;                                         // le bord des lettres est ferme par un trait, meme sous une case coupee
+    rgb = mix(rgb, u_cell_ink, edge);
+    float a = max(body * c.a, edge);
+    return mix(c, vec4(rgb * a, a), smoothstep(0.0, 0.10, D));
+}
+
+// Logo deja calcule (#380) : quand le contour lumineux est actif avec un logo cher (cellules, fonte...), `logo_at` est rendu une fois dans cette texture (passe 2)
+// et le contour la relit, au lieu de recalculer le logo a chacun de ses 24 echantillons.
+uniform sampler2D u_logo_pre;
+uniform float u_use_pre;     // 1 = la passe logo lit `u_logo_pre`
+
 // Le logo `c` (premultiplie) se DECOMPOSE en cellules : la grille de Voronoi decoupe le logo en morceaux ; chaque
 // morceau est un disque (une cellule) qui contient la partie du logo qui lui correspond et qui s'en ecarte, se
 // retrecit et se balade (u_cell = degre de decomposition). Les pixels hors du logo restent vides : les cellules
 // ne reprennent que la forme du logo, jamais la zone qu'il occupe.
 vec4 logo_cells(vec2 q, vec4 c) {
+    if (u_cell_style > 2.5) {
+        return cells_hive(q, c);
+    }
+    if (u_cell_style > 1.5) {
+        return cells_nuclei(q, c);
+    }
+    if (u_cell_style > 0.5) {
+        return cells_glass(q, c);
+    }
     float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
     vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
     vec2 v = q * sc;
@@ -598,10 +792,14 @@ void main() {
     // Rawvideo arrive haut en premier : on passe en origine HAUT gauche pour lire les textures.
     vec2 p = vec2(v_uv.x, 1.0 - v_uv.y);
 
+    if (u_pass > 1.5) {
+        f_color = logo_at(p);                         // passe 2 : le logo seul (premultiplie, sans opacite ni contour), pour `u_logo_pre`
+        return;
+    }
     if (u_pass > 0.5) {
         // Couche LOGO seule: rgb premultiplie + contour lumineux ajoute (alpha = celui du logo), pour
         // que le post-traitement la deforme independamment du fond puis la pose par-dessus.
-        vec4 lg = logo_at(p) * u_logo_opacity;   // premultiplie: on pondere les 4 canaux
+        vec4 lg = (u_use_pre > 0.5 ? texture(u_logo_pre, vec2(p.x, 1.0 - p.y)) : logo_at(p)) * u_logo_opacity;   // premultiplie: on pondere les 4 canaux
         vec3 rgb = lg.rgb;
 
         // Contour lumineux : moyenne de l'alpha sur deux anneaux autour du pixel, gardee hors du logo.
@@ -622,8 +820,15 @@ void main() {
                 for (int i = 0; i < 12; i++) {
                     float ang = float(i) * 0.5235988;   // 2*pi/12
                     vec2 dir = vec2(cos(ang), sin(ang)) * asp;
-                    acc += logo_at(p + dir * radius).a;
-                    acc += logo_at(p + dir * radius * 0.5).a;
+                    vec2 pa = p + dir * radius;
+                    vec2 pb = p + dir * radius * 0.5;
+                    if (u_use_pre > 0.5) {
+                        acc += texture(u_logo_pre, vec2(pa.x, 1.0 - pa.y)).a;
+                        acc += texture(u_logo_pre, vec2(pb.x, 1.0 - pb.y)).a;
+                    } else {
+                        acc += logo_at(pa).a;
+                        acc += logo_at(pb).a;
+                    }
                 }
             }
             float halo = clamp(acc / 24.0 * 1.6, 0.0, 1.0) * (1.0 - lg.a);
