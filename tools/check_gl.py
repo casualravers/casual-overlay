@@ -12319,6 +12319,76 @@ def check_effets_auto() -> None:
     v = b4.levels(5.0, 1 / 60.0, st, "bg", dict(rest, glitch=("kick", 1.0)), "bg", fade=False)[2]
     check(v[1] == 0.0 and v[2] > 0.8, "effets auto: sans fondu (source choisie a la main) le changement de source est immediat", str(v))
 
+def check_routage_automap_gui() -> None:
+    """Auto map de l'onglet Routage (#387) : tirage ecrit les rt_<id>, graine rejouable, Undo, halo et dosages intacts, largeurs fixes."""
+    print("-- routage audio : Auto map (bouton, graine, Undo)")
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as exc:
+        print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
+        return
+    import gui_routing
+    from core import routing as rt
+    try:
+        root.withdraw()
+        params = dict(gl.DEFAULT_PARAMS, fx_on=[1, 1, 0, 1, 1], fx_link=1.0)
+        c = gui_routing.stub_context(params, {})
+        ui = gui_routing.install(c)
+        tab = tk.Frame(root)
+        tab.pack()
+
+        class Z:
+            def __init__(self):
+                self.r = -1
+
+            def next_row(self):
+                self.r += 1
+                return self.r
+        ui.build_tab(tab, Z(), lambda z, title=None: None,
+                     lambda parent, lo, hi, step, var, length=120: tk.Scale(parent, from_=lo, to=hi, resolution=step, orient="horizontal", variable=var, length=length))
+        pill = ui.rows["bg_wobble"]["pill"]
+        root.update_idletasks()
+        check(all(hasattr(ui, n) for n in ("automap_button", "undo_button", "seed_var", "automap_msg")) and ui.automap_button.cget("text") == ui_name("route.automap")
+              and ui.undo_button.cget("text") == ui_name("route.undo") and str(ui.undo_button.cget("state")) == "disabled",
+              "Auto map gui: boutons Auto map et Undo, champ Seed, Undo grise au depart", "")
+        ui.vars("bg_wobble")[1].set(0.5)
+        ui.vars("lg_holo_reach")[0].set("kick")
+        msg_w = ui.automap_msg.winfo_reqwidth()
+        ui.seed_var.set("42")
+        ui.automap_button.invoke()
+        root.update_idletasks()
+        want = rt.automap(42)
+        lines = rt.automap_lines()
+        got = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        check(got == want, "Auto map gui: le bouton ecrit la carte de la graine 42 dans les rt_<id>", str({k: (got[k], want[k]) for k in got if got[k] != want[k]}))
+        check(params["rg_bg_wobble"] == 0.5 and params["rt_lg_holo_reach"] == "kick" and params["rt_lg_holo_intensity"] == rt.NONE,
+              "Auto map gui: dosages et lignes du halo intacts", "")
+        check(str(ui.undo_button.cget("state")) == "normal" and str(len(lines)) in ui.automap_msg.cget("text") and ui.automap_msg.winfo_reqwidth() == msg_w,
+              "Auto map gui: voyant « N lines drawn » de largeur fixe, Undo disponible", ui.automap_msg.cget("text"))
+        check(pill.cget("text") == rt.pill_text(want["rt_bg_wobble"], 0.5, "bg"), "Auto map gui: les pastilles de l'onglet suivent", pill.cget("text"))
+        ui.seed_var.set("")
+        ui.automap_button.invoke()
+        second = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        seed2 = ui.seed_var.get()
+        check(seed2.isdigit() and second == rt.automap(int(seed2)) and second != want, "Auto map gui: sans graine, une graine neuve est tiree et affichee, la carte change", seed2)
+        ui.undo_button.invoke()
+        back = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        check(back == want, "Auto map gui: Undo revient a la carte d'avant le dernier tirage", "")
+        ui.undo_button.invoke()
+        check(all(params[rt.source_key(r.id)] == rt.INHERIT for r in lines) and str(ui.undo_button.cget("state")) == "disabled",
+              "Auto map gui: second Undo = reglages d'origine, Undo grise quand l'historique est vide", "")
+        for s in range(12):
+            ui.seed_var.set(str(100 + s))
+            ui.automap_button.invoke()
+        check(len(ui._undo) == rt.AUTOMAP_UNDO_MAX, "Auto map gui: l'historique garde dix tirages au plus", str(len(ui._undo)))
+        ui.seed_var.set("abc")
+        ui.automap_button.invoke()
+        check(ui.seed_var.get().isdigit(), "Auto map gui: une graine illisible est remplacee par une graine neuve", ui.seed_var.get())
+    finally:
+        root.destroy()
+
+
 def check_routage_rendu() -> None:
     """Routage audio par effet (#198) en pixels : une ligne modifiee ne change que son effet ; routes par defaut = image d'avant."""
     print("Routage audio par effet (rendu)")
@@ -21112,7 +21182,7 @@ SUITE = (
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
-    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
+    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
