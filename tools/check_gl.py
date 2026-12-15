@@ -13699,6 +13699,71 @@ def check_curve_gestes() -> None:
         _curve_cleanup(tk, root)
 
 
+def check_curve_formes() -> None:
+    """Formes Stairs et Pulses dans la fenetre de courbe (#383) : deux menus dans la rangee SHAPE, la forme pose les points voulus, la fenetre ne change pas de taille."""
+    print("fenetre de courbe : Stairs et Pulses (#383)")
+    import tkinter as tk
+    import tkinter.font as tkfont
+    from core import curvelib as cl
+    lv, gc, root, mgr = _curve_harness(tk)
+    try:
+        st = mgr.state["bg_rd_void"]
+        win = mgr.open_editor("bg_rd_void")
+        root.update()
+        size0 = (win.win.winfo_reqwidth(), win.win.winfo_reqheight())
+        menus = {k: root.nametowidget(mb.cget("menu")) for k, mb in win.shape_menus.items()}
+        texts = {k: [m.entrycget(i, "label") for i in range(m.index("end") + 1)] for k, m in menus.items()}
+        check(set(menus) == {"stairs", "pulses"} and texts["stairs"][:2] == ["3 steps", "4 steps"] and "4 steps, down" in texts["stairs"]
+              and "4 pulses, 25%" in texts["pulses"] and len(texts["stairs"]) == 5 and len(texts["pulses"]) == 6,
+              "rangee SHAPE : deux menus, Stairs (5 entrees) et Pulses (6 entrees), en anglais", str(texts))
+        enabled0, gesture0, n0 = bool(st["enabled"].get()), win.gesture(), len(st["points"])
+        menus["stairs"].invoke(1)
+        root.update()
+        up = list(st["points"])
+        menus["stairs"].invoke(4)
+        down = list(st["points"])
+        menus["pulses"].invoke(3)
+        pulse = list(st["points"])
+        check(up == cl.stairs_points(n0, 4, False) and down == cl.stairs_points(n0, 4, True) and pulse == cl.pulses_points(n0, 4, 0.25),
+              "choisir une entree pose exactement les points de la forme, sur le nombre de points actuel", f"{n0} points")
+        check(all(0.0 <= v <= 1.0 for v in pulse) and bool(st["enabled"].get()) == enabled0 and win.gesture() == gesture0,
+              "la forme ne change ni l'interrupteur de l'automation ni le geste, les points restent dans 0..1")
+        for n_ in (24, 48):
+            win.set_point_count(n_)
+            root.update()
+            menus["stairs"].invoke(3)
+            a_ = list(st["points"])
+            menus["pulses"].invoke(5)
+            b_ = list(st["points"])
+            check(len(a_) == n_ and a_ == cl.stairs_points(n_, 8, False) and len(b_) == n_ and b_ == cl.pulses_points(n_, 8, 0.25),
+                  f"{n_} points : les deux formes suivent le nombre de points", f"{len(a_)} / {len(b_)}")
+        check((win.win.winfo_reqwidth(), win.win.winfo_reqheight()) == size0, "la fenetre garde sa taille (aucune rangee de plus, rien ne bouge)",
+              str((size0, (win.win.winfo_reqwidth(), win.win.winfo_reqheight()))))
+        bad = []
+        right = win.win.winfo_rootx() + win.win.winfo_width()
+
+        def walk(w):
+            for c in w.winfo_children():
+                if c.winfo_ismapped() and c.winfo_class() == "Frame" and c.winfo_reqwidth() > win.win.winfo_width():
+                    bad.append(("rangee plus large que la fenetre", c.winfo_reqwidth(), win.win.winfo_width()))
+                if c.winfo_ismapped() and c.winfo_class() == "Menubutton":
+                    text = str(c.cget("text"))
+                    if c.winfo_rootx() + c.winfo_width() > right + 1:
+                        bad.append(("sort de la fenetre", text))
+                    if tkfont.Font(font=c.cget("font")).measure(text) > c.winfo_width():
+                        bad.append(("texte coupe", text))
+                walk(c)
+        walk(win.win)
+        check(not bad, "les deux menus tiennent dans la fenetre : rien ne sort, aucun texte coupe", str(bad[:3]))
+        saved = mgr.capture()["bg_rd_void"]["points"]
+        st["points"] = [0.5] * len(st["points"])
+        mgr.apply({"bg_rd_void": dict(mgr.capture()["bg_rd_void"], points=saved)})
+        check(len(saved) == 48 and list(st["points"]) == b_, "la forme se sauve et se recharge avec la scene (capture / apply)", f"{len(saved)} points")
+        win.win.destroy()
+    finally:
+        _curve_cleanup(tk, root)
+
+
 def check_curve_modes() -> None:
     """Les courbes des panneaux d'audio2wave (Live, Ridge, Snap) s'ouvrent aussi dans la fenetre de casual-overlay (gui_curve)."""
     print("fenetre de courbe des panneaux Live / Ridge / Snap")
@@ -20933,7 +20998,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
@@ -20946,9 +21011,9 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_curve_gestes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -20972,7 +21037,7 @@ GROUPES = {
     # ~8 min : doodles, enregistrement, extraits
     "medias": ("check_doodles", "check_recording_render", "check_recorder", "check_highlights_audio", "check_clips", "check_bestof_engine"),
     "gui": ("check_icons", "check_masters", "check_safeguards", "check_randomizer", "check_fond_saveable", "check_skin", "check_scrollbar",
-            "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_curve_gestes", "check_params",
+            "check_menu_style", "check_dialogs", "check_audio2wave_api", "check_projection", "check_gates", "check_automation", "check_curve_gestes", "check_curve_formes", "check_params",
             "check_manager", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel"),
 }
 
@@ -21563,6 +21628,47 @@ def check_automod_pure() -> None:
           and am.clean_trigger({"src": "kick", "length": 0.5})["retrigger"] is False, "trigger : champs valides, retrigger faux par defaut", "")
     check(am.clean_trigger({"src": "basses", "length": 1}) is None and am.clean_trigger({"src": "kick", "length": 99}) is None and am.clean_trigger({"src": "kick", "length": 0.01}) is None
           and am.clean_trigger({"src": "kick"}) is None and am.clean_trigger(None) is None, "trigger : source inconnue ou duree hors 0,1..8 s = None", "")
+
+
+def check_curve_shapes_pure() -> None:
+    """Formes de depart Stairs (escalier) et Pulses (creneaux) de la fenetre de courbe (#383, pur) : core/curvelib.py."""
+    print("-- formes de courbe : Stairs et Pulses (pur)")
+    from core import curvelib as cl
+    from core.labels import label as ui_
+    up = cl.stairs_points(12, 4)
+    levels = sorted(set(round(v, 4) for v in up))
+    check(len(up) == 12 and levels == [0.0, 0.3333, 0.6667, 1.0] and up == sorted(up) and up[0] == 0.0 and up[-1] == 1.0
+          and [up.count(v) for v in sorted(set(up))] == [3, 3, 3, 3],
+          "Stairs 12 points / 4 marches : 4 paliers egaux de 3 points, de 0 a 1, qui montent", str([round(v, 2) for v in up]))
+    down = cl.stairs_points(12, 4, descending=True)
+    check(down == [1.0 - v for v in up] and down[0] == 1.0 and down[-1] == 0.0, "Stairs descendant : l'escalier a l'envers", str(down))
+    check(len(cl.stairs_points(48, 8)) == 48 and len(set(cl.stairs_points(48, 8))) == 8 and len(cl.stairs_points(24, 3)) == 24
+          and len(set(cl.stairs_points(24, 3))) == 3, "Stairs : le nombre de points voulu (12 / 24 / 48) et le nombre de marches voulu", "")
+    check(len(set(cl.stairs_points(12, 1))) == 2 and len(set(cl.stairs_points(12, 99))) == 12 and len(cl.stairs_points(2, 4)) == 2,
+          "Stairs : au moins 2 marches, jamais plus que de points ; 2 points restent possibles")
+    check(all(0.0 <= v <= 1.0 for n_ in (2, 12, 24, 48, 128) for k_ in (1, 3, 8, 200) for v in cl.stairs_points(n_, k_)),
+          "Stairs : toutes les valeurs dans 0..1")
+
+    def edges(vals):
+        return sum(1 for i, v in enumerate(vals) if v > 0.5 and vals[i - 1] <= 0.5)
+
+    half = cl.pulses_points(12, 4, 0.5)
+    check(len(half) == 12 and set(half) == {0.0, 1.0} and edges(half) == 4, "Pulses 12 points / 4 creneaux : alterne bas / haut, 4 creneaux par tour", str(half))
+    ratios = [sum(cl.pulses_points(24, 4, d_)) / 24 for d_ in (0.25, 0.5, 0.75)]
+    check(ratios[0] < ratios[1] < ratios[2] and abs(ratios[0] - 0.25) < 0.1 and abs(ratios[2] - 0.75) < 0.1,
+          "Pulses : le rapport cyclique 25 / 50 / 75 % se retrouve dans la part de points hauts", str([round(r, 2) for r in ratios]))
+    ok = True
+    for n_ in (4, 12, 24, 48):
+        for p_ in (1, 2, 4, 8, 50):
+            for d_ in (0.1, 0.25, 0.5, 0.75, 0.9):
+                v_ = cl.pulses_points(n_, p_, d_)
+                groups = {}
+                for i, x in enumerate(v_):
+                    groups.setdefault(i * max(1, min(p_, n_ // 2)) // n_, []).append(x)
+                ok = ok and len(v_) == n_ and all(0.0 <= x <= 1.0 for x in v_) and all(1.0 in g and 0.0 in g for g in groups.values() if len(g) >= 2)
+    check(ok, "Pulses : toujours 2 niveaux dans chaque creneau (jamais une ligne plate), valeurs dans 0..1, nombre de points respecte")
+    check(edges(cl.pulses_points(48, 8, 0.25)) == 8 and edges(cl.pulses_points(12, 99, 0.5)) == 6, "Pulses : le nombre de creneaux est plafonne a la moitie des points")
+    check(ui_("curve.stairs") == "Stairs" and ui_("curve.pulses") == "Pulses", "libelles anglais : Stairs et Pulses")
 
 
 def check_curvelib_pure() -> None:

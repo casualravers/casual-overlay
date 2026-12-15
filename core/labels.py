@@ -150,6 +150,8 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("curve.square", "Square", ()),
     ("curve.saw", "Saw", ("Dents de scie",)),
     ("curve.random", "Random", ()),
+("curve.stairs", "Stairs", ()),
+("curve.pulses", "Pulses", ()),
     ("curve.invert", "Invert", ()),
     ("curve.fill", "Fill 0-100", ("Plein 0-100 %",)),
     ("curve.grid", "Grid", ()),
