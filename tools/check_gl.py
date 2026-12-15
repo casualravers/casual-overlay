@@ -663,6 +663,23 @@ def check_gui() -> None:
             root.update_idletasks()
             out["cell_style_menu"] = (cm_entries, cm_glass, params["cell_style"], "Honeycomb" in cm.cget("text"), cm_w == cm_glass[2] == cm.winfo_reqwidth(), cm_on_state, cm_off_state)
             cmenu.invoke(0)
+            mm = c["melt_style_menu"]                              # liste « Style » de la fonte (#381)
+            mmenu_ = root.nametowidget(mm.cget("menu"))
+            mm_entries = [mmenu_.entrycget(i, "label").strip() for i in range(mmenu_.index("end") + 1)]
+            mm_w = mm.winfo_reqwidth()
+            c["melt_var"].set(1)
+            root.update_idletasks()
+            mmenu_.invoke(2)
+            root.update_idletasks()
+            mm_glitch = (params["melt_style"], "Glitch" in mm.cget("text"), mm.winfo_reqwidth())
+            mmenu_.invoke(1)
+            root.update_idletasks()
+            mm_on_state = str(mm.cget("state"))
+            c["melt_var"].set(0)
+            root.update_idletasks()
+            mm_off_state = str(mm.cget("state"))
+            out["melt_style_menu"] = (mm_entries, mm_glitch, params["melt_style"], mm_w == mm_glitch[2] == mm.winfo_reqwidth(), mm_on_state, mm_off_state)
+            mmenu_.invoke(0)
             c["melt_var"].set(0)
             c["cell_var"].set(0)
             def text_states(*labels):
@@ -1927,6 +1944,10 @@ def check_gui() -> None:
     check(csm[0] == ["Bubbles", "Stained glass", "Nuclei", "Honeycomb"] and csm[1][:2] == ("glass", True) and csm[2] == "hive" and csm[3] and csm[4]
           and csm[5] != "disabled" and csm[6] == "disabled",
           "liste « Style » des cellules : 4 entrees, choisir ecrit le reglage, la largeur ne bouge pas, grisee quand les cellules sont coupees", str(csm))
+    msm = out.get("melt_style_menu") or ([], (None, False, 0), None, False, "", "")
+    check(msm[0] == ["Acid", "Wax", "Glitch", "Ash"] and msm[1][:2] == ("glitch", True) and msm[2] == "wax" and msm[3]
+          and msm[4] != "disabled" and msm[5] == "disabled",
+          "liste « Style » de la fonte : 4 entrees, choisir ecrit le reglage, la largeur ne bouge pas, grisee quand la fonte est coupee", str(msm))
     check(out.get("g_fx_off") == (off, off) and out.get("g_fx_on") == (on, on),
           "fonte et cellules coupees: leurs curseurs sont grises, actifs une fois cochees", f"{out.get('g_fx_off')} {out.get('g_fx_on')}")
     gp = out.get("g_pal", {})
@@ -11426,6 +11447,88 @@ def check_cell_styles_pure() -> None:
           "reglage cell_style : liste nommee, defaut bulles, une valeur inconnue est refusee")
     check(all(ui_(key) != key and len(ui_(key)) > 3 and cs_.describe(v) for v, key, _d in cs_.STYLES),
           "chaque style a son nom affiche (anglais) et sa description")
+
+
+def check_melt_styles_pure() -> None:
+    """Styles de la fonte (#381, pur) : liste, defaut, reglage, libelles."""
+    print("-- fonte : styles (pur)")
+    from core import melt_styles as ms_
+    from core import params_schema as ps_
+    from core.labels import label as ui_
+    check(ms_.VALUES == ("acid", "wax", "glitch", "ash") and ms_.DEFAULT == "acid" and ms_.VALUES[0] == ms_.DEFAULT,
+          "quatre styles, acide (le rendu d'avant) en premier et par defaut")
+    check([ms_.index(v) for v in ms_.VALUES] == [0, 1, 2, 3] and ms_.index("inconnu") == 0 and ms_.index(None) == 0,
+          "numero du style dans le shader : l'ordre de la liste ; valeur inconnue = acide")
+    p = ps_.BY_KEY["melt_style"]
+    check(p.default == "acid" and tuple(p.choices) == ms_.VALUES and ps_.validate("melt_style", "wax") == (True, "wax")
+          and ps_.validate("melt_style", "bidon")[0] is False and gl.DEFAULT_PARAMS["melt_style"] == "acid",
+          "reglage melt_style : liste nommee, defaut acide, une valeur inconnue est refusee")
+    check(all(ui_(key) != key and len(ui_(key)) > 2 and ms_.describe(v) for v, key, _d in ms_.STYLES),
+          "chaque style a son nom affiche (anglais) et sa description")
+
+
+def check_melt_styles() -> None:
+    """Styles de la fonte (#381) : images, bords, cycle, pre-rendu du logo."""
+    print("Fonte : styles")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    from core import melt_styles as ms_
+    size = (640, 360)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    r = gl.Renderer(ctx, size, None)
+    yy, xx = np.mgrid[0:size[1], 0:size[0]]
+    chk = ((xx // 36 + yy // 36) % 2).astype(np.uint8)
+    r.video_tex.write(np.ascontiguousarray(np.stack([20 + 40 * chk, 15 + 20 * chk, 60 + 60 * chk], axis=2).astype(np.uint8)).tobytes())
+    logo = np.zeros((64, 64, 4), np.uint8)
+    logo[:, :32] = (255, 0, 0, 255)
+    logo[:, 32:] = (0, 0, 255, 255)
+    r.set_logo(logo, "x")
+    quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+    base = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=0.4, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
+                bg_mode="live", fx_on=[0, 0, 0, 0, 1], holo_on=0.0)
+
+    def render(phase=0.0, **kw):
+        pr = dict(base, **kw)
+        r.draw(fbo, size, quiet, pr, 1.0)
+        r._melt_t, r._melt_clock = phase, 0.0
+        r.draw(fbo, size, quiet, pr, 1.0)
+        return read_target(ctx, fbo, size).astype(int)
+
+    off = render(melt_on=0.0)
+    nologo = render(melt_on=0.0, logo_opacity=0.0)
+    shape = np.abs(off - nologo).max(axis=2) > 25
+    ys, xs = np.nonzero(shape)
+    box = np.zeros(size[::-1], bool)
+    box[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = True
+    acid = render(0.25, melt_on=1.0)
+    check(np.array_equal(render(0.25, melt_on=1.0, melt_style="acid"), acid), "style par defaut = acide : la meme image qu'avant")
+    imgs = {s: render(0.25, melt_on=1.0, melt_style=s) for s in ms_.VALUES}
+    names_ = list(imgs)
+    gaps = {f"{a}/{b}": round(float(np.abs(imgs[a] - imgs[b]).mean()), 2) for i, a in enumerate(names_) for b in names_[i + 1:]}
+    check(all(v > 0.5 for v in gaps.values()), "les quatre styles se distinguent a l'oeil (ecart moyen entre deux styles)", str(gaps))
+    for s_, img_ in imgs.items():
+        check(np.array_equal(render(0.25, melt_on=0.0, melt_style=s_), off) and np.array_equal(render(0.0, melt_on=1.0, melt_style=s_), off)
+              and np.array_equal(render(1.0, melt_on=1.0, melt_style=s_), off) and np.array_equal(render(0.25, melt_on=1.0, melt_depth=0.0, melt_style=s_), off),
+              f"style {s_}: coupe, debut et fin de cycle, profondeur 0 = logo d'origine")
+        check(np.array_equal(img_[~box], off[~box]), f"style {s_}: ne deborde pas du rectangle du logo (le fond n'est pas touche)")
+        check(float(np.abs(img_ - off).mean()) > 0.2 if s_ != "acid" else True, f"style {s_}: change visiblement l'image au milieu du cycle")
+    # le bord du logo est cerne par le trait des styles (couleur d'encre) : pas de bord nu
+    for s_ in ("wax", "glitch", "ash"):
+        dark = np.abs(imgs[s_] - off).max(axis=2) > 25
+        check(int(dark[box].sum()) > 300, f"style {s_}: l'image change sur une part visible du logo", str(int(dark[box].sum())))
+    # pre-rendu du logo avec le contour lumineux : meme image que l'ancien chemin
+    glow = dict(logo_glow=0.95, logo_glow_radius=1.57)
+    for s_ in ms_.VALUES:
+        a_ = render(0.25, melt_on=1.0, melt_style=s_, **glow)
+        used_ = r.pre_pass_used
+        r.pre_pass_enabled = False
+        b_ = render(0.25, melt_on=1.0, melt_style=s_, **glow)
+        r.pre_pass_enabled = True
+        d_ = np.abs(a_ - b_)
+        check(used_ and float(d_.mean()) < 0.3 and int(d_.max()) <= 40, f"pre-rendu : style {s_} identique a l'ancien chemin", f"{used_} {d_.mean():.3f} / {d_.max()}")
 
 
 def check_cells() -> None:
@@ -20998,20 +21101,20 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure")
 
 
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
-    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_noise", "check_doodles", "check_qr_projection",
+    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure",
 )

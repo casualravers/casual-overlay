@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, cell_styles, halo_types, recording, routing, spout, sto_fields, symetrie
+from core import audio_layers, cell_styles, halo_types, melt_styles, recording, routing, spout, sto_fields, symetrie
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -243,6 +243,7 @@ TABLE: tuple[Param, ...] = (
     _p("melt_edge", 1.0, 0.0, 2.0, doc="Largeur et intensite de la lisiere acide."),
     _p("melt_color", "#a6ff00", doc="Couleur de l'acide."),
     _p("melt_react", 0.0, 0.0, 2.0, doc="0 = pas audioreactif ; > 0 : cycle accelere par les basses."),
+_p("melt_style", melt_styles.DEFAULT, choices=melt_styles.VALUES, doc="Style de la fonte : acide (d'origine), cire, glitch, cendre (core/melt_styles.py)."),
     # Cellules organiques du logo
     _p("cell_on", 0.0, 0.0, 1.0, doc="Cellules : interrupteur."),
     _p("cell_amount", 0.65, 0.0, 1.0, doc="Decomposition : 0 = logo intact .. 1 = entierement en cellules separees."),

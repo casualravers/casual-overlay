@@ -141,6 +141,8 @@ deformation du fond reste radiale (pas perpendiculaire aux anneaux tres deformes
 
 ### Fonte acide du logo (`melt_*`, touche M)
 
+**Styles et cout (#381).** *Cout* : la fonte acide est bon marche (+0,6 a +0,8 ms a 1080p au plus profond du cycle, ~0 avec le pre-rendu du logo de #380 quand le contour lumineux est actif) : pas d'optimisation, le ticket porte sur le rendu. *Styles* : `melt_style` (`core/melt_styles.py`, liste nommee, defaut `acid` = le rendu d'avant, les scenes existantes ne changent pas) : **Acid** (trous ronges, lisere qui brille), **Wax** (cire : les lettres fondent en gouttes qui s'allongent vers le bas), **Glitch** (bandes qui glissent et se separent en rouge / bleu), **Ash** (cendre : le logo se consume du bas vers le haut en braises carrees). Les trois nouveaux styles (`melt_wax`, `melt_glitch`, `melt_ash`, scene.frag) ferment les formes coupees par le bord des lettres par un trait (comme les styles de cellules) et **remplacent** le remplissage, la vague de lettres et les cellules pendant la fonte (`melt_variant` est appelee avant ces effets ; ils reviennent entre deux cycles, quand la profondeur est nulle) ; la couleur de l'acide ne concerne que Acid. Liste « Style » dans l'onglet de la fonte (grisee fonte coupee). Tests : `check_melt_styles` (images, cycle, bords, pre-rendu), `check_melt_styles_pure`, liste « Style » dans `check_gui`.
+
 Le logo (image, texte ou video) se **dissout sur place** puis se reforme, en boucle. Tout est dans
 `logo_at()` de `scene.frag`, donc dans la **couche logo** : la lisiere de glow, l'aura holographique (son
 champ est calcule sur l'alpha de cette couche) et les effets par couche suivent la forme rongee.
