@@ -13490,6 +13490,9 @@ def check_automation_plage() -> None:
         sliders.setdefault(m.group(1), (float(m.group(2)), float(m.group(3))))
     for m in re.finditer(r'slider\(f, (?:\(\d+, \d+\)|\d+), "(\w+)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
         sliders.setdefault(m.group(1), (round(float(m.group(2)) / float(m.group(4)), 6), round(float(m.group(3)) / float(m.group(4)), 6)))
+    # (#378) les cinq masters sont des tuples de l'onglet Masters (cle, libelle, bas, haut, pas, facteur, ...) : plage du reglage = bas / facteur .. haut / facteur
+    for m in re.finditer(r'\("(\w+_master)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
+        sliders.setdefault(m.group(1), (round(float(m.group(2)) / float(m.group(4)), 6), round(float(m.group(3)) / float(m.group(4)), 6)))
     sliders.setdefault("holo_a", (0.0, 1.0))
     sliders.setdefault("holo_b", (0.0, 1.0))
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
