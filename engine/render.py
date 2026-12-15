@@ -520,6 +520,7 @@ class Renderer:
         self.vbo = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
         self.scene_prog = self.post_prog = self.scene_vao = self.post_vao = None
         self.scene_tex = self.scene_fbo = self.layer_tex = self.layer_fbo = self.holo_tex = self.holo_fbo = None
+        self.pre_tex = self.pre_fbo = None         # logo seul, une fois (#380) : le contour lumineux le relit au lieu de le recalculer 25 fois par pixel
         self.holo_jfa_tex: list = []               # halo (#240) : deux textures de ping-pong du jump flooding (RG, position de la graine la plus proche)
         self.holo_jfa_fbo: list = []
         self.holo_jfa_prog = self.holo_jfa_vao = None
@@ -717,7 +718,7 @@ class Renderer:
     def _ensure_scene(self, size: tuple[int, int]) -> None:
         if self.scene_tex is not None and self.scene_tex.size == size:
             return
-        for old in (self.scene_tex, self.layer_tex, self.holo_tex, self.foudre_tex, self.trans_tex, getattr(self, "sto_field_tex", None), *self.fb_tex, *self.holo_jfa_tex):
+        for old in (self.scene_tex, self.layer_tex, self.pre_tex, self.holo_tex, self.foudre_tex, self.trans_tex, getattr(self, "sto_field_tex", None), *self.fb_tex, *self.holo_jfa_tex):
             if old is not None:
                 old.release()
         self._prev_ok = False
@@ -729,6 +730,10 @@ class Renderer:
             tex.repeat_x = tex.repeat_y = False
         self.scene_fbo = self.ctx.framebuffer(color_attachments=[self.scene_tex])
         self.layer_fbo = self.ctx.framebuffer(color_attachments=[self.layer_tex])
+        self.pre_tex = self.ctx.texture(size, 4)
+        self.pre_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.pre_tex.repeat_x = self.pre_tex.repeat_y = False
+        self.pre_fbo = self.ctx.framebuffer(color_attachments=[self.pre_tex])
         # Champ du halo holographique: basse resolution (1/HOLO_DOWNSCALE), flottants demi-precision.
         self.holo_tex = self.ctx.texture((max(size[0] // HOLO_DOWNSCALE, 1), max(size[1] // HOLO_DOWNSCALE, 1)), 4,
                                          dtype="f2")
@@ -1449,7 +1454,8 @@ class Renderer:
             self.logo_video.reader.upload_to(self.logo_tex)
         self._set(sp, "u_logo_opacity", min(max(float(p["logo_opacity"]), 0.0), 1.0) * ov)
         self._set(sp, "u_bass", float(bass_l))
-        self._set(sp, "u_glow", min(float(p["logo_glow"]) * logo_fx, 3.0) * ov)
+        glow_now = min(float(p["logo_glow"]) * logo_fx, 3.0) * ov
+        self._set(sp, "u_glow", glow_now)
         self._set(sp, "u_glow_radius", float(p["logo_glow_radius"]))
         self._set(sp, "u_glow_color", hex_to_rgb(p["logo_glow_color"]))
         bg_fl = line("bg_flash", bg_au)                                 # routage (#198) : flash du motif (composante kick), par defaut le fond
@@ -1504,6 +1510,7 @@ class Renderer:
         self._set(sp, "u_cell_flat", min(max(float(p["cell_flat"]), 0.0), 1.0))
         self._set(sp, "u_cell_ink", hex_to_rgb(p["cell_ink"], DEFAULT_PARAMS["cell_ink"]))
         self._set(sp, "u_cell_t", self._cell_t)
+        self._set(sp, "u_cell_style", float(min(max(round(float(p["cell_style"])), 0), 3)))
         react = max(float(p["bg_react"]), 0.0)
         # routage (#198) : defilement et damier (composante basses, compte des kicks), scintillement (composante aigus) ; par defaut le fond
         bg_sc, bg_sp = line("bg_scroll", bg_au), line("bg_sparkle", bg_au)
@@ -1560,11 +1567,26 @@ class Renderer:
         self.scene_fbo.viewport = (0, 0, width, height)
         self.scene_fbo.use()
         self.scene_vao.render(moderngl.TRIANGLE_STRIP)
+        # (#380) Le contour lumineux relit le logo 24 fois par pixel : avec un logo cher a calculer (cellules, fonte, remplissage, vague de lettres) c'etait
+        # 25 fois le meme calcul (+25 ms a 1080p dans Strange Candys). Dans ce cas le logo est rendu UNE fois dans `pre_tex`, et le contour ne fait que des
+        # lectures de texture. Sans contour ou avec un logo simple : rien ne change (meme image, meme cout).
+        heavy_logo = any(float(p[k]) >= 0.5 for k in ("cell_on", "melt_on", "text_fill_on", "text_ola_on"))
+        pre = self.has_logo and glow_now > 0.001 and heavy_logo
+        if pre:
+            self._set(sp, "u_use_pre", 0.0)
+            self._set(sp, "u_pass", 2.0)
+            self.pre_fbo.viewport = (0, 0, width, height)
+            self.pre_fbo.use()
+            self.scene_vao.render(moderngl.TRIANGLE_STRIP)
+            self.pre_tex.use(8)
+            self._set(sp, "u_logo_pre", 8)
+            self._set(sp, "u_use_pre", 1.0)
         self.layer_fbo.viewport = (0, 0, width, height)
         self.layer_fbo.use()
         if self.has_logo:
             self._set(sp, "u_pass", 1.0)
             self.scene_vao.render(moderngl.TRIANGLE_STRIP)
+            self._set(sp, "u_use_pre", 0.0)
         else:
             self.layer_fbo.clear(0.0, 0.0, 0.0, 0.0)
         # Les doodles du site passent par la MEME passe que le logo (fonte, cellules, contour, opacite), posee sur sa couche : ils

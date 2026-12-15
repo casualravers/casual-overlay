@@ -350,11 +350,178 @@ float ctri(float x) {
     return abs(fract(x) * 2.0 - 1.0);       // onde triangulaire 0..1..0, bon marche
 }
 
+
+uniform float u_cell_style;   // style des cellules : 0 = bulles (d'origine), 1 = vitrail, 2 = noyaux, 3 = nid d'abeille
+
+// --- Style 1 : VITRAIL. Cellules polygonales (frontieres de Voronoi) separees par un plomb sombre qui s'epaissit avec la decomposition.
+vec4 cells_glass(vec2 q, vec4 c) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
+    vec2 v = q * sc;
+    vec2 ci = floor(v);
+    vec2 mid = 0.5 * sc;
+    float D = u_cell;
+    float d1 = 9.0;
+    float d2 = 9.0;
+    vec2 s1 = v;
+    vec2 c1 = v;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 id = ci + vec2(float(i), float(j));
+            vec3 hh = chash3(id);
+            vec2 s = id + 0.5 + 0.8 * (hh.xy - 0.5);
+            float h1 = hh.z;
+            float h2 = fract(h1 * 7.31 + hh.x * 3.77 + hh.y * 1.93);
+            vec2 wob = vec2(ctri(u_cell_t * (0.5 + h1) + h2), ctri(u_cell_t * (0.45 + h2) + h1)) * 2.0 - 1.0;
+            vec2 out_dir = (s - mid) / max(length(s - mid), 0.001);
+            vec2 ctr = s + D * (0.16 * wob + 0.10 * out_dir);
+            float dd = length(v - ctr);
+            if (dd < d1) {
+                d2 = d1;
+                d1 = dd;
+                s1 = s;
+                c1 = ctr;
+            } else if (dd < d2) {
+                d2 = dd;
+            }
+        }
+    }
+    float lead = 0.05 + 0.20 * D * (0.6 + 0.5 * min(max(u_cell_fusion, 0.2), 1.2));
+    float fill = smoothstep(lead, lead + 0.07, d2 - d1);
+    vec2 qs = (s1 + (v - c1)) / sc;
+    float in_logo = step(0.0, qs.x) * step(qs.x, 1.0) * step(0.0, qs.y) * step(qs.y, 1.0);
+    vec4 piece = textureLod(u_logo, clamp(qs, 0.0, 1.0), 0.5);
+    piece.rgb *= mix(1.0, piece.a, u_logo_straight);
+    piece *= in_logo;
+    vec4 cc = textureLod(u_logo, clamp(s1 / sc, 0.0, 1.0), 3.0);
+    cc.rgb *= mix(1.0, cc.a, u_logo_straight);
+    vec3 own_col = piece.a > 0.02 ? piece.rgb / piece.a : vec3(1.0);
+    vec3 flat_col = cc.a > 0.004 ? cc.rgb / cc.a : own_col;
+    vec3 col = mix(own_col, flat_col, u_cell_flat);
+    float tone = 1.08 - 0.34 * smoothstep(0.0, 0.7, d1);
+    vec4 cellc = vec4(col * tone * piece.a, piece.a);
+    float leadA = (1.0 - fill) * max(piece.a, c.a);
+    vec4 res = cellc * fill + vec4(u_cell_ink * leadA, leadA);
+    return mix(c, res, D);
+}
+
+// --- Style 2 : NOYAUX. Cellules vivantes : membrane, corps translucide, noyau et deux organites qui bougent.
+vec4 cells_nuclei(vec2 q, vec4 c) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
+    vec2 v = q * sc;
+    vec2 ci = floor(v);
+    vec2 mid = 0.5 * sc;
+    float D = u_cell;
+    float Rb = 0.75 * min(max(u_cell_fusion, 0.2), 1.2) * (1.0 - 0.25 * D);
+    float best = 1.0;
+    vec2 best_seed = v;
+    vec2 best_ctr = v;
+    float best_h = 0.0;
+    float best_rad = 1.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 id = ci + vec2(float(i), float(j));
+            vec3 hh = chash3(id);
+            vec2 s = id + 0.5 + 0.68 * (hh.xy - 0.5);
+            float h1 = hh.z;
+            float h2 = fract(h1 * 7.31 + hh.x * 3.77 + hh.y * 1.93);
+            vec2 wob = vec2(ctri(u_cell_t * (0.5 + h1) + h2), ctri(u_cell_t * (0.45 + h2) + h1)) * 2.0 - 1.0;
+            vec2 out_dir = (s - mid) / max(length(s - mid), 0.001);
+            vec2 ctr = s + D * (0.26 * wob + 0.10 * out_dir);
+            float rad = Rb * (0.8 + 0.4 * h1);
+            float r = length(v - ctr) / rad;
+            if (r < best) {
+                best = r;
+                best_seed = s;
+                best_ctr = ctr;
+                best_h = h1;
+                best_rad = rad;
+            }
+        }
+    }
+    if (best >= 1.0) {
+        return vec4(0.0);
+    }
+    vec2 qs = (best_seed + (v - best_ctr)) / sc;
+    float in_logo = step(0.0, qs.x) * step(qs.x, 1.0) * step(0.0, qs.y) * step(qs.y, 1.0);
+    vec4 piece = textureLod(u_logo, clamp(qs, 0.0, 1.0), 0.5);
+    piece.rgb *= mix(1.0, piece.a, u_logo_straight);
+    piece *= in_logo;
+    vec4 cc = textureLod(u_logo, clamp(best_seed / sc, 0.0, 1.0), 3.0);
+    cc.rgb *= mix(1.0, cc.a, u_logo_straight);
+    vec3 own_col = piece.a > 0.02 ? piece.rgb / piece.a : vec3(1.0);
+    vec3 flat_col = cc.a > 0.004 ? cc.rgb / cc.a : own_col;
+    vec3 col = mix(own_col, flat_col, u_cell_flat);
+    vec2 lp = (v - best_ctr) / best_rad;
+    float ang = u_cell_t * (0.6 + best_h) + best_h * 6.2831;
+    vec2 noff = 0.22 * vec2(cos(ang), sin(ang * 1.3));
+    float nuc = 1.0 - smoothstep(0.24, 0.30, length(lp - noff));
+    float org1 = 1.0 - smoothstep(0.07, 0.10, length(lp - vec2(-0.42, 0.36) - 0.06 * vec2(sin(ang * 2.0), cos(ang * 1.7))));
+    float org2 = 1.0 - smoothstep(0.06, 0.09, length(lp - vec2(0.40, -0.40) - 0.06 * vec2(cos(ang * 1.9), sin(ang * 2.3))));
+    float membrane = smoothstep(0.80, 0.90, best) * (1.0 - smoothstep(0.93, 1.0, best));
+    vec3 body = col * (0.92 + 0.12 * (1.0 - best));
+    vec3 inner = mix(body, u_cell_ink * 0.9 + col * 0.1, clamp(nuc, 0.0, 1.0));
+    inner = mix(inner, col * 0.45 + u_cell_ink * 0.3, clamp(max(org1, org2), 0.0, 1.0));
+    vec3 rgb = mix(inner, u_cell_ink, membrane * 0.9);
+    float a = piece.a * (1.0 - 0.18 * (1.0 - nuc) * (1.0 - membrane));
+    return mix(c, vec4(rgb * a, a), D);
+}
+
+// --- Style 3 : NID D'ABEILLE. Cases hexagonales a aplat, qui se retrecissent et se rallument chacune a son rythme (une seule case a evaluer : le moins cher).
+float cells_hexd(vec2 p) {
+    p = abs(p);
+    return max(dot(p, vec2(0.5, 0.8660254)), p.x);
+}
+vec4 cells_hive(vec2 q, vec4 c) {
+    float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
+    vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
+    vec2 v = q * sc;
+    float D = u_cell;
+    vec2 rr = vec2(1.0, 1.7320508);
+    vec2 hh2 = rr * 0.5;
+    vec2 ga = mod(v, rr) - hh2;
+    vec2 gb = mod(v - hh2, rr) - hh2;
+    vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+    vec2 cen = v - gv;
+    vec3 h = chash3(cen);
+    float pulse = 0.5 + 0.5 * sin(u_cell_t * (1.2 + 1.6 * h.x) + 6.2831 * h.y);
+    float size = 0.5 * (1.0 - D * (0.30 + 0.62 * (1.0 - pulse)));
+    float dist = cells_hexd(gv);
+    float body = 1.0 - smoothstep(size - 0.03, size, dist);
+    float ring = smoothstep(size - 0.10, size - 0.05, dist) * body;
+    vec2 qc = clamp(cen / sc, 0.0, 1.0);
+    vec4 cc = textureLod(u_logo, qc, 3.0);
+    cc.rgb *= mix(1.0, cc.a, u_logo_straight);
+    float inside_c = step(0.0, cen.x) * step(cen.x, sc.x) * step(0.0, cen.y) * step(cen.y, sc.y);
+    float cov = smoothstep(0.25, 0.55, cc.a) * inside_c;
+    vec3 flat_col = cc.a > 0.004 ? cc.rgb / cc.a : vec3(1.0);
+    vec3 own = c.a > 0.02 ? c.rgb / c.a : flat_col;
+    vec3 col = mix(own, flat_col, u_cell_flat) * (0.78 + 0.34 * pulse);
+    vec3 rgb = mix(col, u_cell_ink, ring * 0.85);
+    float a = body * cov;
+    return mix(c, vec4(rgb * a, a), D);
+}
+
+// Logo deja calcule (#380) : quand le contour lumineux est actif avec un logo cher (cellules, fonte...), `logo_at` est rendu une fois dans cette texture (passe 2)
+// et le contour la relit, au lieu de recalculer le logo a chacun de ses 24 echantillons.
+uniform sampler2D u_logo_pre;
+uniform float u_use_pre;     // 1 = la passe logo lit `u_logo_pre`
+
 // Le logo `c` (premultiplie) se DECOMPOSE en cellules : la grille de Voronoi decoupe le logo en morceaux ; chaque
 // morceau est un disque (une cellule) qui contient la partie du logo qui lui correspond et qui s'en ecarte, se
 // retrecit et se balade (u_cell = degre de decomposition). Les pixels hors du logo restent vides : les cellules
 // ne reprennent que la forme du logo, jamais la zone qu'il occupe.
 vec4 logo_cells(vec2 q, vec4 c) {
+    if (u_cell_style > 2.5) {
+        return cells_hive(q, c);
+    }
+    if (u_cell_style > 1.5) {
+        return cells_nuclei(q, c);
+    }
+    if (u_cell_style > 0.5) {
+        return cells_glass(q, c);
+    }
     float ar = (u_logo_rect.z * u_res.x) / max(u_logo_rect.w * u_res.y, 1.0);
     vec2 sc = vec2(ar, 1.0) * (12.0 * u_cell_scale);
     vec2 v = q * sc;
@@ -598,10 +765,14 @@ void main() {
     // Rawvideo arrive haut en premier : on passe en origine HAUT gauche pour lire les textures.
     vec2 p = vec2(v_uv.x, 1.0 - v_uv.y);
 
+    if (u_pass > 1.5) {
+        f_color = logo_at(p);                         // passe 2 : le logo seul (premultiplie, sans opacite ni contour), pour `u_logo_pre`
+        return;
+    }
     if (u_pass > 0.5) {
         // Couche LOGO seule: rgb premultiplie + contour lumineux ajoute (alpha = celui du logo), pour
         // que le post-traitement la deforme independamment du fond puis la pose par-dessus.
-        vec4 lg = logo_at(p) * u_logo_opacity;   // premultiplie: on pondere les 4 canaux
+        vec4 lg = (u_use_pre > 0.5 ? texture(u_logo_pre, vec2(p.x, 1.0 - p.y)) : logo_at(p)) * u_logo_opacity;   // premultiplie: on pondere les 4 canaux
         vec3 rgb = lg.rgb;
 
         // Contour lumineux : moyenne de l'alpha sur deux anneaux autour du pixel, gardee hors du logo.
@@ -622,8 +793,15 @@ void main() {
                 for (int i = 0; i < 12; i++) {
                     float ang = float(i) * 0.5235988;   // 2*pi/12
                     vec2 dir = vec2(cos(ang), sin(ang)) * asp;
-                    acc += logo_at(p + dir * radius).a;
-                    acc += logo_at(p + dir * radius * 0.5).a;
+                    vec2 pa = p + dir * radius;
+                    vec2 pb = p + dir * radius * 0.5;
+                    if (u_use_pre > 0.5) {
+                        acc += texture(u_logo_pre, vec2(pa.x, 1.0 - pa.y)).a;
+                        acc += texture(u_logo_pre, vec2(pb.x, 1.0 - pb.y)).a;
+                    } else {
+                        acc += logo_at(pa).a;
+                        acc += logo_at(pb).a;
+                    }
                 }
             }
             float halo = clamp(acc / 24.0 * 1.6, 0.0, 1.0) * (1.0 - lg.a);
