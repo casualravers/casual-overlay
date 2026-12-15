@@ -9,7 +9,7 @@ import audio2wave_gl as gl
 import tkinter as tk
 from pathlib import Path
 
-from core import audio_layers, halo_types
+from core import audio_layers, cell_styles, halo_types
 from core import routing as rt
 from core.labels import label as ui_name
 
@@ -17,6 +17,7 @@ from core.labels import label as ui_name
 ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
 HALO_MENU_PX = 168                                       # largeur fixe de la liste « Type » avec vignettes (pixels)
 HALO_MENU_CHARS = 12                                     # sans vignettes (caracteres)
+CELL_STYLE_CHARS = 15                                     # liste « Style » des cellules : « Stained glass » (largeur fixe, rien ne se decale)
 HALO_STYLE_CHARS = 12                                    # liste « Style » (largeur fixe : changer de style ne decale rien)
 
 
@@ -366,6 +367,28 @@ def install(c):
                         "il garde sa forme mais est fait de bulles qui glissent, se retrecissent et "
                         "s'ecartent, rendues en aplats avec contour et reflet (cell shading). Coupee par defaut, anime par le temps "
                         "seulement (reaction a l'audio = 0). Touche V.")
+    cell_style_var = tk.StringVar(value=params["cell_style"])
+    bind_param("cell_style", cell_style_var, str)
+    r_cstyle = zone_cell.next_row()
+    cstyle_tip = ("Style des cellules : " + " ; ".join(f"{ui_name(key)} = {desc}" for _v, key, desc in cell_styles.STYLES)
+                  + ". Les curseurs ci-dessous gardent leur sens dans chaque style.")
+    add_label(zone_cell, "Style", r_cstyle, cstyle_tip)
+    cstyle_menu = tk.Menubutton(zone_cell.parent, relief="flat", borderwidth=0, highlightthickness=0, anchor="w", padx=6, pady=2, indicatoron=0, cursor="hand2",
+                                bg=T.PANEL, fg=T.FG, activebackground=T.CARD, activeforeground=T.FG, width=CELL_STYLE_CHARS)
+    cstyle_menu._noskin = True
+    cmenu = tk.Menu(cstyle_menu, tearoff=0)
+    for value, key, _d in cell_styles.STYLES:
+        cmenu.add_radiobutton(label=f"  {ui_name(key)}", value=value, variable=cell_style_var)
+    cstyle_menu.configure(menu=cmenu)
+    cstyle_menu.grid(row=r_cstyle, column=zone_cell.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(cstyle_menu, cstyle_tip)
+
+    def show_cell_style(*_a) -> None:
+        names = dict((v, k) for v, k, _d in cell_styles.STYLES)
+        cstyle_menu.configure(text=f"  {ui_name(names.get(cell_style_var.get(), 'cell.style.bubbles'))}  \u25be")
+    cell_style_var.trace_add("write", show_cell_style)
+    show_cell_style()
+    cell_style_menu = cstyle_menu                      # sonde des tests
     param_slider(zone_cell, "Decomposition", "cell_amount", 0.0, 1.0, 0.02,
                  "0 = logo intact, 1 = entierement decompose en cellules separees.")
     param_slider(zone_cell, "Rayon des cellules", "cell_fusion", 0.2, 1.2, 0.02,
@@ -407,4 +430,4 @@ def install(c):
         noise_bars[name] = noise_meter.create_rectangle(52, y0, 52, y0 + 10, fill=color, width=0)
 
     import types
-    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)
+    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, cell_style_var=cell_style_var, cell_style_menu=cell_style_menu, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)

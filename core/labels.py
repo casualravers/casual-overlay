@@ -38,6 +38,10 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("fx.holo_halo", "Holo halo", ("Halo holographique",)),
     ("fx.acid_melt", "Acid melt", ("Fonte acide", "Fonte du logo")),
     ("fx.cells", "Cells", ("Cellules",)),
+("cell.style.bubbles", "Bubbles", ()),
+("cell.style.glass", "Stained glass", ()),
+("cell.style.nuclei", "Nuclei", ()),
+("cell.style.hive", "Honeycomb", ()),
     ("fx.logo_aura", "Logo aura", ("Aura du logo",)),
     # phases du morceau
     ("vj.build_up", "Build-up", ("Montee",)),

@@ -10,6 +10,7 @@ import random
 import time
 from pathlib import Path
 
+from core import cell_styles
 from core import sessionlog
 from core import symetrie
 from core import doodles
@@ -521,6 +522,8 @@ class Renderer:
         self.scene_prog = self.post_prog = self.scene_vao = self.post_vao = None
         self.scene_tex = self.scene_fbo = self.layer_tex = self.layer_fbo = self.holo_tex = self.holo_fbo = None
         self.pre_tex = self.pre_fbo = None         # logo seul, une fois (#380) : le contour lumineux le relit au lieu de le recalculer 25 fois par pixel
+        self.pre_pass_enabled = True               # faux : le chemin d'avant (les tests comparent les deux images)
+        self.pre_pass_used = False
         self.holo_jfa_tex: list = []               # halo (#240) : deux textures de ping-pong du jump flooding (RG, position de la graine la plus proche)
         self.holo_jfa_fbo: list = []
         self.holo_jfa_prog = self.holo_jfa_vao = None
@@ -1510,7 +1513,7 @@ class Renderer:
         self._set(sp, "u_cell_flat", min(max(float(p["cell_flat"]), 0.0), 1.0))
         self._set(sp, "u_cell_ink", hex_to_rgb(p["cell_ink"], DEFAULT_PARAMS["cell_ink"]))
         self._set(sp, "u_cell_t", self._cell_t)
-        self._set(sp, "u_cell_style", float(min(max(round(float(p["cell_style"])), 0), 3)))
+        self._set(sp, "u_cell_style", float(cell_styles.index(p["cell_style"])))
         react = max(float(p["bg_react"]), 0.0)
         # routage (#198) : defilement et damier (composante basses, compte des kicks), scintillement (composante aigus) ; par defaut le fond
         bg_sc, bg_sp = line("bg_scroll", bg_au), line("bg_sparkle", bg_au)
@@ -1571,7 +1574,8 @@ class Renderer:
         # 25 fois le meme calcul (+25 ms a 1080p dans Strange Candys). Dans ce cas le logo est rendu UNE fois dans `pre_tex`, et le contour ne fait que des
         # lectures de texture. Sans contour ou avec un logo simple : rien ne change (meme image, meme cout).
         heavy_logo = any(float(p[k]) >= 0.5 for k in ("cell_on", "melt_on", "text_fill_on", "text_ola_on"))
-        pre = self.has_logo and glow_now > 0.001 and heavy_logo
+        pre = self.pre_pass_enabled and self.has_logo and glow_now > 0.001 and heavy_logo
+        self.pre_pass_used = pre                       # sonde des tests
         if pre:
             self._set(sp, "u_use_pre", 0.0)
             self._set(sp, "u_pass", 2.0)

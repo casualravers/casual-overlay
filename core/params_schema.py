@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, halo_types, recording, routing, spout, sto_fields, symetrie
+from core import audio_layers, cell_styles, halo_types, recording, routing, spout, sto_fields, symetrie
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -252,7 +252,7 @@ TABLE: tuple[Param, ...] = (
     _p("cell_flat", 0.85, 0.0, 1.0, doc="0 = couleurs d'origine, 1 = aplat de la couleur au centre de la cellule."),
     _p("cell_ink", "#14103a", doc="Contour des cellules."),
     _p("cell_react", 0.0, 0.0, 2.0, doc="0 = pas audioreactif ; > 0 : derive acceleree par les basses."),
-_p("cell_style", 0.0, 0.0, 3.0, doc="Style des cellules : 0 = bulles (d'origine), 1 = vitrail, 2 = noyaux, 3 = nid d'abeille."),
+_p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des cellules : bulles (d'origine), vitrail, noyaux, nid d'abeille (core/cell_styles.py)."),
     # Fond : live (spectre ffmpeg), pattern (motif genere), video (fichier lu en boucle)
     _p("bg_mode", "live", choices=("live", "pattern", "video"), scope="bg", keep=True, doc="Source du fond."),
     _p("bg_video", "", scope="bg", doc="Fichier video / animation du fond video ('' = aucun)."),

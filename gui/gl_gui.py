@@ -1475,6 +1475,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         zone_noise=zone_noise))
     cell_row = gui_effects_ctl.cell_row
     cell_var = gui_effects_ctl.cell_var
+    cell_style_var = gui_effects_ctl.cell_style_var
     fx_int_vars = gui_effects_ctl.fx_int_vars
     fx_on_vars = gui_effects_ctl.fx_on_vars
     fxl_int_vars = gui_effects_ctl.fxl_int_vars
@@ -1655,6 +1656,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             halo_style_var.set(params["holo_style"])
             melt_var.set(int(float(params["melt_on"]) >= 0.5))
             cell_var.set(int(float(params["cell_on"]) >= 0.5))
+            cell_style_var.set(params["cell_style"])
             logo_var.set(params["logo_path"])
             video_var.set(params["logo_video"])
             bgv_var.set(params["bg_video"])
@@ -2568,6 +2570,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             halo_type_var.set(params["holo_type"])
         if halo_style_var.get() != params["holo_style"]:
             halo_style_var.set(params["holo_style"])
+        if cell_style_var.get() != params["cell_style"]:
+            cell_style_var.set(params["cell_style"])
         for var, key in ((gui_logo_ctl.ola_var, "text_ola_on"), (gui_logo_ctl.fill_var, "text_fill_on"), (gui_logo_ctl.clear_var, "text_fill_clear")):   # cases du panneau Masters, panique
             if var.get() != int(float(params[key]) >= 0.5):
                 var.set(int(float(params[key]) >= 0.5))
@@ -2771,7 +2775,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
-            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
+            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
             "live_wrap": live_wrap, "right_panel": right_wrap, "overlay_var": overlay_var,
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,
             "save_overlay_preset": save_overlay_preset, "update_overlay_preset": update_overlay_preset,
