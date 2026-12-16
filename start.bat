@@ -7,6 +7,11 @@ rem     start.bat --text "CASUAL RAVERS" --background pattern
 rem     start.bat --synthetic --no-fullscreen      (sans micro ni ffmpeg)
 rem Sans -d, choisis l'entree audio dans la fenetre de reglages.
 rem
+rem Console : apres les verifications, l'appli se relance dans une console REDUITE (barre des taches) et cette console-ci se ferme.
+rem Elle reste visible pour les options qui impriment (--diagnostic, --rapport-bug, --list-devices, --list-audio-devices, --dry-run,
+rem --stats, --max-seconds, --screenshot, -h, --help) et avec la variable CASUAL_CONSOLE=1 (ex. set CASUAL_CONSOLE=1 puis start.bat).
+rem Si l'appli s'arrete avec une erreur, la console reduite reste ouverte (pause) : clique-la dans la barre des taches pour lire le message.
+rem
 rem Premier lancement : si Python (.venv) ou ffmpeg manquent, le lanceur propose de les installer (O/N) :
 rem     .venv   = py -3.12 -m venv + pip install -r requirements-gl.txt (winget installe Python 3.12 si besoin)
 rem     ffmpeg  = winget (Gyan.FFmpeg), puis ffmpeg.exe et ffprobe.exe copies dans le dossier ffmpeg\ a cote du programme
@@ -17,6 +22,8 @@ cd /d "%~dp0"
 rem Python embarque (version portable : dossier python\) ou environnement de developpement (.venv).
 set "PY=%~dp0python\python.exe"
 if not exist "%PY%" set "PY=%~dp0.venv\Scripts\python.exe"
+rem Deja relance dans la console reduite : tout a ete verifie par le premier passage.
+if defined CASUAL_MIN goto lancer
 if not exist "%PY%" call :make_venv
 if not exist "%PY%" exit /b 1
 
@@ -25,16 +32,42 @@ set "NEEDFF=1"
 for %%A in (%*) do call :skip_ffmpeg "%%~A"
 if "%NEEDFF%"=="1" call :check_ffmpeg
 
+rem Relance reduite (sauf CASUAL_CONSOLE ou une option qui imprime) : l'environnement est herite par la nouvelle console. cmd /c (et non start sur le .bat,
+rem qui utilise cmd /k : console jamais refermee, arguments a guillemets casses) : la console se ferme avec l'appli.
+set "MINI=1"
+if defined CASUAL_CONSOLE set "MINI=0"
+for %%A in (%*) do call :skip_mini "%%~A"
+if "%MINI%"=="0" goto lancer
+set "CASUAL_MIN=1"
+start "casual-overlay" /min cmd /c ""%~f0" %*"
+exit /b 0
+
+:lancer
 "%PY%" audio2wave_gl.py --gui %*
 set "CODE=%ERRORLEVEL%"
 
 rem En cas d'erreur, garde la console ouverte pour lire le message.
 if not "%CODE%"=="0" (
+    title casual-overlay : ERREUR code %CODE%
     echo.
     echo casual-overlay s'est arrete avec le code %CODE%.
     pause
 )
 exit /b %CODE%
+
+
+:skip_mini
+if /i "%~1"=="--diagnostic" set "MINI=0"
+if /i "%~1"=="--rapport-bug" set "MINI=0"
+if /i "%~1"=="--list-devices" set "MINI=0"
+if /i "%~1"=="--list-audio-devices" set "MINI=0"
+if /i "%~1"=="--dry-run" set "MINI=0"
+if /i "%~1"=="--stats" set "MINI=0"
+if /i "%~1"=="--max-seconds" set "MINI=0"
+if /i "%~1"=="--screenshot" set "MINI=0"
+if /i "%~1"=="--help" set "MINI=0"
+if /i "%~1"=="-h" set "MINI=0"
+goto :eof
 
 
 :skip_ffmpeg

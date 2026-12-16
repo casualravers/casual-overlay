@@ -2800,6 +2800,30 @@ def check_text_rank() -> None:
           "rang et portee: le texel juste hors d'une lettre porte son rang (marge de 2 px), pas 0 (plus de fine ligne avant l'arrivee du front)",
           f"{int(out_l.sum())}/{len(rows)} a gauche, {int(out_r.sum())}/{len(rows)} a droite")
 
+def check_start_bat() -> None:
+    """Lanceur start.bat (#401) : apres les verifications, l'appli se relance dans une console REDUITE (barre des taches) ; les options qui
+    impriment gardent la console. Verification statique (la fenetre elle-meme se regarde a la main) : elle protege les pieges rencontres."""
+    print("Lanceur start.bat")
+    import re
+    raw = (ROOT / "start.bat").read_bytes()
+    bat = raw.decode("cp1252", errors="replace")
+    check(raw.count(b"\n") == raw.count(b"\r\n") and raw.count(b"\n") > 50,
+          "start.bat: fins de ligne CRLF partout (un .bat en LF casse les etiquettes et les goto)", f"{raw.count(bytes([10]))} LF, {raw.count(bytes([13, 10]))} CRLF")
+    check('start "casual-overlay" /min cmd /c ""%~f0" %*"' in bat,
+          "start.bat: la relance reduite passe par cmd /c (start sur le .bat utilise cmd /k : console jamais refermee, arguments a guillemets casses)")
+    check(not re.search(r'^\s*start\s+"[^"]*"\s+/min\s+"%~f0"', bat, re.M), "start.bat: jamais `start /min \"%~f0\"` direct (cmd /k)")
+    i_min, i_ff, i_venv = bat.find("if defined CASUAL_MIN goto lancer"), bat.find("call :check_ffmpeg\r\n"), bat.find("call :make_venv\r\n")
+    check(-1 < i_min < i_venv and i_min < i_ff, "start.bat: la console relancee saute les verifications (CASUAL_MIN avant make_venv et check_ffmpeg)")
+    check("CASUAL_CONSOLE" in bat and "CASUAL_CONSOLE" in (ROOT / "README.md").read_text(encoding="utf-8"),
+          "start.bat: l'opt-out CASUAL_CONSOLE existe et est documente dans le README")
+    kept = re.findall(r'/i "%~1"=="(-[-\w]+)" set "MINI=0"', bat)
+    cli = (ROOT / "audio2wave_gl.py").read_text(encoding="utf-8")
+    unknown = [o for o in kept if o not in ("-h", "--help") and f'add_argument("{o}"' not in cli]
+    needed = {"--diagnostic", "--rapport-bug", "--list-devices", "--list-audio-devices", "--dry-run"}
+    check(not unknown and needed <= set(kept),
+          "start.bat: les options qui gardent la console existent toutes dans la ligne de commande, et celles qui impriment y sont", f"inconnues {unknown} ; manquantes {sorted(needed - set(kept))}")
+    check("title casual-overlay : ERREUR" in bat and "pause" in bat, "start.bat: en cas d'erreur la console reduite reste ouverte, avec un titre qui le dit")
+
 def check_fuzz() -> None:
     """Fuzz des reglages (#195), partie pure : tirage reproductible de jeux valides depuis la table des reglages (core/fuzz.py)."""
     print("Fuzz des reglages : tirage")
@@ -21558,12 +21582,12 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
 
 
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
-    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
+    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
