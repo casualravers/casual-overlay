@@ -17996,10 +17996,10 @@ def check_foudre_styles() -> None:
           "wrap: une racine du reseau par point du contour ; sans racines (autres styles) une seule racine au centre comme avant")
     from core import safety
     c_ = {s: safety.effects_cost({"strobe_kind": "foudre", "foudre_style": s}) for s in fs.VALUES}
-    check(c_["classic"] == 0.0 and all(c_[s] > 0.0 for s in ("bloom", "mandala", "veins", "wrap")) and c_["wrap"] == max(c_.values())
+    check(all(c_[s] > 0.0 for s in fs.VALUES) and c_["classic"] == min(c_.values()) and c_["wrap"] == max(c_.values())
           and safety.effects_cost({"strobe_kind": "strobe", "foudre_style": "wrap"}) == 0.0 and safety.effects_cost({"foudre_style": "wrap"}) == 0.0
           and abs(safety.effects_cost({"strobe_kind": "foudre", "foudre_style": "wrap"}, (1280, 720)) - c_["wrap"] * 1280 * 720 / (1920 * 1080)) < 1e-9,
-          "securite GPU: un style de foudre compte son surcout (Classic 0, Wrap le plus cher) seulement en mode Foudre, proportionnel a la taille de rendu", str(c_))
+          "securite GPU: un style de foudre compte son surcout (Classic le plus petit, Wrap le plus cher ; pleine resolution depuis #413) seulement en mode Foudre, proportionnel a la taille de rendu", str(c_))
     icons = [(Path(__file__).resolve().parent.parent / fs.ICON_DIR / f"{s}.png") for s in fs.VALUES]
     check(all(i.is_file() for i in icons), "foudre styles: une vignette par style dans asset/foudre_styles", str([i.name for i in icons if not i.is_file()]))
 

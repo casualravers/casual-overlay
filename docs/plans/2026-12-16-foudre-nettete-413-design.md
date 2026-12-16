@@ -27,7 +27,13 @@ Suite de #399. Retour apres essai : le motif de la Foudre est tres flou (Veins e
 
 La securite GPU (`FOUDRE_STYLE_EXTRA_MS`) serait ajustee en consequence. Option : pleine resolution seulement pour le coeur, halo a demi-resolution (cout a mesurer).
 
-## A valider avec l'utilisateur
+## Decisions (utilisateur, apres les maquettes)
+
+1. Pleine resolution + melange MAX. 2. Veins refait en traits fins, plus denses (deux couches). 3. Texture : lisse et nette (celle des maquettes), non precisee autrement : a revoir si elle ne plait pas.
+
+Realise : trait minimal 1,5 texel et intensite plancher 0,9 (le trait fin seul s'eteignait trop vite apres un kick), niveaux de halo +1, vignettes regenerees, couts de securite remesures.
+
+## Questions posees (resolues)
 
 1. Netteté : pleine resolution + MAX (recommande), ou 3/4 de resolution pour limiter le cout ?
 2. Veins : le refaire en traits fins (plus dense), ou le retirer de la liste ?

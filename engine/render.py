@@ -387,6 +387,7 @@ def logo_layout(width: int, height: int, aspect: float, scale: float, pos: tuple
     return cx, cy, hw, hh
 
 
+MIN_HALF_TEXELS, MIN_COVER = 1.5, 0.9   # trait minimal de la foudre (#413) : demi-largeur en texels de la texture (pleine resolution) et intensite plancher des brindilles
 MAX_RIBBONS = 8192       # rubans de la foudre au plus (le graphe en a MAX_SEGMENTS ; le Mandala replique son arbre 12 fois)
 HOLO_DOWNSCALE = 4      # le champ du halo holographique est calcule a 1/4 de la resolution de l'ecran
 STO_FIELD_DOWNSCALE = 4  # le champ du stochastique aussi (#229) : il est lisse a l'echelle des points
@@ -770,8 +771,8 @@ class Renderer:
         self.sto_field_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self.sto_field_tex.repeat_x = self.sto_field_tex.repeat_y = False
         self.sto_field_fbo = self.ctx.framebuffer(color_attachments=[self.sto_field_tex])
-        # Foudre : rubans additifs a demi-resolution, flottants demi-precision, mipmaps reconstruites a chaque image ou elle est visible (halo).
-        self.foudre_tex = self.ctx.texture((max(size[0] // 2, 1), max(size[1] // 2, 1)), 4, dtype="f2")
+        # Foudre : rubans (melange MAX) en pleine resolution (#413), flottants demi-precision, mipmaps reconstruites a chaque image ou elle est visible (halo).
+        self.foudre_tex = self.ctx.texture((max(size[0], 1), max(size[1], 1)), 4, dtype="f2")   # pleine resolution (#413) : un texel = un pixel, le trait reste net
         self.foudre_tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
         self.foudre_tex.repeat_x = self.foudre_tex.repeat_y = False
         self.foudre_fbo = self.ctx.framebuffer(color_attachments=[self.foudre_tex])
@@ -989,7 +990,7 @@ class Renderer:
         return min(user, self._strobe_auto_dark) if self._strobe_auto_now else user
 
     def _draw_veins(self, p: dict, size: tuple[int, int], bass: float, high: float, src) -> bool:
-        """Foudre, style Veins (#399) : un shader plein ecran a demi-resolution ecrit les veines dans la meme texture que les rubans (additif), puis ses mipmaps."""
+        """Foudre, style Veins (#399) : un shader plein ecran ecrit les veines (traits fins, #413) dans la meme texture que les rubans, puis ses mipmaps."""
         if src.empty:
             return False
         prog = self.foudre_veins_prog
@@ -1030,7 +1031,7 @@ class Renderer:
         return np.concatenate(copies, axis=0)
 
     def _draw_bolt(self, p: dict, size: tuple[int, int], bass: float, high: float, t: float, src=None) -> bool:
-        """Foudre : ecrit le reseau (segments de `bolt.segments()`) en rubans additifs dans la texture demi-resolution, puis ses mipmaps (halo).
+        """Foudre : ecrit le reseau (segments de `bolt.segments()`) en rubans (melange MAX) dans la texture pleine resolution, puis ses mipmaps (halo).
         L'intensite (vigueur, ondes, basses, aigus) est calculee par le shader de sommets : ici seulement la geometrie et ses attributs.
         Rend faux s'il n'y a rien a composer. Le framebuffer de sortie est a rebinder par l'appelant."""
         src = src if src is not None else self.bolt
@@ -1050,8 +1051,8 @@ class Renderer:
         nrm = np.stack([-tan[:, 1], tan[:, 0]], axis=1)
         style = str(p["foudre_style"])
         wk = fstyles.width_k(style) * self.breath.width if not fstyles.is_classic(style) else 1.0       # epaisseur du style x respiration (Classic : 1, inchange)
-        half = np.maximum(arr[:, 4:5] * 0.5 * wk, 1.0 / max(self.foudre_tex.size[1], 1))        # au moins un texel de demi-largeur
-        cov = np.clip(arr[:, 4:5] * 0.5 / half, 0.35, 1.0)                                  # couverture : un ruban elargi garde de l'intensite (plancher : les brindilles restent visibles)
+        half = np.maximum(arr[:, 4:5] * 0.5 * wk, MIN_HALF_TEXELS / max(self.foudre_tex.size[1], 1))        # au moins 1,5 texel de demi-largeur (#413 : pleine resolution, 3 px de trait au minimum)
+        cov = np.clip(arr[:, 4:5] * 0.5 / half, MIN_COVER, 1.0)                                  # couverture : un ruban elargi garde de l'intensite (plancher : les brindilles restent visibles)
         fine = 1.0 - np.minimum(1.0, arr[:, 4:5] / W_TRUNK)
         ctr = np.stack([a, a, b, a, b, b], axis=1)                                          # (n, 6, 2) : deux triangles par segment, bouts prolonges d'une demi-largeur
         off = np.stack([(nrm - tan) * half, (-nrm - tan) * half, (nrm + tan) * half, (-nrm - tan) * half, (-nrm + tan) * half, (nrm + tan) * half], axis=1)
@@ -1076,8 +1077,9 @@ class Renderer:
         self.foudre_fbo.use()
         self.foudre_fbo.clear(0.0, 0.0, 0.0, 0.0)
         self.ctx.enable(moderngl.BLEND)
-        self.ctx.blend_func = moderngl.ONE, moderngl.ONE
+        self.ctx.blend_equation = moderngl.MAX       # #413 : max et non somme : les bouts de rubans se recouvrent aux jonctions, la somme y faisait des perles
         self.foudre_vao.render(moderngl.TRIANGLES, vertices=n * 6)
+        self.ctx.blend_equation = moderngl.FUNC_ADD
         self.ctx.disable(moderngl.BLEND)
         self.foudre_tex.build_mipmaps()
         return True
@@ -1743,7 +1745,7 @@ class Renderer:
             # Sans mipmaps construites, le filtre a mipmaps rendrait la texture incomplete (noire).
             self.layer_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
 
-        # Foudre (mode du strobe) : les rubans de l'arbre dans une texture demi-resolution, composee par post.frag.
+        # Foudre (mode du strobe) : les rubans de l'arbre dans une texture pleine resolution (#413), composee par post.frag.
         # Le strobe tourne dans les deux modes (limiteur, cerveau du strobe auto) ; en mode Foudre il ne rend pas d'eclair blanc : ses
         # eclairs acceptes, les kicks, le bouton maintenu, la montee, le Drop et la panique pilotent la machine de la foudre.
         strobe_v = self._strobe(p, state)

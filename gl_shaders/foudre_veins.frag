@@ -1,8 +1,8 @@
 #version 330
 
 // Foudre, style Veins (#399) : des veines procedurales plein ecran. Un champ de bruit (somme de sinus) deforme par lui-meme ; ses CRETES donnent les veines, une
-// palette irisee les colore (la teinte court avec la distance au centre du logo et le temps). Pas de graphe : le cout est celui d'un shader plein ecran a demi-resolution.
-// Meme sortie que foudre.frag (coeur blanc + corps colore, additif) : post.frag compose le resultat comme les autres styles.
+// palette irisee les colore (la teinte court avec la distance au centre du logo et le temps). Pas de graphe : le cout est celui d'un shader plein ecran (pleine resolution depuis #413).
+// Meme sortie que foudre.frag (coeur blanc + corps colore) : post.frag compose le resultat comme les autres styles.
 uniform float u_aspect;
 uniform float u_time;
 uniform float u_reveal;     // 0..1 : etendue et force des veines (l'energie de la musique, lissee)
@@ -32,9 +32,13 @@ void main() {
     vec2 p = q * 3.2;
     vec2 w = vec2(sines(p + vec2(3.1 + t, t * 0.7), 1.0), sines(p + vec2(-t * 0.8, -2.2 + t), 2.0)) * (0.55 + 0.25 * u_bass);
     float n = sines(p + w, 3.0);
-    float ridge = 1.0 - abs(tanh(n * 1.7));
-    float veins = pow(clamp((ridge - 0.78) / 0.22, 0.0, 1.0), 1.4);
-    float soft = pow(clamp((ridge - 0.45) / 0.55, 0.0, 1.0), 3.0) * 0.30;
+    // Traits fins a bord net (#413) : la veine est le zero du champ ; sa distance en pixels (n / fwidth(n)) donne un trait d'epaisseur constante, quel que soit le zoom.
+    // Deux couches : les grandes veines, et un reseau plus fin (autre graine, deux fois plus serre) plus mince et plus discret.
+    float dpx = abs(n) / max(fwidth(n), 1e-4);
+    float n2 = sines(p * 2.1 + w * 1.4 + vec2(5.0, -t * 0.5), 4.0);
+    float dpx2 = abs(n2) / max(fwidth(n2), 1e-4);
+    float veins = max(1.0 - smoothstep(0.7, 2.0, dpx), 0.7 * (1.0 - smoothstep(0.5, 1.4, dpx2)));
+    float soft = max(1.0 - smoothstep(1.0, 9.0, dpx), 0.5 * (1.0 - smoothstep(0.8, 5.0, dpx2))) * 0.35;
     float r = length(q);
     float reach = 0.30 + 0.95 * u_reveal;                                   // les veines couvrent de plus en plus l'ecran avec l'energie
     float mask = exp(-pow(r / reach, 2.0)) * smoothstep(0.0, 0.05, u_reveal);

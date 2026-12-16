@@ -47,7 +47,7 @@ uniform float u_hue;          // teinte globale (radians) : rotation de couleur 
 uniform float u_strobe;      // eclair blanc court du strobe (1 -> 0 en 70 ms)
 uniform float u_strobe_dark;    // seuil de luminosite : le strobe ne touche que les parties plus sombres (1 = tout)
 uniform float u_foudre;       // foudre : intensite (0 = coupee, la texture n'est alors pas lue)
-uniform sampler2D u_foudre_tex;   // foudre : rubans additifs a demi-resolution, mipmaps construites (halo)
+uniform sampler2D u_foudre_tex;   // foudre : rubans en pleine resolution (#413), mipmaps construites (halo)
 uniform vec3 u_foudre_color;  // couleur du halo (le coeur est blanc)
 uniform float u_foudre_new;   // 1 = style de #399 (couleur par segment dans la texture, derriere le logo, lumiere et deformation du fond) ; 0 = Classic, compose comme avant
 uniform float u_foudre_glow;  // lueur de la respiration (1 = neutre)
@@ -724,7 +724,7 @@ float foudre_lum(vec2 uv, float lod) {
 vec2 foudre_disp(vec2 uv) {                                  // deformation du fond autour des branches : pente de la lueur, comme la lentille du halo
     float e = 5.0 / u_res.y;
     vec2 ex = vec2(e / (u_res.x / u_res.y), 0.0), ey = vec2(0.0, e);
-    vec2 g = vec2(foudre_lum(uv + ex, 3.0) - foudre_lum(uv - ex, 3.0), foudre_lum(uv + ey, 3.0) - foudre_lum(uv - ey, 3.0));
+    vec2 g = vec2(foudre_lum(uv + ex, 4.0) - foudre_lum(uv - ex, 4.0), foudre_lum(uv + ey, 4.0) - foudre_lum(uv - ey, 4.0));
     return -g * 0.045 * u_foudre_spill * u_foudre * vec2(1.0, u_res.x / u_res.y);
 }
 vec3 foudre_soft(vec2 uv, float lod) {                      // lecture adoucie d'un niveau de flou : 4 prises decalees cassent les carres des mipmaps
@@ -738,14 +738,14 @@ vec3 foudre_ring(vec2 uv, float r_px) {                      // lueur large : 8 
     vec3 s = vec3(0.0);
     for (int k = 0; k < 8; k++) {
         float a = float(k) * 0.7853982;
-        s += textureLod(u_foudre_tex, uv + o * vec2(cos(a), sin(a)), 3.0).rgb;
+        s += textureLod(u_foudre_tex, uv + o * vec2(cos(a), sin(a)), 4.0).rgb;
     }
     return s * 0.125;
 }
 vec3 foudre_new(vec3 col) {
     vec3 core = textureLod(u_foudre_tex, cuv, 0.0).rgb;
     vec3 wide = 0.5 * (foudre_ring(cuv, 14.0) + foudre_ring(cuv, 34.0));
-    vec3 glow = (textureLod(u_foudre_tex, cuv, 2.0).rgb * 1.0 + foudre_soft(cuv, 3.0) * 1.4 + wide * 1.8) * u_foudre_glow;
+    vec3 glow = (textureLod(u_foudre_tex, cuv, 3.0).rgb * 1.0 + foudre_soft(cuv, 4.0) * 1.4 + wide * 1.8) * u_foudre_glow;
     vec3 raw = (core + glow) * u_foudre;
     vec3 add = 1.0 - exp(-raw * 1.25);                                        // genou doux : jamais de blanc plein, la teinte reste
     float bl = dot(col, vec3(0.299, 0.587, 0.114));
@@ -789,7 +789,7 @@ void main() {
     }
     if (u_foudre > 0.001 && u_foudre_new < 0.5) {            // foudre Classic : coeur blanc + halo tire des mipmaps, ajout doux plafonne (jamais de blanc plein ecran)
         vec3 core = textureLod(u_foudre_tex, cuv, 0.0).rgb;
-        float halo = dot(textureLod(u_foudre_tex, cuv, 2.0).rgb, vec3(0.333)) * 2.0 + dot(textureLod(u_foudre_tex, cuv, 4.0).rgb, vec3(0.333)) * 4.0;
+        float halo = dot(textureLod(u_foudre_tex, cuv, 3.0).rgb, vec3(0.333)) * 2.0 + dot(textureLod(u_foudre_tex, cuv, 5.0).rgb, vec3(0.333)) * 4.0;   // niveaux +1 depuis #413 (texture en pleine resolution : meme largeur de lueur qu'avant)
         vec3 add = min((core + u_foudre_color * halo) * u_foudre, vec3(0.9));
         float bl = dot(col, vec3(0.299, 0.587, 0.114));
         add *= 0.35 + 1.1 * mix(vec3(bl), col, 0.6);                              // la lumiere s'incruste : elle prend la luminosite et la teinte du fond sous elle (plus claire sur du clair, nuancee par ses couleurs)
