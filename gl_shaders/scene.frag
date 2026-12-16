@@ -356,6 +356,8 @@ uniform float u_cell_style;   // style des cellules (core/cell_styles.py) : 0 = 
 
 // Contour de la silhouette du logo (#380) : une cellule coupee par le bord d'une lettre doit etre fermee par un trait, comme les autres bords.
 // `v` = position en cases, `w` = epaisseur en cases ; 1 sur la bande du logo la plus proche du dehors, 0 ailleurs.
+// (#394) Ce n'est PAS un contour permanent : chaque style le multiplie par la presence d'une cellule au meme endroit, donc le trait n'apparait que contre une cellule
+// que le bord coupe, et la cellule prend la forme du bord. Entre deux cellules, le bord de la lettre n'est pas trace.
 float cells_edge(vec2 v, vec2 sc, float w) {
     float here = textureLod(u_logo, clamp(v / sc, 0.0, 1.0), 0.0).a;
     float lo = here;
@@ -461,8 +463,7 @@ vec4 cells_nuclei(vec2 q, vec4 c) {
         }
     }
     if (best >= 1.0) {
-        float e0 = cells_edge(v, sc, 0.12) * c.a;                                 // entre deux cellules, le bord de la lettre reste cerne
-        return vec4(u_cell_ink * e0, e0);
+        return mix(c, vec4(0.0), smoothstep(0.0, 0.10, D));                      // entre deux noyaux : rien (le bord de la lettre n'est pas trace hors d'une cellule, #394)
     }
     vec2 qs = (best_seed + (v - best_ctr)) / sc;
     float in_logo = step(0.0, qs.x) * step(qs.x, 1.0) * step(0.0, qs.y) * step(qs.y, 1.0);
@@ -487,9 +488,10 @@ vec4 cells_nuclei(vec2 q, vec4 c) {
     inner += vec3(0.45) * shine * (1.0 - nuc);
     vec3 rgb = mix(inner, shade, membrane);
     rgb = mix(rgb, u_cell_ink, smoothstep(0.90, 0.99, best) * 0.85);
-    float edge = cells_edge(v, sc, 0.12) * c.a;                                  // les cellules coupees par le bord d'une lettre sont fermees par un trait
+    float inside = 1.0 - smoothstep(0.90, 1.0, best);                           // dans le noyau (sa membrane comprise)
+    float edge = cells_edge(v, sc, 0.12) * c.a * inside;                         // la cellule coupee par le bord de la lettre est fermee par un trait, la ou elle le touche seulement
     rgb = mix(rgb, u_cell_ink, edge * 0.9);
-    float a = max(piece.a, edge);
+    float a = max(piece.a, edge) * c.a;                                          // la partie qui deborderait prend la forme du bord : rien hors de la zone de l'overlay
     return mix(c, vec4(rgb * a, a), D);
 }
 
@@ -525,7 +527,8 @@ vec4 cells_hive(vec2 q, vec4 c) {
     col *= 0.86 + 0.26 * h.z;                                                          // chaque case a sa teinte
     col *= 0.92 + 0.16 * (1.0 - smoothstep(0.0, size, dist)) * pulse;                  // un peu plus lumineuse au centre, au rythme de la case (sans delaver la couleur)
     vec3 rgb = mix(col, u_cell_ink, rim * 0.85);
-    float edge = cells_edge(v, sc, 0.12) * c.a;                                         // le bord des lettres est ferme par un trait, meme sous une case coupee
+    float near = 1.0 - smoothstep(size - 0.02, size + 0.07, dist);                      // la case, un peu elargie : le trait du bord n'existe que contre elle (#394)
+    float edge = cells_edge(v, sc, 0.12) * c.a * near;
     rgb = mix(rgb, u_cell_ink, edge);
     float a = max(body * c.a, edge);
     return mix(c, vec4(rgb * a, a), smoothstep(0.0, 0.10, D));

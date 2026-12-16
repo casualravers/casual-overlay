@@ -11708,6 +11708,74 @@ def check_melt_styles() -> None:
         check(used_ and float(d_.mean()) < 0.3 and int(d_.max()) <= 40, f"pre-rendu : style {s_} identique a l'ancien chemin", f"{used_} {d_.mean():.3f} / {d_.max()}")
 
 
+def check_cells_bord() -> None:
+    """Bords de l'overlay et cellules (#394) : le trait du bord n'existe QUE contre une cellule que le bord coupe (plus de contour permanent de la silhouette), et rien ne depasse
+    de la zone de l'overlay. Logo de traits fins (A, C, L) sur fond bleu, encre verte : le trait ne se confond avec rien."""
+    print("Cellules : le bord de l'overlay ferme les cellules qu'il coupe, sans contour permanent")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    from PIL import Image, ImageDraw
+    size = (640, 360)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    r = gl.Renderer(ctx, size, None)
+    yy, xx = np.mgrid[0:size[1], 0:size[0]]
+    chk = ((xx // 36 + yy // 36) % 2).astype(np.uint8)
+    r.video_tex.write(np.ascontiguousarray(np.stack([40 + 30 * chk, 60 + 30 * chk, 170 + 40 * chk], axis=2).astype(np.uint8)).tobytes())
+    w_, h_ = 256, 96
+    shape = Image.new("L", (w_, h_), 0)
+    dr = ImageDraw.Draw(shape)
+    dr.arc((10, 6, 84, 90), 45, 315, fill=255, width=16)
+    dr.line([(104, 90), (150, 10), (196, 90)], fill=255, width=16)
+    dr.line([(124, 62), (176, 62)], fill=255, width=12)
+    dr.line([(220, 10), (220, 90), (250, 90)], fill=255, width=16)
+    lg = np.zeros((h_, w_, 4), np.uint8)
+    lg[..., 0], lg[..., 1], lg[..., 2], lg[..., 3] = 230, 70 + (np.arange(w_) * 140 // w_)[None, :], 160, np.array(shape)
+    lf = lg.astype(np.float32)
+    lf[..., :3] *= lf[..., 3:4] / 255.0
+    r.set_logo(lf.astype(np.uint8), "x")
+    quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+    base = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=0.8, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
+                bg_mode="live", fx_on=[0, 0, 0, 0, 1], holo_on=0.0, cell_ink="#00ff00", cell_scale=1.17, cell_fusion=0.88, cell_flat=0.61, cell_speed=0.31)
+
+    def render(t_cells=0.0, **kw):
+        pr = dict(base, **kw)
+        r.draw(fbo, size, quiet, pr, 1.0)
+        r._cell_t = t_cells
+        r.draw(fbo, size, quiet, pr, 1.0)
+        return read_target(ctx, fbo, size).astype(int)
+
+    def grow(m, k):
+        out = m.copy()
+        for dy in range(-k, k + 1):
+            for dx in range(-k, k + 1):
+                out |= np.roll(np.roll(m, dy, 0), dx, 1)
+        return out
+
+    off = render(cell_on=0.0)
+    nologo = render(cell_on=0.0, logo_opacity=0.0)
+    sil = np.abs(off - nologo).max(axis=2) > 25
+    far = ~grow(sil, 4)
+
+    def ink_px(img) -> int:
+        return int(((img[:, :, 1] > 200) & (img[:, :, 0] < 70) & (img[:, :, 2] < 70)).sum())
+
+    got = {}
+    for style, amount, tc in (("hive", 1.0, 9.0), ("nuclei", 1.0, 9.0), ("nuclei", 0.6, 3.0)):
+        img = render(tc, cell_on=1.0, cell_amount=amount, cell_style=style)
+        got[(style, amount)] = (ink_px(img), int(((np.abs(img - off).max(axis=2) > 25) & far).sum()))
+    check(1500 < got[("hive", 1.0)][0] < 2300,
+          "nid d'abeille: le trait du bord reste contre les cases que le bord coupe, mais n'est plus un contour continu de la silhouette (2 100 px d'encre, 2 450 avant #394)", str(got[("hive", 1.0)]))
+    check(400 < got[("nuclei", 1.0)][0] < 1000,
+          "noyaux: idem (800 px d'encre, 1 170 avant #394)", str(got[("nuclei", 1.0)]))
+    check(got[("nuclei", 0.6)][0] < 40,
+          "noyaux a 60 % : aucun noyau ne touche le bord, donc aucun trait (0 px d'encre, 118 avant #394 : le contour permanent)", str(got[("nuclei", 0.6)]))
+    check(all(v[1] == 0 for v in got.values()),
+          "nid d'abeille et noyaux: la partie d'une cellule qui deborderait prend la forme du bord, rien n'est dessine hors de la zone de l'overlay", str(got))
+
+
 def check_cells() -> None:
     print("Cellules organiques du logo")
     d = gl.DEFAULT_PARAMS
@@ -21442,7 +21510,7 @@ PURES = ("check_reader", "check_programmes_partages", "check_features", "check_f
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
-    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
+    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
@@ -21466,7 +21534,7 @@ GROUPE_PAR_DEFAUT = "reste"
 GROUPES = {
     "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe"),
     # ~8 min : le rendu des effets, du logo et des modes
-    "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
+    "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
     "rendu": ("check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers",
               "check_routage_rendu", "check_vj_flash", "check_bar_gap", "check_line_resolution"),
