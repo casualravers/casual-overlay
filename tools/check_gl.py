@@ -12562,6 +12562,28 @@ def check_routage_automap_gui() -> None:
         ui.seed_var.set("abc")
         ui.automap_button.invoke()
         check(ui.seed_var.get().isdigit(), "Auto map gui: une graine illisible est remplacee par une graine neuve", ui.seed_var.get())
+        # (#391) l'appli ecrit la graine tiree dans le champ : un clic suivant, sans y toucher, ne doit PAS la rejouer
+        ui.seed_var.set("")
+        ui.automap_button.invoke()
+        maps, seeds = [], []
+        for _ in range(4):
+            maps.append({rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines})
+            seeds.append(ui.seed_var.get())
+            ui.automap_button.invoke()
+        check(len(set(seeds)) == 4 and all(a != b for a, b in zip(maps, maps[1:])),
+              "Auto map gui (#391): des clics successifs sans toucher au champ Seed donnent chaque fois une carte differente (la graine affichee n'est pas rejouee)", str(seeds))
+        ui.seed_var.set("777")                                       # une graine TAPEE a la main est rejouee, a chaque fois qu'on la retape
+        ui.automap_button.invoke()
+        first777 = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        ui.seed_var.set("777")
+        ui.automap_button.invoke()
+        again777 = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        ui.automap_button.invoke()                                   # sans la retaper : le clic suivant tire autre chose
+        after777 = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
+        check(first777 == again777 == rt.automap(777) and after777 != first777 and ui.seed_var.get() != "777",
+              "Auto map gui (#391): une graine tapee redonne la meme carte a chaque fois qu'on la retape, mais n'est plus rejouee sans etre retapee", ui.seed_var.get())
+        ui.undo_button.invoke()
+        check({rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines} == again777, "Auto map gui (#391): Undo revient a la carte d'avant, que la graine soit tapee ou tiree", "")
     finally:
         root.destroy()
 
