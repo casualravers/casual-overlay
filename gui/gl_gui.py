@@ -2851,7 +2851,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             align_state["after"] = root.after_idle(run_align)
 
     for _zone in list(_ZONES):                      # a chaque affichage d'une zone (onglet choisi, bloc deplie), ses colonnes rejoignent celles de la page (#409)
-        _zone.parent.bind("<Map>", schedule_align, add="+")
+        try:
+            _zone.parent.bind("<Map>", schedule_align, add="+")
+        except tk.TclError:                         # zone d'une fenetre deja detruite (reconstruction, fermeture pendant la construction)
+            pass
     controls_ref["f"] = lambda: ({
             "align_pages": align_zone_columns, "zone_columns": zone_columns_report, "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
