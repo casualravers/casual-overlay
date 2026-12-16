@@ -11,7 +11,7 @@ import math
 import os
 from pathlib import Path
 
-from core.automation import GATE_LASTS, GATE_PHRASES, POINTS_MAX, POINTS_MIN, curve_points
+from core.automation import POINTS_MAX, POINTS_MIN, clean_gate, curve_points
 from core.automod import clean_mod, clean_trigger
 
 LIBRARY_PATH = Path.home() / ".audio2wave" / "curve_library.json"
@@ -70,11 +70,9 @@ def clean_entry(entry) -> dict | None:
     period = _num(entry.get("period"))
     if period is not None and period > 0:
         out["period"] = period
-    gate = entry.get("gate")
-    if isinstance(gate, dict):
-        phrase, last = _num(gate.get("phrase")), _num(gate.get("last"))
-        if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
-            out["gate"] = {"phrase": int(phrase), "last": last}
+    gate = clean_gate(entry.get("gate"))
+    if gate is not None:
+        out["gate"] = gate
     mod = clean_mod(entry.get("mod"))
     if mod is not None:
         out["mod"] = mod
