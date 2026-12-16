@@ -22212,6 +22212,38 @@ def check_faderscale_gui() -> None:
         root.update()
         check(not errors, "FaderScale: detruit, il ne reagit plus a sa variable (pas d'exception)", str(errors[:1]))
         check(all(hasattr(sc, n) for n in ("focus_set", "bind", "grid", "pack", "winfo_exists")), "FaderScale: un vrai widget Tk (pack, grid, bind, focus)", "")
+        # budget de hauteur : une ligne ne depasse pas celle de l'ancien tk.Scale de plus de 4 px (la fenetre doit rester sous un ecran de 1080 p)
+        old_scale = tk.Scale(root, from_=0, to=100, orient="horizontal", length=120, showvalue=False, width=12, sliderlength=16)
+        new_scale = fsc.FaderScale(root, from_=0, to=100, resolution=1, length=120)
+        root.update_idletasks()
+        old_h, new_h = old_scale.winfo_reqheight(), new_scale.winfo_reqheight()
+        check(new_h <= old_h + 4, "FaderScale: la ligne ne depasse pas l'ancien curseur de plus de 4 px (budget de hauteur)", f"ancien {old_h} px, nouveau {new_h} px")
+        old_scale.destroy()
+        new_scale.destroy()
+        # cout : 120 curseurs se creent, se repeignent (variable ecrite) et se detruisent vite (une centaine par onglet, l'automation les fait bouger)
+        import time as _time
+        t0 = _time.perf_counter()
+        box = tk.Frame(root)
+        box.pack()
+        many, vars_ = [], []
+        for i in range(120):
+            v = tk.DoubleVar(value=i % 100)
+            vars_.append(v)
+            s = fsc.FaderScale(box, from_=0, to=100, resolution=1, variable=v, default=50)
+            s.pack()
+            many.append(s)
+        root.update()
+        t_build = _time.perf_counter() - t0
+        t0 = _time.perf_counter()
+        for k in range(10):
+            for i, v in enumerate(vars_):
+                v.set((i * 3 + k * 7) % 100)
+            root.update()
+        t_move = (_time.perf_counter() - t0) / 10
+        box.destroy()
+        root.update()
+        check(not errors and t_build < 6.0 and t_move < 0.5, "FaderScale: 120 curseurs se creent et bougent sans lenteur (marges larges)", f"creation {t_build:.2f} s, un tour de 120 valeurs {t_move * 1000:.0f} ms, erreurs {len(errors)}")
+        print(f"    (information : creation de 120 curseurs {t_build:.2f} s, un tour de 120 valeurs {t_move * 1000:.0f} ms)")
     finally:
         root.destroy()
 
