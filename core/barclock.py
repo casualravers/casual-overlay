@@ -67,9 +67,11 @@ def gate_since(b: float, phrase: float, last: float, offset: float = 0.0, bpm: f
     return beats * 60.0 / max(float(bpm), 1.0)
 
 
-def gate_value(phase: float, phrase: float, last: float) -> float:
-    """Creneau de fin de phrase : 0 pendant la phrase de `phrase` mesures, 1 sur ses `last` dernieres mesures (0,25 = le dernier temps). Front net :
-    rampe de GATE_EDGE_BEATS seulement."""
+def gate_value(phase: float, phrase: float, last: float, low: float = 0.0, high: float = 1.0) -> float:
+    """Creneau de fin de phrase : `low` pendant la phrase de `phrase` mesures, `high` sur ses `last` dernieres mesures (0,25 = le dernier temps) ; par defaut 0 et 1.
+    `high` sous `low` = creneau inverse (#396). Front net : rampe de GATE_EDGE_BEATS seulement. Les niveaux sont bornes a 0..1."""
     start = (phrase - last) / phrase
     width = GATE_EDGE_BEATS / (BEATS_PER_BAR * phrase)
-    return min(max((phase - start) / width, 0.0), 1.0)
+    ramp = min(max((phase - start) / width, 0.0), 1.0)
+    low, high = min(max(float(low), 0.0), 1.0), min(max(float(high), 0.0), 1.0)
+    return low * (1.0 - ramp) + high * ramp                    # exact aux deux extremites (low a 0, high a 1)
