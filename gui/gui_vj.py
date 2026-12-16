@@ -38,7 +38,7 @@ def install(c):
     auto_vars = c.auto_vars
     # Curseurs de l'onglet VJ qui ont une courbe (#377). Les onglets sont construits a la demande : les courbes sont donc enregistrees des le demarrage, dans des
     # cadres invisibles, pour qu'une scene chargee avant l'ouverture de l'onglet garde ses courbes ; l'onglet n'ajoute que la case et le bouton qui les pilotent.
-    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_cx", "comp_cy", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum", *MASTER_AUTOMATION_KEYS)
+    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum", *MASTER_AUTOMATION_KEYS)
     hidden_holders = tk.Frame(c.root)
     for _key in VJ_AUTO_KEYS:
         _label, _lo, _hi = gl.AUTOMATION_SPECS[_key][:3]
@@ -195,6 +195,9 @@ def install(c):
                     name.configure(text=want)
             except (tk.TclError, KeyError):
                 pass
+        refresh_folds = vj_ui.get("fold_refresh")                  # (#328) le point ambre des sections repliees de l'onglet Look
+        if refresh_folds is not None:
+            refresh_folds()
         bpm = vj_ui.get("bpm")
         if bpm is not None:
             try:
@@ -897,75 +900,140 @@ def install(c):
             sub.columnconfigure(4, weight=1)
             return sub
 
-        def fill_3(f) -> None:
-            f = sub_frame(f, 0)
-            sym_menu(f, row=0)
-            slider(f, (1, 0), "comp_seg", "Segments", 2, 24, 1, 1.0, "", 6, "Nombre de segments du kaleidoscope, de la rosace, des deux centres et de la spirale.")
-            slider(f, (2, 0), "comp_rot", "Rotation", -90, 90, 1, 1.0, "\u00b0/s", 0, "Rotation de la symetrie, en degres par seconde.")
-            slider(f, (3, 3), "comp_amount", "Intensite", 0, 100, 1, 100.0, "%", 100,
+        # ---- Sections repliables de l'onglet Look (#328) : deux blocs (Shape, Color) et quatre sections rangees en bas, fermees par defaut
+        folds: dict = vj_ui.setdefault("folds", {})            # titre -> {"open", "head" (bouton), "body" (cadre), "active" (fonction)}
+        FOLD_ACCENT = "#f2b84b"
+
+        def changed(*keys) -> bool:
+            """Vrai si l'un de ces reglages n'est plus a sa valeur d'origine (point ambre d'un bloc ou d'une section repliee)."""
+            return any(params.get(k) != gl.DEFAULT_PARAMS[k] for k in keys)
+
+        def fold_text(title: str) -> str:
+            st = folds[title]
+            dot = " \u25cf" if (not st["open"]) and st["active"]() else ""
+            return ("\u25be " if st["open"] else "\u25b8 ") + title + dot
+
+        def fold_refresh() -> None:
+            for title, st in folds.items():
+                try:
+                    want = fold_text(title)
+                    if st["head"].cget("text") != want:
+                        st["head"].configure(text=want, fg=FOLD_ACCENT if "\u25cf" in want else a2w.GUI_FG)
+                except tk.TclError:
+                    pass
+
+        vj_ui["fold_refresh"] = fold_refresh
+
+        def fold(f, row: int, title: str, build, active=None, opened: bool = False, top: bool = False) -> tk.Frame:
+            """Rangee-titre repliable (#328) : un bouton plat « v / > Titre » sur toute la largeur, puis le corps (cadre de meme grille que l'onglet).
+            Replie = `grid_remove` : les widgets existent toujours (variables, suivi des automations, etat grise). Un point ambre sur le titre dit
+            qu'un reglage de la section n'est plus a son defaut (`active`). Etat garde pour la session ; une section se range EN BAS de son bloc."""
+            old = folds.get(title)
+            was = bool(old["open"]) if old else opened
+            head = tk.Button(f, anchor="w", relief="flat", bd=0, padx=8, pady=3 if top else 1, cursor="hand2", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG,
+                             activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG, font=("Segoe UI", 10, "bold") if top else ("Segoe UI", 9))
+            head.grid(row=row, column=0, columnspan=6, sticky="we", padx=2, pady=(6 if top else 3, 0))
+            body = sub_frame(f, row + 1)
+            build(body)
+            st = folds[title] = {"open": was, "head": head, "body": body, "active": active or (lambda: False)}
+
+            def toggle_fold() -> None:
+                st["open"] = not st["open"]
+                if st["open"]:
+                    body.grid()
+                else:
+                    body.grid_remove()
+                fold_refresh()
+
+            head.configure(command=toggle_fold)
+            if not was:
+                body.grid_remove()
+            fold_refresh()
+            return body
+
+
+        def fill_shape_rare(b) -> None:
+
+            slider(b, (0, 0), "comp_rot", "Rotation", -90, 90, 1, 1.0, "\u00b0/s", 0, "Rotation de la symetrie, en degres par seconde.")
+            slider(b, (0, 3), "comp_pix", ui_name("fx.pixelate"), 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
+            slider(b, (1, 0), "comp_amount", "Intensite", 0, 100, 1, 100.0, "%", 100,
                    "Intensite de la symetrie : 0 = image naturelle, 100 = symetrie pleine. Entre les deux, le fond dessine la forme sans qu'on sente la coupe.")
-            slider(f, (4, 0), "comp_cx", "Centre X", 0, 100, 1, 100.0, "%", 50, "Centre de la rosace, horizontalement.")
-            slider(f, (4, 3), "comp_cy", "Centre Y", 0, 100, 1, 100.0, "%", 50, "Centre de la rosace, verticalement.")
-            slider(f, (5, 0), "comp_tile", "Taille", 0, 100, 1, 100.0, "%", 30,
+            slider(b, (1, 3), "comp_tile", "Taille", 0, 100, 1, 100.0, "%", 30,
                    "Nid d'abeille : taille des cellules. Nuage de clones : nombre de copies (petit = beaucoup, grand = peu).")
-            toggle(f, "comp_logo_free", "Logo hors symetrie", "Le fond se plie, le logo reste intact (la pixelisation, la deformation et le drop le touchent toujours). "
-                                                              "La panique (X) la decoche.", row=5, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
-            toggle(f, "comp_auto", "Symmetry auto", "Le type de symetrie change tout seul, a la mesure ou sur un drop, choisi selon la phase du morceau "
-                                                    "(calme = miroirs, groove = quadrants et pavages, montee = rosace qui s'ouvre, pic = kaleidoscope serre), "
-                                                    "avec un fondu. La symetrie choisie plus haut sert de depart. La panique (X) la coupe.",
-                   row=6, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
-            toggle(f, "comp_seg_kick", "Segments sur les kicks", "Le nombre de segments des kaleidoscopes double sur chaque kick et revient avec l'enveloppe "
-                                                                 "(6 -> 12 -> 6). La panique (X) la decoche.",
-                   row=6, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
-            slider(f, (7, 0), "comp_auto_bars", "Mesures", 1, 16, 1, 1.0, "", 4, "Symetrie auto : nombre de mesures (4 temps) entre deux changements. Un drop change tout de suite.")
-            slider(f, (7, 3), "comp_fade", "Fondu", 0.2, 4.0, 0.1, 1.0, " s", 1.5, "Symetrie auto : duree du fondu entre deux types, en secondes.", dec=1)
-            radios(f, "comp_auto_when", (("Mesure", "bar"), ("Drop seul", "drop"), ("Jamais", "never")), row=8, col=0, span=4,
+
+        def fill_shape_auto(b) -> None:
+
+            slider(b, (0, 0), "comp_auto_bars", "Mesures", 1, 16, 1, 1.0, "", 4, "Symetrie auto : nombre de mesures (4 temps) entre deux changements. Un drop change tout de suite.")
+            slider(b, (0, 3), "comp_fade", "Fondu", 0.2, 4.0, 0.1, 1.0, " s", 1.5, "Symetrie auto : duree du fondu entre deux types, en secondes.", dec=1)
+            radios(b, "comp_auto_when", (("Mesure", "bar"), ("Drop seul", "drop"), ("Jamais", "never")), row=1, col=0, span=4,
                    tip="Symetrie auto : moment du changement. Mesure = toutes les N mesures et sur un drop (comme avant) ; Drop seul = uniquement sur un drop ; "
                        "Jamais = la symetrie de depart reste (l'auto ne change plus).")
-            sym_types_btn = button(f, "Types...", sym_types_window, row=8, column=4, columnspan=2, sticky="e", padx=6, pady=(2, 0))
+            sym_types_btn = button(b, "Types...", sym_types_window, row=1, column=4, columnspan=2, sticky="e", padx=6, pady=(2, 0))
             Tooltip(sym_types_btn, "Choisir les types de symetrie que l'auto a le droit d'utiliser (exclure un type qui ne plait pas, ou en ajouter un hors des phases d'origine).")
-            slider(f, (1, 3), "comp_pix", ui_name("fx.pixelate"), 0, 100, 1, 100.0, "%", 0, "Pixelisation de toute l'image : 0 = aucune, puis des blocs de 2 px (debut du curseur) a 8 px (fin), en echelle logarithmique. Meme taille a l'ecran quelle que soit la resolution.")
-            slider(f, (2, 3), "comp_trail", ui_name("fx.trails"), 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
-            slider(f, (3, 0), "comp_warp", ui_name("fx.warp"), 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
 
+        def fill_shape(b) -> None:
+
+            sym_menu(b, row=0)
+            slider(b, (1, 0), "comp_seg", "Segments", 2, 24, 1, 1.0, "", 6, "Nombre de segments du kaleidoscope, de la rosace, des deux centres et de la spirale.")
+            slider(b, (1, 3), "comp_trail", ui_name("fx.trails"), 0, 97, 1, 100.0, "%", 0, "Trainee : l'image precedente s'estompe lentement (feedback). 0 = aucune.")
+            slider(b, (2, 0), "comp_warp", ui_name("fx.warp"), 0, 100, 1, 100.0, "%", 0, "Deformation globale : ondes lentes sur tout le cadre.")
+            toggle(b, "comp_logo_free", "Logo hors symetrie", "Le fond se plie, le logo reste intact (la pixelisation, la deformation et le drop le touchent toujours). "
+                                                              "La panique (X) la decoche.", row=2, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
+            toggle(b, "comp_auto", "Symmetry auto", "Le type de symetrie change tout seul, a la mesure ou sur un drop, choisi selon la phase du morceau "
+                                                    "(calme = miroirs, groove = quadrants et pavages, montee = rosace qui s'ouvre, pic = kaleidoscope serre), "
+                                                    "avec un fondu. La symetrie choisie plus haut sert de depart. La panique (X) la coupe.",
+                   row=3, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
+            fold(b, 4, "Shape settings", fill_shape_rare, active=lambda: changed("comp_rot", "comp_pix", "comp_amount", "comp_tile"))
+            fold(b, 6, "Auto symmetry settings", fill_shape_auto, active=lambda: float(params.get("comp_auto", 0.0)) >= 0.5)
 
         # ---- Auto : cycle de teinte, respiration
-        def fill_4(f) -> None:
-            f = sub_frame(f, 1)
-            slider(f, 0, "hue_cycle", ui_name("fx.hue_cycle"), -90, 90, 1, 1.0, "\u00b0/s", 0, "La teinte tourne toute seule, en degres par seconde (0 = fixe, negatif = sens inverse).")
-            slider(f, 4, "hue_spectrum", ui_name("fx.audio_hue"), 0, 100, 1, 100.0, "%", 0, "La teinte suit la musique : les graves gardent les couleurs chaudes d'origine, les aigus les tirent vers le froid (0 = aucun effet).")
-            slider(f, 1, "breath_overlay", ui_name("fx.breath_overlay"), 0, 100, 1, 100.0, "%", 0, "Respiration de l'overlay : sa presence oscille doucement (0 = aucune).")
-            slider(f, 2, "breath_bg", ui_name("fx.breath_bg"), 0, 100, 1, 100.0, "%", 0, "Respiration du fond, en opposition de phase avec l'overlay (0 = aucune).")
-            slider(f, 3, "breath_period", "Periode", 2, 30, 1, 1.0, " s", 8, "Periode de la respiration, en secondes.")
-            slider(f, (4, 3), "breath_beats", "Temps", 0, 64, 1, 1.0, "", 0,
+        def fill_color_breath(b) -> None:
+
+            slider(b, (0, 0), "breath_period", "Periode", 2, 30, 1, 1.0, " s", 8, "Periode de la respiration, en secondes.")
+            slider(b, (0, 3), "breath_beats", "Temps", 0, 64, 1, 1.0, "", 0,
                    "Periode de la respiration lente (« Periode » ci-dessus) en TEMPS de la pulsation : un cycle dure ce nombre de temps de la musique (16 = quatre mesures), quel que soit le BPM. 0 = la periode en secondes ci-dessus. "
                    "Demande une pulsation calee ou libre.")
-            slider(f, (4, 0), "breath_pulse", ui_name("fx.pulse"), 0, 100, 1, 100.0, "%", 0,
-                   "Respiration sur la pulsation : la presence de l'overlay, la luminosite du fond et sa derive suivent le temps (creux entre deux temps, sommet sur le temps) et le corps des basses. "
-                   "Courbe douce, pas un clignotement. Demande une pulsation calee (voyant de l'onglet Affichage) ; sinon elle suit seulement les basses. 0 = aucune.")
-            slider(f, 5, "trans_time", "Transition", 0, 3, 0.1, 1.0, " s", 0.8, "Duree de la transition quand la scene change (VJ, touche, tirage) : l'ancienne image se fond dans la nouvelle. "
-                                                                          "0 = pas de transition (flash blanc quand c'est le VJ, rien a la main).", dec=1)
-            radios(f, "trans_kind", (("Fondu enchaine", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
-                   tip="Style de la transition : fondu enchaine, ou zoom (l'ancienne image fonce vers l'ecran en separant ses couleurs).")
-            # Teinte au rythme (#302) : la teinte de toute l'image saute d'un coup sur la grille du temps
-            toggle(f, "hue_beat_on", ui_name("fx.beat_hue"), "La teinte de toute l'image (fond et logo) change d'un coup a chaque top de la grille du temps (« Temps 1 » : "
-                                                         "pose a la main ou automatique). Sans grille, la teinte reste ou elle est. La panique (X) la coupe.",
-                   row=5, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 0))
-            radios(f, "hue_beat_every", (("Temps", "beat"), ("1/2 mesure", "half"), ("Mesure", "bar")), row=5, col=2, span=4,
-                   tip="Rythme du changement : a chaque temps, tous les 2 temps (1/2 mesure : temps 1 et 3) ou tous les 4 temps (mesure : temps 1).")
-            step_w = slider(f, (7, 0), "hue_beat_step", "Pas", 0, 360, 5, 1.0, "°", 60, "Mode pas fixe : degres de teinte ajoutes a chaque top.")
-            a_w = slider(f, (7, 3), "hue_beat_a", ui_name("fx.hue_a"), 0, 360, 5, 1.0, "°", 0, "Mode aller-retour : premiere teinte (degres).")
-            b_w = slider(f, (8, 3), "hue_beat_b", ui_name("fx.hue_b"), 0, 360, 5, 1.0, "°", 180, "Mode aller-retour : seconde teinte (degres).")
 
+        def fill_color_beat(b) -> None:
+
+            # Teinte au rythme (#302) : la teinte de toute l'image saute d'un coup sur la grille du temps
+            toggle(b, "hue_beat_on", ui_name("fx.beat_hue"), "La teinte de toute l'image (fond et logo) change d'un coup a chaque top de la grille du temps (« Temps 1 » : "
+                                                         "pose a la main ou automatique). Sans grille, la teinte reste ou elle est. La panique (X) la coupe.",
+                   row=0, column=0, columnspan=2, sticky="w", padx=6, pady=(6, 0))
+            radios(b, "hue_beat_every", (("Temps", "beat"), ("1/2 mesure", "half"), ("Mesure", "bar")), row=0, col=2, span=4,
+                   tip="Rythme du changement : a chaque temps, tous les 2 temps (1/2 mesure : temps 1 et 3) ou tous les 4 temps (mesure : temps 1).")
+            step_w = slider(b, (2, 0), "hue_beat_step", "Pas", 0, 360, 5, 1.0, "°", 60, "Mode pas fixe : degres de teinte ajoutes a chaque top.")
+            a_w = slider(b, (2, 3), "hue_beat_a", ui_name("fx.hue_a"), 0, 360, 5, 1.0, "°", 0, "Mode aller-retour : premiere teinte (degres).")
+            b_w = slider(b, (3, 3), "hue_beat_b", ui_name("fx.hue_b"), 0, 360, 5, 1.0, "°", 180, "Mode aller-retour : seconde teinte (degres).")
             def grey_beat_sliders() -> None:
                 pingpong = str(params.get("hue_beat_mode", "step")) == "pingpong"
                 for widgets, used in ((step_w, not pingpong), (a_w, pingpong), (b_w, pingpong)):
                     widgets[1].configure(state="normal" if used else "disabled")
-            radios(f, "hue_beat_mode", (("Pas fixe", "step"), ("Aller-retour", "pingpong")), row=6, col=0, span=6, on_change=grey_beat_sliders,
+            radios(b, "hue_beat_mode", (("Pas fixe", "step"), ("Aller-retour", "pingpong")), row=1, col=0, span=6, on_change=grey_beat_sliders,
                    tip="Mode du changement : un pas fixe de plus a chaque top, ou deux teintes (A et B) qui s'alternent.")
             grey_beat_sliders()
 
-        new_tab("Look", lambda f: (fill_3(f), fill_4(f)))
+        def fill_color(b) -> None:
+
+            slider(b, (0, 0), "hue_cycle", ui_name("fx.hue_cycle"), -90, 90, 1, 1.0, "\u00b0/s", 0, "La teinte tourne toute seule, en degres par seconde (0 = fixe, negatif = sens inverse).")
+            slider(b, (0, 3), "hue_spectrum", ui_name("fx.audio_hue"), 0, 100, 1, 100.0, "%", 0, "La teinte suit la musique : les graves gardent les couleurs chaudes d'origine, les aigus les tirent vers le froid (0 = aucun effet).")
+            slider(b, (1, 0), "breath_overlay", ui_name("fx.breath_overlay"), 0, 100, 1, 100.0, "%", 0, "Respiration de l'overlay : sa presence oscille doucement (0 = aucune).")
+            slider(b, (1, 3), "breath_bg", ui_name("fx.breath_bg"), 0, 100, 1, 100.0, "%", 0, "Respiration du fond, en opposition de phase avec l'overlay (0 = aucune).")
+            slider(b, (2, 0), "breath_pulse", ui_name("fx.pulse"), 0, 100, 1, 100.0, "%", 0,
+                   "Respiration sur la pulsation : la presence de l'overlay, la luminosite du fond et sa derive suivent le temps (creux entre deux temps, sommet sur le temps) et le corps des basses. "
+                   "Courbe douce, pas un clignotement. Demande une pulsation calee (voyant de l'onglet Affichage) ; sinon elle suit seulement les basses. 0 = aucune.")
+            slider(b, (2, 3), "trans_time", "Transition", 0, 3, 0.1, 1.0, " s", 0.8, "Duree de la transition quand la scene change (VJ, touche, tirage) : l'ancienne image se fond dans la nouvelle. "
+                                                                          "0 = pas de transition (flash blanc quand c'est le VJ, rien a la main).", dec=1)
+            radios(b, "trans_kind", (("Fondu enchaine", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
+                   tip="Style de la transition : fondu enchaine, ou zoom (l'ancienne image fonce vers l'ecran en separant ses couleurs).")
+            fold(b, 4, "Breathing timing", fill_color_breath, active=lambda: float(params.get("breath_beats", 0)) > 0)
+            fold(b, 6, "Hue on beat", fill_color_beat, active=lambda: float(params.get("hue_beat_on", 0.0)) >= 0.5)
+
+        def fill_look(f) -> None:
+            fold(f, 0, "Shape", fill_shape, active=lambda: changed(*("comp_sym", "comp_seg", "comp_trail", "comp_warp", "comp_logo_free", "comp_auto", "comp_rot", "comp_pix", "comp_amount", "comp_tile")), opened=True, top=True)
+            fold(f, 2, "Color", fill_color, active=lambda: changed(*("hue_cycle", "hue_spectrum", "breath_overlay", "breath_bg", "breath_pulse", "trans_time", "trans_kind", "breath_period", "breath_beats", "hue_beat_on")), opened=True, top=True)
+
+        new_tab("Look", fill_look)
 
         # ---- Memoires de masters
         def fill_5(f) -> None:

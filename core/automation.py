@@ -108,8 +108,6 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "breath_bg": (ui_name("fx.breath_bg"), 0.0, 1.0, "sinus", 269, False),
     "breath_pulse": ("Breath: pulse", 0.0, 1.0, "sinus", 271, False),
     "comp_amount": ("Composition: amount", 0.0, 1.0, "sinus", 277, False),
-    "comp_cx": ("Composition: center X", 0.0, 1.0, "sinus", 281, False),
-    "comp_cy": ("Composition: center Y", 0.0, 1.0, "sinus", 283, False),
     "comp_tile": ("Composition: tile size", 0.0, 1.0, "sinus", 293, False),
     "comp_rot": ("Composition: rotation", -90.0, 90.0, "sinus", 307, False),
     "comp_pix": ("Composition: pixelate", 0.0, 1.0, "sinus", 311, False),
@@ -177,7 +175,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "fx_int4": (0.6, 1.2), "fxl_int0": (0.4, 1.2), "fxl_int1": (0.4, 1.3), "fxl_int2": (0.3, 1.2), "fxl_int3": (0.15, 1.0),
     "noise_amount": (0.35, 0.85), "hue_cycle": (-45.0, 45.0), "hue_spectrum": (0.0, 0.5), "hue_beat_step": (0.0, 180.0),
     "hue_beat_a": (0.0, 180.0), "hue_beat_b": (90.0, 270.0), "breath_overlay": (0.0, 0.5), "breath_bg": (0.0, 0.5),
-    "breath_pulse": (0.0, 0.5), "comp_amount": (0.5, 1.0), "comp_cx": (0.25, 0.75), "comp_cy": (0.25, 0.75),
+    "breath_pulse": (0.0, 0.5), "comp_amount": (0.5, 1.0),
     "comp_tile": (0.05, 0.55), "comp_rot": (-45.0, 45.0), "comp_pix": (0.0, 0.5), "comp_trail": (0.0, 0.485),
     "comp_warp": (0.0, 0.5), "foudre_amount": (0.325, 1.075), "foudre_reach": (0.725, 1.275), "drop_amount": (0.625, 1.375),
     "text_border": (0.0, 4.0), "text_ola_fade": (0.65, 1.35), "text_fill_stagger": (1.0, 5.0), "text_fill_scale": (0.625, 1.375),
@@ -206,6 +204,8 @@ for _key in ("breath_period", "melt_period", "comp_fade", "build_time", "trans_t
     NON_AUTOMATABLE[_key] = "duree ou cadence : une courbe dessus la ferait sauter en plein cycle"
 NON_AUTOMATABLE["master"] = "intensite globale du clavier (+ / -) : une courbe se battrait avec les touches (hors perimetre de #378)"
 NON_AUTOMATABLE["tempo"] = "tempo : une courbe dessus changerait la vitesse de toutes les courbes, y compris la sienne, et se battrait avec Tempo auto et le tap tempo (#378)"
+for _key in ("comp_cx", "comp_cy"):
+    NON_AUTOMATABLE[_key] = "centre de la rosace : plus de curseur dans l'interface (#328), le moteur le lit toujours (0,5 par defaut)"
 NON_AUTOMATABLE["panic_n"] = "compteur d'evenement de la panique : etat du moment, pas un reglage"
 for _key in ("sens_bg", "sens_logo", "lag_bg", "lag_logo", "smooth_bg", "smooth_logo", "sensitivity", "calm_react", "hit_sensitivity", "sync_lead_ms", "sync_lead_est",):
     NON_AUTOMATABLE[_key] = "calibration audio, latence et synchro : un decalage en direct deregle le son"

@@ -1348,6 +1348,7 @@ def check_gui() -> None:
                     gui_gpu_steps(c, s, out)
                     gui_symtypes_steps(c, s, out)
                     gui_masters_auto_steps(c, s, out)
+                    gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
                     gui_lib_btn_steps(c, s, out)
@@ -1826,6 +1827,16 @@ def check_gui() -> None:
           and st.get("after_uncheck") == sy_chk.types_text([n for n in sy_chk.DEFAULT_TYPES if n != 1]) and st.get("all") == sy_chk.types_text(sy_chk.SYM_TYPES)
           and st.get("origin") == sy_chk.types_text(sy_chk.DEFAULT_TYPES)),
           "symetrie auto (#325), fenetre « Types permis » : une case par type (16 : toutes les symetries sauf Aucune), cases d'origine cochees, decocher ecrit le reglage, Tout cocher / Types d'origine aussi, une seule fenetre", str(st))
+    lk = out.get("look_gui") or {}
+    check(lk.get("tabs") == (1, False, False) and lk.get("titles") == sorted(["Shape", "Color", "Shape settings", "Auto symmetry settings", "Breathing timing", "Hue on beat"])
+          and lk.get("defaults") == {"Shape": True, "Color": True, "Shape settings": False, "Auto symmetry settings": False, "Breathing timing": False, "Hue on beat": False}
+          and lk.get("gone") == (True, True) and not lk.get("kept") and not lk.get("vars"),
+          "onglet Look (#328) : un seul onglet, blocs Shape et Color ouverts, quatre sections fermees ; Centre X / Y et Segments on kicks retires, tous les autres reglages presents", str(lk))
+    check(lk.get("mapped0", {}).get("Shape") and lk.get("mapped0", {}).get("Color") and not any(lk.get("mapped0", {}).get(t) for t in ("Shape settings", "Auto symmetry settings", "Breathing timing", "Hue on beat"))
+          and lk.get("opened") == (True, True, 4) and lk.get("no_shift_above") and lk.get("pushed_below") and lk.get("closed_back") == (True, True),
+          "onglet Look (#328) : une section fermee masque ses curseurs, l'ouvrir ne decale rien au-dessus (seulement ce qui est dessous) et la refermer remet tout en place", str(lk))
+    check(lk.get("dot") == (True, True) and lk.get("dot_open") and lk.get("block_closed") == (True, True) and lk.get("block_back"),
+          "onglet Look (#328) : un point ambre signale un reglage actif dans une section repliee (et disparait a l'ouverture), un bloc entier se replie et se rouvre", str(lk))
     ma = out.get("masters_auto_gui") or {}
     check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("fixed")
           and ma.get("windows") == 1 and ma.get("rows") == (5, 5) and ma.get("toggled_on") is True and ma.get("toggled_off") is False and ma.get("live")
@@ -10884,6 +10895,85 @@ def gui_masters_auto_steps(c, s, out) -> None:
     out["masters_auto_gui"] = res
 
 
+def gui_look_steps(c, s, out) -> None:
+    """Onglet Look (#328) : un seul onglet, deux blocs repliables (Shape, Color) et quatre sections rangees en bas, fermees par defaut ; Centre X / Y et
+    « Segments on kicks » retires ; ouvrir une section ne decale rien au-dessus ; le point ambre suit l'etat du reglage."""
+    root, params = c["root"], s.params
+    ui = c["vj_ui"]
+    res: dict = {}
+    tabs = ui["tabs"][0]
+    names = [tabs.tab(i, "text") for i in range(tabs.index("end"))]
+    res["tabs"] = (names.count("Look"), "Shape" in names, "Color" in names)
+    tabs.select(names.index("Look"))
+    root.update()
+    folds = ui.get("folds") or {}
+    res["titles"] = sorted(folds)
+    res["defaults"] = {k: v["open"] for k, v in folds.items()}
+    if not folds:
+        out["look_gui"] = res
+        return
+    knobs = {k[0] for k in ui["knobs"]}
+    vars_ = set(ui["vars"])
+    gone = ("comp_cx", "comp_cy")
+    kept = ("comp_seg", "comp_trail", "comp_warp", "comp_rot", "comp_pix", "comp_amount", "comp_tile", "comp_auto_bars", "comp_fade", "hue_cycle", "hue_spectrum",
+            "breath_overlay", "breath_bg", "breath_pulse", "trans_time", "breath_period", "breath_beats", "hue_beat_step", "hue_beat_a", "hue_beat_b")
+    res["gone"] = (not any(k in knobs for k in gone), "comp_seg_kick" not in vars_)
+    res["kept"] = [k for k in kept if k not in knobs]
+    res["vars"] = [k for k in ("comp_logo_free", "comp_auto", "comp_auto_when", "trans_kind", "hue_beat_on", "hue_beat_every", "hue_beat_mode") if k not in vars_]
+
+    def pump() -> None:
+        for _ in range(3):
+            root.update()
+            time.sleep(0.03)
+
+    def head(title):
+        return folds[title]["head"]
+
+    def y(w) -> int:
+        return w.winfo_rooty()
+
+    def scales(title):
+        return [w for w in gg_walk(folds[title]["body"]) if w.winfo_class() == "Scale"]
+
+    pump()
+
+    def shown(title) -> bool:
+        """Le corps de la section est pose dans la grille (replie = `grid_remove`, plus de gestionnaire) : ne depend pas de la zone visible du canvas."""
+        return folds[title]["body"].winfo_manager() == "grid"
+
+    res["mapped0"] = {t: shown(t) for t in folds}
+    above, below = y(head("Shape settings")), y(head("Color"))
+    res["rows_visible"] = (len(scales("Shape")) >= 2, head("Shape settings").winfo_manager() == "grid")
+    head("Shape settings").invoke()
+    pump()
+    res["opened"] = (folds["Shape settings"]["open"], shown("Shape settings"), len(scales("Shape settings")))
+    res["no_shift_above"] = y(head("Shape settings")) == above and y(head("Shape")) <= above
+    res["pushed_below"] = y(head("Color")) > below
+    head("Shape settings").invoke()
+    pump()
+    res["closed_back"] = (not shown("Shape settings"), y(head("Color")) == below)
+    saved = params["hue_beat_on"]
+    params["hue_beat_on"] = 1.0
+    ui["fold_refresh"]()
+    root.update()
+    res["dot"] = ("\u25cf" in head("Hue on beat").cget("text"), "\u25cf" not in head("Breathing timing").cget("text"))
+    head("Hue on beat").invoke()
+    pump()
+    res["dot_open"] = "\u25cf" not in head("Hue on beat").cget("text")
+    head("Hue on beat").invoke()
+    params["hue_beat_on"] = saved
+    pump()
+    head("Shape").invoke()                                                    # replier le bloc entier
+    pump()
+    res["block_closed"] = (not shown("Shape"), head("Shape").cget("text").startswith("\u25b8"))
+    head("Shape").invoke()
+    pump()
+    res["block_back"] = shown("Shape")
+    ui["tabs"][0].select(0)
+    root.update()
+    out["look_gui"] = res
+
+
 def gg_walk(widget):
     yield widget
     for ch in widget.winfo_children():
@@ -13388,7 +13478,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 113 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
+    check(len(specs) == 111 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -13483,10 +13573,12 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 113, "les automations de #377 et des masters (#378) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 111, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
+    check("comp_cx" in non and "comp_cy" in non and "comp_cx" not in specs and "comp_cy" not in specs,
+          "Centre X / Y (#328) n'ont plus de curseur : plus de courbe, exclus avec leur raison (le moteur les lit toujours)")
 
 
 def check_masters_auto_pure() -> None:
@@ -13563,7 +13655,7 @@ def check_automation_plage() -> None:
     # reglage est celle du curseur divisee par le facteur) ; les deux options du halo (A, B) sont dessinees a la main, de 0 a 1
     for m in re.finditer(r'\("[^"]*", "(\w+)", ([-\d.]+), ([-\d.]+), [-\d.]+,', src):
         sliders.setdefault(m.group(1), (float(m.group(2)), float(m.group(3))))
-    for m in re.finditer(r'slider\(f, (?:\(\d+, \d+\)|\d+), "(\w+)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
+    for m in re.finditer(r'slider\((?:f|b), (?:\(\d+, \d+\)|\d+), "(\w+)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
         sliders.setdefault(m.group(1), (round(float(m.group(2)) / float(m.group(4)), 6), round(float(m.group(3)) / float(m.group(4)), 6)))
     # (#378) les cinq masters sont des tuples de l'onglet Masters (cle, libelle, bas, haut, pas, facteur, ...) : plage du reglage = bas / facteur .. haut / facteur
     for m in re.finditer(r'\("(\w+_master)", (?:"[^"]*"|ui_name\("[^"]*"\)), ([-\d.]+), ([-\d.]+), [-\d.]+, ([-\d.]+),', src):
