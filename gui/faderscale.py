@@ -384,8 +384,16 @@ class FaderScale(tk.Canvas):
 
     config = configure
 
+    def _cmd_name(self) -> str:
+        # comme tk.Scale : cget("command") rend un nom de commande Tcl (le code et les tests l'appellent par `tk.call`)
+        if self._cmd is None:
+            return ""
+        if getattr(self, "_tcl_name", None) is None:
+            self._tcl_name = self.register(lambda v: self._cmd(v) if self._cmd is not None else None)
+        return self._tcl_name
+
     def cget(self, key: str):
-        mine = {"from_": self._lo, "to": self._hi, "resolution": self._step, "length": self._length, "showvalue": self._show, "command": self._cmd,
+        mine = {"from_": self._lo, "to": self._hi, "resolution": self._step, "length": self._length, "showvalue": self._show, "command": self._cmd_name(),
                 "state": self._state, "orient": self._orient, "default": self._default, "variable": str(self._var) if self._var is not None else ""}
         if key in mine:
             return mine[key]
