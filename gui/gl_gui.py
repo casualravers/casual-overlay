@@ -43,10 +43,12 @@ from pathlib import Path
 from tkinter import colorchooser, ttk
 
 import audio2wave_gl as gl
+from core import faderscale as fader_math
 from core import response
 from engine import window as window_engine
 import skin
 import theme
+import faderscale
 import gui_fond
 import gui_effects
 import gui_routing
@@ -896,17 +898,19 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         pf.pack(fill="both", expand=True)
         panel["frame"] = pf
         if m == "live":
-            panel["ctrl"] = live.build_gui(s.live_args, render_w, render_h, live_status, restart_event, s.stop_event,
-                                           s.finished_event, on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+            with faderscale.faders_for_panels():              # les curseurs d'audio2wave deviennent des faders (#403)
+                panel["ctrl"] = live.build_gui(s.live_args, render_w, render_h, live_status, restart_event, s.stop_event,
+                                               s.finished_event, on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
         else:
             src = s.pysrc
             never = threading.Event()     # leur refresh() ferme la fenetre quand cet evenement est positionne: jamais ici
-            if m == "snap":
-                panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.capture_state, src.stop_event, never,
-                                                     on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
-            else:
-                panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.stop_event, never,
-                                                     on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+            with faderscale.faders_for_panels():
+                if m == "snap":
+                    panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.capture_state, src.stop_event, never,
+                                                         on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+                else:
+                    panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.stop_event, never,
+                                                         on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
         widgets = panel["ctrl"].widgets
         tidy_mode_gui(pf, m, widgets)
         gui_colors.add_color_helpers(pf, a2w.GUI_ACCENT, a2w.GUI_ACCENT_FG, widgets, m)      # pastilles + selecteur sur les champs couleur
@@ -1237,23 +1241,27 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gui_curve.AUDIO_READER = lambda: s.status.get("auto_audio")        # niveaux et evenements audio pour les automations des panneaux d'audio2wave (#349)
     auto_vars: dict[str, tk.Variable] = {}
 
-    def add_auto(z: Zone, r: int, key: str, var: tk.Variable) -> None:
+    def add_auto(z: Zone, r: int, key: str, var: tk.Variable, scale=None) -> None:
         label, lo, hi = gl.AUTOMATION_SPECS[key][:3]
         holder = tk.Frame(z.parent)
         holder.grid(row=r, column=2, sticky="w", padx=(0, 4))
         automation.register(holder, key, label, lo, hi)
         auto_vars[key] = var
+        if scale is not None and hasattr(scale, "bind_auto"):
+            # #403 : le voyant de l'afficheur du curseur remplace la case « ~ » (elle reste la, masquee : un clic sur le voyant la bascule, meme variable, meme commande)
+            check = next((w for row in holder.winfo_children() for w in row.winfo_children() if w.winfo_class() == "Checkbutton"), None)
+            if check is not None:
+                check.pack_forget()
+                scale.bind_auto(automation.state[key]["enabled"], check.invoke)
 
-    def compact_scale(parent, lo: float, hi: float, step: float, var: tk.Variable, length: int = 120, curve: float = 1.0) -> tk.Frame:
+    def compact_scale(parent, lo: float, hi: float, step: float, var: tk.Variable, length: int = 120, curve: float = 1.0, default: float | None = None) -> tk.Frame:
         """Curseur dont la valeur s'affiche A COTE (et non au-dessus): une ligne fait ~22 px de moins,
         ce qui garde la fenetre sous la hauteur d'un ecran 1080 p meme avec le bloc motif ouvert.
         `curve` > 1 (#260) : reponse en puissance (valeur = bas + (haut - bas) x position^curve) pour les reglages dont l'usage tient dans le bas de la
         plage ; le curseur manipule une position 0..1 synchronisee dans les deux sens avec `var`, qui reste la valeur du reglage (core/response.py)."""
         frame = tk.Frame(parent)
-        decimals = len(f"{step:.6f}".rstrip("0").split(".")[1]) if step < 1 else 0
         if curve == 1.0:
-            scale = tk.Scale(frame, from_=lo, to=hi, resolution=step, orient="horizontal", variable=var,
-                             length=length, showvalue=False, width=12, sliderlength=16)
+            scale = faderscale.FaderScale(frame, from_=lo, to=hi, resolution=step, variable=var, length=length, default=default)
         else:
             def read_pos() -> float:
                 try:
@@ -1288,42 +1296,34 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
 
             pos_var.trace_add("write", pos_to_value)
             var.trace_add("write", value_to_pos)
-            scale = tk.Scale(frame, from_=0.0, to=1.0, resolution=0.001, orient="horizontal", variable=pos_var,
-                             length=length, showvalue=False, width=12, sliderlength=16)
+            digits = fader_math.digits_for(lo, hi)
+            scale = faderscale.FaderScale(frame, from_=0.0, to=1.0, resolution=0.001, variable=pos_var, length=length,
+                                          default=None if default is None else response.to_pos(default, lo, hi, curve),
+                                          readout=lambda: fader_math.format_value(var.get(), step, digits))      # le texte est la valeur du reglage, pas la position du curseur
+            var.trace_add("write", lambda *_a: scale.refresh() if scale.winfo_exists() else None)
             frame.pos_var = pos_var
-        scale.pack(side="left")
-        value = tk.Label(frame, width=5, anchor="e", fg=a2w.GUI_MUTED_FG)
-        value.pack(side="left", padx=(4, 0))
-
-        def show(*_a) -> None:
-            try:
-                value.config(text=f"{float(var.get()):.{decimals}f}")
-            except (ValueError, tk.TclError):
-                pass
-
-        var.trace_add("write", show)
-        show()
+        scale.pack(side="left")                                  # l'afficheur de la valeur est dans le curseur (#403)
         frame.scale = scale
         return frame
 
     def add_slider(z: Zone, label: str, lo: float, hi: float, step: float, var: tk.Variable,
-                   tooltip: str | None = None, length: int = 120, auto_key: str | None = None, curve: float = 1.0) -> tk.Scale:
+                   tooltip: str | None = None, length: int = 120, auto_key: str | None = None, curve: float = 1.0, default: float | None = None) -> tk.Scale:
         r = z.next_row()
         add_label(z, label, r, tooltip)
-        holder = compact_scale(z.parent, lo, hi, step, var, length, curve)
+        holder = compact_scale(z.parent, lo, hi, step, var, length, curve, default)
         scale = holder.scale
         holder.grid(row=r, column=z.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
         if tooltip:                                 # l'info-bulle suit aussi le curseur, pas seulement son libelle
             Tooltip(holder, tooltip)
         if auto_key:
-            add_auto(z, r, auto_key, var)
+            add_auto(z, r, auto_key, var, scale)
         return scale
 
     def param_slider(z: Zone, label: str, key: str, lo: float, hi: float, step: float,
                      tooltip: str | None = None, curve: float = 1.0) -> tk.DoubleVar:
         var = tk.DoubleVar(value=params[key])
         bind_param(key, var)
-        add_slider(z, label, lo, hi, step, var, tooltip, auto_key=key if key in gl.AUTOMATION_SPECS else None, curve=curve)
+        add_slider(z, label, lo, hi, step, var, tooltip, auto_key=key if key in gl.AUTOMATION_SPECS else None, curve=curve, default=gl.DEFAULT_PARAMS.get(key))
         return var
 
     def param_radio(z: Zone, label: str, key: str, choices: tuple[tuple[str, str], ...],

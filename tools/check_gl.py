@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Verifications hors materiel de audio2wave_gl.py (aucun micro, projecteur ni ffmpeg).
 
     python tools/check_gl.py
@@ -21790,7 +21790,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure")
 
 
 SUITE = (
@@ -21805,7 +21805,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_faderscale_gui",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -22043,6 +22043,259 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_faderscale_gui() -> None:
+    """Curseur fader (#403) : meme interface que tk.Scale, souris, molette, clavier, double-clic, voyant, largeur et hauteur fixes."""
+    print("-- curseurs : widget FaderScale")
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as exc:
+        print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
+        return
+    import faderscale as fsc
+    from core import faderscale as fs
+    ns = __import__("types").SimpleNamespace
+    errors = []
+    root.report_callback_exception = lambda *exc: errors.append(exc)
+    try:
+        root.withdraw()
+        var = tk.DoubleVar(value=62)
+        seen = []
+        sc = fsc.FaderScale(root, from_=0, to=100, resolution=1, orient="horizontal", variable=var, length=120, showvalue=False, command=seen.append,
+                            default=50, width=12, sliderlength=16, bd=0, bg="#000", troughcolor="#111", highlightthickness=0)
+        sc.pack()
+        root.update_idletasks()
+        check(sc.winfo_class() == "Scale" and sc.get() == 62 and isinstance(sc.get(), int), "FaderScale: classe « Scale », get() rend un entier quand le pas est entier", f"{sc.winfo_class()} {sc.get()!r}")
+        w0, h0 = sc.winfo_reqwidth(), sc.winfo_reqheight()
+        check(w0 == 120 + fsc.GAP + fsc.READOUT_W and h0 == fsc.FADER_H, "FaderScale: taille fixe = plaque + afficheur, hauteur FADER_H", f"{w0}x{h0}")
+        # meme comportement que tk.Scale (variable, set, command, pas)
+        real_seen, real_var = [], tk.DoubleVar(value=62)
+        real = tk.Scale(root, from_=0, to=100, resolution=1, orient="horizontal", variable=real_var, command=real_seen.append)
+        seen.clear()
+        var.set(30)
+        real_var.set(30)
+        check(sc.get() == 30 and real.get() == 30 and len(seen) == len(real_seen), "FaderScale: ecrire la variable deplace le curseur ; la commande part comme avec tk.Scale", f"{len(seen)} {len(real_seen)}")
+        seen.clear()
+        real_seen.clear()
+        sc.set(41)
+        real.set(41)
+        check(var.get() == 41 and real_var.get() == 41 and sc.get() == 41 and len(seen) == len(real_seen), "FaderScale: set() ecrit la variable, comme tk.Scale", f"{len(seen)} {len(real_seen)}")
+        mismatches = []
+        for lo, hi, step, values in ((0, 100, 1, (3.4, 3.6, -5, 105, 99.5)), (0, 1, 0.05, (0.31, 0.34, 0.999, -1)),
+                                     (-40, 40, 1, (-39.5, 0.4, 39.6)), (0, 3, 0.001, (1.2347, 2.9996))):
+            a = fsc.FaderScale(root, from_=lo, to=hi, resolution=step)
+            b = tk.Scale(root, from_=lo, to=hi, resolution=step, orient="horizontal")
+            for v in values:
+                a.set(v)
+                b.set(v)
+                if abs(a.get() - b.get()) > 1e-9:
+                    mismatches.append((lo, hi, step, v, a.get(), b.get()))
+            a.destroy()
+            b.destroy()
+        check(not mismatches, "FaderScale: bornes et pas identiques a tk.Scale sur quatre echelles du programme", str(mismatches[:4]))
+        quarter = fsc.FaderScale(root, from_=0.25, to=32, resolution=0.25)
+        quarter.set(7.37)
+        check(quarter.get() == 7.25 and quarter.readout_text() == "7.25", "FaderScale: un pas de 0,25 donne 7,25 (tk.Scale arrondit a 7,2 : un chiffre apres la virgule)", str(quarter.get()))
+        quarter.destroy()
+        real.destroy()
+        # souris
+        seen.clear()
+        sc.on_press(ns(x=sc.x_of(0.25), y=12, state=0))
+        check(abs(sc.get() - 25) <= 1 and len(seen) >= 1, "FaderScale: un clic sur la plaque place la valeur", str(sc.get()))
+        sc.on_drag(ns(x=sc.x_of(0.80), y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(abs(sc.get() - 80) <= 1 and abs(var.get() - 80) <= 1, "FaderScale: glisser suit la souris et ecrit la variable", f"{sc.get()} {var.get()}")
+        sc.on_drag(ns(x=sc.x_of(2.0), y=12, state=0))
+        check(sc.get() == 80, "FaderScale: sans bouton enfonce, un mouvement ne change rien", str(sc.get()))
+        sc.on_press(ns(x=sc.x_of(0.5), y=12, state=0))
+        sc.on_drag(ns(x=sc.x_of(5.0), y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(sc.get() == 100, "FaderScale: glisser hors de la plaque est borne", str(sc.get()))
+        sc.set(50)
+        sc.on_wheel(ns(delta=120, state=0))
+        sc.on_wheel(ns(delta=120, num=4, state=0))
+        check(sc.get() == 52, "FaderScale: la molette monte d'un pas par cran", str(sc.get()))
+        sc.on_wheel(ns(delta=-120, state=1))
+        check(sc.get() == 42, "FaderScale: Maj + molette = dix pas", str(sc.get()))
+        keys = []
+        for key, shift in (("Right", 0), ("Right", 0), ("Left", 0), ("Prior", 0), ("Next", 0), ("Next", 0), ("Home", 0), ("End", 0)):
+            sc.on_key(ns(keysym=key, state=shift))
+            keys.append(sc.get())
+        check(keys == [43, 44, 43, 53, 43, 33, 0, 100], "FaderScale: fleches, PageUp / PageDown (dix pas), Debut / Fin", str(keys))
+        sc.set(80)
+        sc.on_double(ns(x=sc.x_of(0.1), y=12, state=0))
+        check(sc.get() == 50 and sc.default_lit(), "FaderScale: double-clic = valeur par defaut, et son repere s'allume", f"{sc.get()} {sc.default_lit()}")
+        sc.set(80)
+        check(not sc.default_lit(), "FaderScale: le repere du defaut s'eteint hors du defaut", "")
+        # etat grise
+        sc.configure(state="disabled")
+        before = sc.get()
+        sc.on_press(ns(x=sc.x_of(0.1), y=12, state=0))
+        sc.on_wheel(ns(delta=120, state=0))
+        sc.on_key(ns(keysym="Right", state=0))
+        sc.on_double(ns(x=0, y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(sc.get() == before and str(sc.cget("state")) == "disabled", "FaderScale: grise, plus aucune saisie", str(sc.get()))
+        sc.configure(state="normal")
+        sc.configure(from_=0, to=10, resolution=0.5)
+        sc.set(3.3)
+        check(sc.get() == 3.5 and sc.cget("to") == 10 and sc.cget("resolution") == 0.5 and sc.readout_text() == "3.5", "FaderScale: configure(from_, to, resolution) et cget", f"{sc.get()} {sc.readout_text()}")
+        # afficheur et voyant
+        sc.configure(from_=0, to=100, resolution=1)
+        sc.set(62)
+        check(sc.readout_text() == "062", "FaderScale: l'afficheur ecrit 062", sc.readout_text())
+        check(not sc.led_on() and sc.led_xy() is None, "FaderScale: sans automation, pas de voyant", "")
+        flips = []
+        auto = tk.BooleanVar(value=False)
+        sc.bind_auto(auto, lambda: (flips.append(1), auto.set(not auto.get())))
+        x, y = sc.led_xy()
+        sc.on_press(ns(x=x, y=y, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(len(flips) == 1 and auto.get() and sc.led_on(), "FaderScale: un clic sur le voyant appelle la bascule de l'automation, le voyant s'allume", f"{flips} {auto.get()}")
+        before = sc.get()
+        auto.set(False)
+        check(not sc.led_on() and sc.get() == before, "FaderScale: le voyant suit la variable de l'automation", "")
+        sc.set(30)
+        check(sc.winfo_reqwidth() == w0 and sc.winfo_reqheight() == h0, "FaderScale: la taille ne change pas quand la valeur ou le voyant change", f"{sc.winfo_reqwidth()}x{sc.winfo_reqheight()}")
+        # robustesse
+        sv = tk.StringVar(value="abc")
+        bad = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=sv)
+        check(bad.get() == 0 and bad.readout_text() == "00", "FaderScale: une variable illisible = borne basse, jamais d'exception", f"{bad.get()}")
+        # affiche a l'ecran, tk.Scale appelle sa commande quand la variable ou set() change la valeur : on fait pareil (les reglages qui s'appuient dessus en dependent)
+        root.deiconify()
+        try:
+            root.attributes("-alpha", 0.0)
+        except tk.TclError:
+            pass
+        shown = tk.Frame(root)
+        shown.pack()
+        got_fake, got_real = [], []
+        v_fake, v_real = tk.DoubleVar(value=5), tk.DoubleVar(value=5)
+        s_fake = fsc.FaderScale(shown, from_=0, to=100, resolution=1, variable=v_fake, command=got_fake.append)
+        s_real = tk.Scale(shown, from_=0, to=100, resolution=1, orient="horizontal", variable=v_real, command=got_real.append)
+        s_fake.pack()
+        s_real.pack()
+        root.update()
+        got_fake.clear()
+        got_real.clear()
+        v_fake.set(40)
+        v_real.set(40)
+        s_fake.set(60)
+        s_real.set(60)
+        root.update()
+        check(s_fake.winfo_ismapped() and len(got_fake) == len(got_real) and len(got_fake) >= 1, "FaderScale: affiche, set() appelle la commande et la variable non, comme tk.Scale", f"{got_fake} {got_real}")
+        s_fake.destroy()
+        s_real.destroy()
+        shown.destroy()
+        root.withdraw()
+        # afficheur facultatif / texte venu d'ailleurs
+        plain = fsc.FaderScale(root, from_=0, to=1000, resolution=0.1, length=100, readout=False)
+        plain.set(250)
+        check(plain.winfo_reqwidth() == 100 and plain.led_xy() is None and plain.get() == 250.0, "FaderScale: readout=False = plaque seule (largeur = length, pas de voyant)", f"{plain.winfo_reqwidth()}")
+        plain.bind_auto(tk.BooleanVar(value=True), lambda: None)
+        check(plain.led_xy() is None and not any(plain.type(i) == "oval" for i in plain.find_all()), "FaderScale: sans afficheur, une automation liee n'ajoute aucun voyant", "")
+        plain.destroy()
+        other = tk.DoubleVar(value=0.25)
+        custom = fsc.FaderScale(root, from_=0, to=1, resolution=0.001, length=100, readout=lambda: f"{other.get() * 100:.0f}%")
+        custom.set(0.25)
+        check(custom.readout_text() == "25%", "FaderScale: readout=callable = le texte vient de l'appelant (courbe de reponse)", custom.readout_text())
+        other.set(0.9)
+        custom.refresh()
+        check(custom.readout_text() == "90%", "FaderScale: refresh() repeint le texte", custom.readout_text())
+        custom.destroy()
+        gone = tk.DoubleVar(value=1)
+        dying = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=gone)
+        dying.destroy()
+        gone.set(5)
+        root.update()
+        check(not errors, "FaderScale: detruit, il ne reagit plus a sa variable (pas d'exception)", str(errors[:1]))
+        check(all(hasattr(sc, n) for n in ("focus_set", "bind", "grid", "pack", "winfo_exists")), "FaderScale: un vrai widget Tk (pack, grid, bind, focus)", "")
+        # panneaux d'audio2wave : le temps de leur construction, tk.Scale rend un fader, avec la meme largeur de ligne ; l'original est rendu ensuite
+        native_cls = tk.Scale
+        with fsc.faders_for_panels():
+            shown = tk.Scale(root, from_=0, to=100, resolution=1, orient="horizontal", length=170, showvalue=True)
+            bare = tk.Scale(root, from_=0, to=100, resolution=1, orient="horizontal", length=140, showvalue=False)
+            real_fader = fsc.FaderScale
+            fsc.FaderScale = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("echec simule"))
+            try:
+                odd = tk.Scale(root, from_=0, to=10, resolution=1, orient="horizontal", length=100, showvalue=True)
+            finally:
+                fsc.FaderScale = real_fader
+        check(tk.Scale is native_cls and isinstance(shown, fsc.FaderScale) and isinstance(bare, fsc.FaderScale), "panneaux d'audio2wave: tk.Scale rend un fader le temps de la construction, l'original est restitue", f"{tk.Scale} {type(shown)}")
+        check(isinstance(odd, native_cls), "panneaux d'audio2wave: un echec a la construction retombe sur le curseur Tk d'origine", str(type(odd)))
+        root.update_idletasks()
+        check(shown.winfo_reqwidth() <= 170 + 4 and bare.winfo_reqwidth() == 140, "panneaux d'audio2wave: la ligne garde sa largeur d'avant (afficheur pris sur la longueur)", f"{shown.winfo_reqwidth()} / {bare.winfo_reqwidth()}")
+        for w in (shown, bare, odd):
+            w.destroy()
+        # budget de hauteur : une ligne ne depasse pas celle de l'ancien tk.Scale de plus de 4 px (la fenetre doit rester sous un ecran de 1080 p)
+        old_scale = tk.Scale(root, from_=0, to=100, orient="horizontal", length=120, showvalue=False, width=12, sliderlength=16)
+        new_scale = fsc.FaderScale(root, from_=0, to=100, resolution=1, length=120)
+        root.update_idletasks()
+        old_h, new_h = old_scale.winfo_reqheight(), new_scale.winfo_reqheight()
+        check(new_h <= old_h + 4, "FaderScale: la ligne ne depasse pas l'ancien curseur de plus de 4 px (budget de hauteur)", f"ancien {old_h} px, nouveau {new_h} px")
+        old_scale.destroy()
+        new_scale.destroy()
+        # cout : 120 curseurs se creent, se repeignent (variable ecrite) et se detruisent vite (une centaine par onglet, l'automation les fait bouger)
+        import time as _time
+        t0 = _time.perf_counter()
+        box = tk.Frame(root)
+        box.pack()
+        many, vars_ = [], []
+        for i in range(120):
+            v = tk.DoubleVar(value=i % 100)
+            vars_.append(v)
+            s = fsc.FaderScale(box, from_=0, to=100, resolution=1, variable=v, default=50)
+            s.pack()
+            many.append(s)
+        root.update()
+        t_build = _time.perf_counter() - t0
+        t0 = _time.perf_counter()
+        for k in range(10):
+            for i, v in enumerate(vars_):
+                v.set((i * 3 + k * 7) % 100)
+            root.update()
+        t_move = (_time.perf_counter() - t0) / 10
+        box.destroy()
+        root.update()
+        check(not errors and t_build < 6.0 and t_move < 0.5, "FaderScale: 120 curseurs se creent et bougent sans lenteur (marges larges)", f"creation {t_build:.2f} s, un tour de 120 valeurs {t_move * 1000:.0f} ms, erreurs {len(errors)}")
+        print(f"    (information : creation de 120 curseurs {t_build:.2f} s, un tour de 120 valeurs {t_move * 1000:.0f} ms)")
+    finally:
+        root.destroy()
+
+
+def check_faderscale_pure() -> None:
+    """Curseurs fader (#403, pur) : bornes, pas, position, decimales, affichage, molette / clavier."""
+    print("-- curseurs : maths du fader (core/faderscale.py)")
+    import math
+    from core import faderscale as fs
+    check(fs.decimals_of(1) == 0 and fs.decimals_of(0.1) == 1 and fs.decimals_of(0.25) == 2 and fs.decimals_of(0.05) == 2 and fs.decimals_of(0.001) == 3 and fs.decimals_of(2.5) == 1 and fs.decimals_of(10) == 0,
+          "decimales : tirees du pas (1 -> 0, 0,1 -> 1, 0,25 -> 2, 0,001 -> 3)", "")
+    check(fs.snap(0.3, 0, 1, 0.1) == 0.3 and fs.snap(0.34, 0, 1, 0.1) == 0.3 and fs.snap(0.36, 0, 1, 0.1) == 0.4 and fs.snap(7.4, 0, 10, 1) == 7 and fs.snap(7.6, 0, 10, 1) == 8,
+          "pas : la valeur est arrondie a la resolution (sans bruit de flottant : 0,3 et non 0,30000000000000004)", str((fs.snap(0.3, 0, 1, 0.1), fs.snap(0.34, 0, 1, 0.1))))
+    check(fs.snap(-5, 0, 10, 1) == 0 and fs.snap(99, 0, 10, 1) == 10 and fs.snap(0.3, 0.25, 32, 0.25) == 0.25 and fs.snap(10.1, -40, 40, 1) == 10,
+          "pas : la valeur est bornee, et le pas se compte depuis la borne basse (0,25 pour 0,25 -> 32)", "")
+    check(fs.snap(float("nan"), 0, 10, 1) == 0 and fs.snap(float("inf"), 0, 10, 1) == 10 and fs.snap(-float("inf"), -40, 40, 1) == -40 and fs.snap(3, 5, 5, 1) == 5,
+          "pas : NaN = borne basse, l'infini est borne, bornes egales = cette borne", "")
+    check(fs.frac_of(5, 0, 10) == 0.5 and fs.frac_of(-3, 0, 10) == 0.0 and fs.frac_of(30, 0, 10) == 1.0 and fs.frac_of(0, -40, 40) == 0.5 and fs.frac_of(1, 1, 1) == 0.0 and fs.frac_of(float("nan"), 0, 10) == 0.0,
+          "position : 0..1, bornee, bornes egales ou NaN = 0", "")
+    check(fs.value_at(0.0, 0, 10, 1) == 0 and fs.value_at(1.0, 0, 10, 1) == 10 and fs.value_at(0.5, 0, 10, 1) == 5 and fs.value_at(0.26, 0, 1, 0.05) == 0.25 and fs.value_at(2.0, 0, 10, 1) == 10 and fs.value_at(-1.0, 0, 10, 1) == 0,
+          "position -> valeur : arrondie au pas, bornee", "")
+    back = all(abs(fs.frac_of(fs.value_at(f_ / 100, 0.25, 32, 0.25), 0.25, 32) - f_ / 100) <= 0.25 / 31.75 / 2 + 1e-9 for f_ in range(101))
+    check(back, "position <-> valeur : l'aller-retour ne s'ecarte jamais de plus d'un demi-pas", "")
+    check(fs.format_value(62, 1) == "062" and fs.format_value(5, 1) == "005" and fs.format_value(170, 1) == "170" and fs.format_value(-40, 1) == "-40" and fs.format_value(1000, 1) == "1000",
+          "affichage : entier sur 3 chiffres (062), negatif tel quel, plus grand tel quel", str((fs.format_value(62, 1), fs.format_value(-40, 1))))
+    check(fs.format_value(5, 1, digits=2) == "05" and fs.format_value(5, 1, digits=1) == "5" and fs.format_value(10, 1, digits=2) == "10" and fs.format_value(5, 1, digits=4) == "0005"
+          and fs.digits_for(0, 100) == 3 and fs.digits_for(0, 10) == 2 and fs.digits_for(-40, 40) == 2 and fs.digits_for(0, 3) == 1 and fs.digits_for(0, 1000) == 4 and fs.digits_for(0, 1) == 1,
+          "affichage : les entiers se remplissent a la largeur de la plage (0..100 -> 062, 0..10 -> 05, -40..40 -> 05)", str((fs.format_value(5, 1, digits=2), fs.digits_for(0, 100))))
+    check(fs.format_value(0.35, 0.05) == "0.35" and fs.format_value(1.5, 0.1) == "1.5" and fs.format_value(0.3, 0.001) == "0.300" and fs.format_value(32, 0.25) == "32.00" and fs.format_value(0.0, 0.05) == "0.00",
+          "affichage : decimales du pas, sans zero devant", "")
+    check(all(len(fs.format_value(v, s)) <= 5 for v, s in ((-40, 1), (999, 1), (2.5, 0.01), (-0.35, 0.05), (0.001, 0.001), (32, 0.25))), "affichage : au plus 5 caracteres pour les plages du programme (largeur fixe)", "")
+    check(fs.format_value(float("nan"), 1) == "000" and fs.format_value(float("inf"), 0.1) == "0.0", "affichage : NaN / infini = zero (jamais de « nan » a l'ecran)", "")
+    check(fs.nudge(5, 0, 10, 1, 1) == 6 and fs.nudge(5, 0, 10, 1, -1) == 4 and fs.nudge(5, 0, 100, 1, 1, big=True) == 15 and fs.nudge(10, 0, 10, 1, 1) == 10 and fs.nudge(0, 0, 10, 1, -1) == 0 and fs.nudge(0.3, 0, 1, 0.1, 1) == 0.4,
+          "molette / clavier : un pas, dix avec Maj, borne aux extremites", "")
+    check(all(math.isfinite(fs.snap(v, 0, 1, 0.001)) for v in (1e308, -1e308, 1e-320)), "pas : aucune valeur extreme ne produit NaN ou l'infini", "")
 
 
 def check_gate_levels_pure() -> None:

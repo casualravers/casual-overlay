@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import icons
+import faderscale
 import skin
 import threading
 import time
@@ -506,8 +507,7 @@ def install(c):
 
             name = tk.Label(f, text=label, width=12, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)      # 12 colonnes : « Background », « Breath overlay » (#347)
             name.grid(row=row, column=col, sticky="w", padx=(6, 2))
-            scale = tk.Scale(f, from_=lo, to=hi, resolution=step, orient="horizontal", showvalue=False, variable=var, length=96,
-                             width=10, sliderlength=14, bd=0, highlightthickness=0, bg=a2w.GUI_PANEL_BG, command=moved)
+            scale = faderscale.FaderScale(f, from_=lo, to=hi, resolution=step, variable=var, length=96, readout=False, command=moved)      # la valeur a son etiquette (unite, #347) et la case « ~ » reste
             scale.grid(row=row, column=col + 1, sticky="ew")
             if key in gl.AUTOMATION_SPECS and key not in MASTER_AUTOMATION_KEYS:          # la courbe du reglage (#377) ; celle des masters a sa fenetre (#378) : un petit bouton a droite de la valeur, comme dans les autres onglets
                 cell = tk.Frame(f, bg=a2w.GUI_PANEL_BG)

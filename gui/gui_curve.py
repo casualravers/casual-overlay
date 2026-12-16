@@ -20,6 +20,7 @@ from __future__ import annotations
 import time
 import tkinter as tk
 
+import faderscale
 import skin
 import theme as T
 from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, clean_gate, gesture_of, merge_fields, resample_points
@@ -542,8 +543,7 @@ class CurveWindow:
         self.speed_pos = tk.DoubleVar(value=live.period_to_pos(state["period"].get()))
         self._syncing = False
         self.speed_pos.trace_add("write", self._pos_changed)
-        tk.Scale(speed, from_=0, to=1000, resolution=0.1, orient="horizontal", variable=self.speed_pos, length=SPEED_LEN,
-                 showvalue=False).pack(side="left")
+        faderscale.FaderScale(speed, from_=0, to=1000, resolution=0.1, variable=self.speed_pos, length=SPEED_LEN, readout=False).pack(side="left")      # le chiffre est l'etiquette a droite (duree du cycle)
         self.speed_value = tk.Label(speed, text=live.period_text(state["period"].get()), bg=bg, fg=T.FG, width=12, anchor="w")
         self.speed_value.pack(side="left", padx=(10, 0))
         self.trace_id = state["period"].trace_add("write", self._period_changed)
@@ -615,8 +615,8 @@ class CurveWindow:
         self.Tooltip(self.mod_mode_buttons["mul"], "Multiply : la courbe est le plafond, le son la fait descendre (valeur = courbe x niveau). Add : le son s'ajoute a la courbe.")
         tk.Label(mode, text=ui_name("curve.depth"), bg=bg, fg=T.MUTED, font=T.FONT_SMALL).pack(side="left", padx=(10, 4))
         self.mod_depth_var = tk.DoubleVar(value=self.memo_mod["depth"] * 100.0)
-        self.mod_depth = tk.Scale(mode, from_=0, to=100, resolution=1, orient="horizontal", variable=self.mod_depth_var, length=150, showvalue=False,
-                                  command=lambda _v: None if self._lock else self.set_mod(depth=float(self.mod_depth_var.get()) / 100.0))
+        self.mod_depth = faderscale.FaderScale(mode, from_=0, to=100, resolution=1, variable=self.mod_depth_var, length=150, readout=False,
+                                               command=lambda _v: None if self._lock else self.set_mod(depth=float(self.mod_depth_var.get()) / 100.0))
         self.mod_depth.pack(side="left")
         self.mod_depth_text = tk.Label(mode, text="", bg=bg, fg=T.FG, width=5, anchor="w")
         self.mod_depth_text.pack(side="left", padx=(6, 0))

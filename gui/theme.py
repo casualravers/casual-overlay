@@ -39,6 +39,17 @@ FONT_SMALL = ("Segoe UI", 9)
 FONT_KICKER = ("Segoe UI", 8, "bold")      # petits titres de section
 FONT_TITLE = ("Segoe UI", 11, "bold")      # titres des deux grandes parties
 
+# Curseurs « fader metal » (#403, gui/faderscale.py) : la matiere (plaque, rainure, capuchon, verre fume) ; la couleur de zone vient de `skin.accent_for`
+FADER_PLATE, FADER_HI, FADER_LO = "#3b3f4a", "#5a6070", "#1b1e26"           # plaque : fond, filet clair (haut), filet sombre (bas)
+FADER_SLOT, FADER_SLOT_LO = "#05070a", "#4a4f5c"                            # rainure creusee : fond, filet clair du bas
+FADER_CAP = ("#6a7080", "#4d5260", "#3a3e49", "#2c2f38")                    # capuchon : 4 bandes, du clair (haut) au fonce (bas)
+FADER_CAP_EDGE = "#0e1014"
+FADER_GLASS, FADER_GLASS_HI, FADER_GLASS_LO = "#161a25", "#0b0d13", "#2a3144"   # afficheur : verre fume (pas de noir pur), filets haut / bas
+FADER_LED_OFF = "#1a1f2b"
+FADER_FONT = ("Consolas", 10)               # chiffres de l'afficheur (chasse fixe)
+FADER_H, FADER_CAP_W, FADER_CAP_H = 24, 16, 20      # hauteur de la plaque, taille du capuchon (px)
+FADER_GAP, FADER_READOUT_W = 6, 66                  # espace plaque / afficheur, largeur du cadre de l'afficheur (px)
+
 
 def hex_to_rgb(color: str) -> tuple[int, int, int]:
     color = color.lstrip("#")

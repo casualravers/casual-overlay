@@ -144,8 +144,9 @@ def install(c):
         int_var = tk.DoubleVar(value=params["fx_int"][i])
         fx_int_vars.append(int_var)
         int_var.trace_add("write", lambda *_a, i=i, v=int_var: params["fx_int"].__setitem__(i, _safe(v, 1.0)))
-        compact_scale(tab_fx, 0, 2, 0.05, int_var, 110).grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-        add_auto(zone_fx, r, f"fx_int{i}", int_var)
+        fx_holder = compact_scale(tab_fx, 0, 2, 0.05, int_var, 110)
+        fx_holder.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        add_auto(zone_fx, r, f"fx_int{i}", int_var, fx_holder.scale)
         route_pill(tab_fx, r, "bg", i)
 
     accent_var = tk.DoubleVar(value=params.get("cycle_accent", 1.0))       # renforts de fin de cycle (#164)
@@ -188,9 +189,9 @@ def install(c):
         int_var = tk.DoubleVar(value=params["fxl_int"][i])
         fxl_int_vars.append(int_var)
         int_var.trace_add("write", lambda *_a, i=i, v=int_var: params["fxl_int"].__setitem__(i, _safe(v, 1.0)))
-        compact_scale(logo_fx_box, 0, 2, 0.05, int_var, 110).grid(row=r, column=1, sticky="w", padx=ROW_PADX,
-                                                                  pady=ROW_PADY)
-        add_auto(lz, r, f"fxl_int{i}", int_var)
+        fxl_holder = compact_scale(logo_fx_box, 0, 2, 0.05, int_var, 110)
+        fxl_holder.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        add_auto(lz, r, f"fxl_int{i}", int_var, fxl_holder.scale)
         route_pill(logo_fx_box, r, "lg", i)
     # « Logo (pulse/contour) » (5e effet) n'a pas de pendant cote fond : fx_on[4] / fx_int[4] ne pilotent que le logo. Meme case et meme curseur
     # ici (variables partagees avec la liste du dessus, pas de nouvel etat) : sans elles, decocher toute cette section laissait le logo
@@ -253,7 +254,7 @@ def install(c):
         ab_holder = compact_scale(cz.parent, 0.0, 1.0, 0.01, ab_var, 120)
         ab_holder.grid(row=r_ab, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
         Tooltip(ab_holder, tip)
-        add_auto(cz, r_ab, key, ab_var)                  # courbe d'automation du reglage (#377)
+        add_auto(cz, r_ab, key, ab_var, ab_holder.scale)                  # courbe d'automation du reglage (#377)
         holo_ab_labels.append((ab_label, which))
         holo_ab_widgets += [ab_label, ab_holder]
 
