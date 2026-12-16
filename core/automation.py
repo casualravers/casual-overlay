@@ -333,6 +333,24 @@ def _num(value) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
+def clean_gate(raw) -> dict | None:
+    """Creneau de fin de phrase valide, ou None : `phrase` (4 / 8 / 16 mesures), `last` (partie haute, < phrase) et, facultatifs, `low` / `high` (niveaux 0..1, #396). Un niveau
+    invalide ou egal a son defaut (low 0, high 1) est omis : une ancienne entree est relue et reecrite a l'identique."""
+    if not isinstance(raw, dict):
+        return None
+    phrase, last = _num(raw.get("phrase")), _num(raw.get("last"))
+    if phrase not in GATE_PHRASES or last not in GATE_LASTS or last >= phrase:
+        return None
+    out = {"phrase": int(phrase), "last": last}
+    for name, default in (("low", 0.0), ("high", 1.0)):
+        level = _num(raw.get(name))
+        if level is not None:
+            level = min(max(level, 0.0), 1.0)
+            if level != default:
+                out[name] = level
+    return out
+
+
 def _merge_bars(out: dict, entry: dict) -> None:
     """Champs facultatifs du mode « mesures » (#266) : `unit` ("s" par defaut, "bars"), `bars` (0,25 a 32), `offset` (temps, 0 a < 4), `gate`
     ({"phrase", "last"}). Un champ absent ou invalide est ignore : l'entree reste en secondes, comme avant."""
@@ -344,12 +362,10 @@ def _merge_bars(out: dict, entry: dict) -> None:
     offset = _num(entry.get("offset"))
     if offset is not None and 0.0 <= offset < 4.0:
         out["offset"] = offset
-    gate = entry.get("gate")
-    if isinstance(gate, dict):
-        phrase, last = _num(gate.get("phrase")), _num(gate.get("last"))
-        if phrase in GATE_PHRASES and last in GATE_LASTS and last < phrase:
-            out["gate"] = {"phrase": int(phrase), "last": last}
-            out["unit"] = "bars"                          # un creneau n'existe qu'en mesures : le moteur ne le joue pas autrement (JSON ecrit a la main sans `unit`)
+    gate = clean_gate(entry.get("gate"))
+    if gate is not None:
+        out["gate"] = gate
+        out["unit"] = "bars"                              # un creneau n'existe qu'en mesures : le moteur ne le joue pas autrement (JSON ecrit a la main sans `unit`)
 
 
 def merge_fields(out: dict, entry: dict) -> None:
@@ -453,7 +469,7 @@ class AutomationEngine:
                 phase = cycle_phase(clock.b, bars, float(entry.get("offset", 0.0)), getattr(clock, "bpm", None))
                 self.phase[key] = phase
                 if gate:
-                    set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"])))
+                    set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"]), float(gate.get("low", 0.0)), float(gate.get("high", 1.0))))
                     if key in RIPPLE_KEYS:                # onde de choc programmee (#337) : elle part au front du creneau, une seule fois
                         self.gate_since[key] = gate_since(clock.b, bars, float(gate["last"]), float(entry.get("offset", 0.0)), getattr(clock, "bpm", None) or 120.0)
                     continue

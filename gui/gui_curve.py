@@ -22,7 +22,7 @@ import tkinter as tk
 
 import skin
 import theme as T
-from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, gesture_of, merge_fields, resample_points
+from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, clean_gate, gesture_of, merge_fields, resample_points
 from core import curvelib
 from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value, loop_value
 from core.barclock import gate_value
@@ -33,7 +33,7 @@ GATE_LAST_TEXT = dict(zip(GATE_LASTS, ("last beat", "last bar", "last 2 bars", "
 GESTURE_TEXT = {
     "sec": "Une courbe qui tourne en N secondes, sans lien avec la musique. Pour une derive lente.",
     "bars": "Un tour = N mesures, cale sur le « 1 » de la grille et qui suit le BPM. Pour une pulsation ou une montee.",
-    "gate": "Un coup net : bas pendant la phrase, haut sur sa fin. La courbe dessinee n'est pas utilisee ici.",
+    "gate": "Coup de fin de phrase : glisse les deux lignes, croise-les pour inverser.",
     "evt": "L'enveloppe joue une fois par evenement (kick, drop...), puis garde son dernier point.",
 }
 TRIGGER_CHOICES = (("kick", "curve.kick"), ("drop", "curve.drop"), ("build", "curve.build_up"), ("snare", "curve.snare"))
@@ -47,7 +47,11 @@ POINT_CHOICES = (12, 24, 48)
 STAIRS_CHOICES = ((3, False), (4, False), (6, False), (8, False), (4, True))        # (marches, descendant) : menu « Stairs » de la rangee SHAPE (#383)
 PULSES_CHOICES = ((2, 0.5), (4, 0.5), (8, 0.5), (4, 0.25), (4, 0.75), (8, 0.25))      # (creneaux par tour, rapport cyclique) : menu « Pulses »
 HANDLE_MAX = 48                                  # au-dela, seule la poignee survolee est dessinee
-GATE_NOTE = "Phrase hit : rien a dessiner. Regle la phrase et la partie haute ci-dessus ; la zone haute est coloree sur le trace."
+GATE_NOTE = "Phrase hit : glisse la ligne basse (pendant la phrase) et la ligne haute (sur sa fin). Croise-les pour inverser le coup. Double-clic sur une ligne = retour a 0 ou 100 %."
+GATE_READOUT = "Glisse les lignes bas et haut ; croise-les pour inverser le coup."
+GATE_SNAPS = (0.0, 0.5, 1.0)          # aimantation des lignes de niveau (Maj la desactive)
+GATE_SNAP_DIST = 0.025                # ... a +-2,5 % de la plage
+GATE_GRAB_PX = 10                     # zone de prise d'une ligne, en pixels
 CANVAS_W, CANVAS_H = 560, 200
 KICKER_W = 11                  # largeur (caracteres) de la colonne des libelles : « AUDIO MOD » (9 lettres, police des libelles) tient en entier
 PAD_L, PAD_R, PAD_T, PAD_B = 84, 16, 14, 14      # marges du trace dans le canevas (graduations a gauche)
@@ -167,7 +171,9 @@ class CurveWindow:
             state.setdefault("trigger", None)
             state.setdefault("mod", None)
         self.gestures = tuple(g for g in GESTURES if g == "sec" or (g in ("bars", "gate") and self.has_unit) or (g == "evt" and self.can_events))
-        self.memo = {"phrase": 8, "last": 2.0}   # derniere phrase / partie haute choisies : revenir a Phrase hit les retrouve
+        self.memo = {"phrase": 8, "last": 2.0, "low": 0.0, "high": 1.0}   # derniere phrase / partie haute / niveaux choisis : revenir a Phrase hit les retrouve
+        self._gate_drag: str | None = None        # ligne de niveau saisie ("low" / "high") pendant un glisser
+        self.gate_hot: str | None = None          # ligne de niveau sous la souris
         self.memo_trigger = {"src": "kick", "length": 0.5, "retrigger": False}      # dernier declencheur : revenir a On event le retrouve
         self.memo_mod = {"src": "basses", "mode": "mul", "depth": 0.5}              # derniere modulation choisie (reprise quand on active une source)
         self._lock = False                       # vrai pendant sync_ui : les curseurs ne rappellent pas leur commande
@@ -240,7 +246,7 @@ class CurveWindow:
             self.memo["bars"] = float(state["bars"].get())          # le tour de Bars loop survit a un passage par Phrase hit
         if name == "gate":
             phrase, last = int(self.memo["phrase"]), float(self.memo["last"])
-            state["gate"] = {"phrase": phrase, "last": last}
+            state["gate"] = self._gate_dict(phrase, last)
             state["unit"].set("bars")
             state["bars"].set(float(phrase))
         elif name == "bars":
@@ -346,7 +352,7 @@ class CurveWindow:
             last = max(v for v in GATE_LASTS if v < phrase)
         self.memo.update(phrase=phrase, last=last)
         if self.gesture() == "gate":
-            self.state["gate"] = {"phrase": phrase, "last": last}
+            self.state["gate"] = self._gate_dict(phrase, last)
             self.state["bars"].set(float(phrase))
         self.sync_ui()
 
@@ -359,8 +365,19 @@ class CurveWindow:
             last = max([v for v in valid if v <= last], default=valid[0])
         self.memo["last"] = last
         if self.gesture() == "gate":
-            self.state["gate"] = {"phrase": phrase, "last": last}
+            self.state["gate"] = self._gate_dict(phrase, last)
         self.sync_ui()
+
+    def _gate_dict(self, phrase: int, last: float) -> dict:
+        """Le creneau complet (phrase, partie haute et niveaux memorises) : un niveau a 0 / 100 % n'est pas ecrit (comme avant, #396)."""
+        return clean_gate({"phrase": phrase, "last": last, "low": self.memo["low"], "high": self.memo["high"]})
+
+    def set_level(self, which: str, value: float) -> None:
+        """Niveau bas ou haut du creneau (fraction 0..1) : memorise, ecrit dans le creneau, trace refait. `high` sous `low` = creneau inverse."""
+        self.memo[which] = round(min(max(float(value), 0.0), 1.0), 3)
+        if self.gesture() == "gate":
+            self.state["gate"] = self._gate_dict(int(self.memo["phrase"]), float(self.memo["last"]))
+        self.redraw()
 
     # ---- construction
     def _build(self) -> None:
@@ -399,7 +416,8 @@ class CurveWindow:
         self.canvas = cv = tk.Canvas(body, width=CANVAS_W, height=CANVAS_H, bg=T.TROUGH, highlightthickness=1,
                                      highlightbackground=T.LINE, cursor="crosshair")
         cv.pack(pady=(12, 6))
-        cv.bind("<Button-1>", self.on_drag)
+        cv.bind("<Button-1>", self.on_press)
+        cv.bind("<Double-Button-1>", self.on_double)
         cv.bind("<B1-Motion>", self.on_drag)
         cv.bind("<ButtonRelease-1>", self.on_release)
         cv.bind("<Motion>", self.on_motion)
@@ -751,7 +769,7 @@ class CurveWindow:
             self.hot = None
             gate = self.state.get("gate") if self.has_unit else None
             if gate:
-                self.memo.update(phrase=int(gate["phrase"]), last=float(gate["last"]))
+                self.memo.update(phrase=int(gate["phrase"]), last=float(gate["last"]), low=float(gate.get("low", 0.0)), high=float(gate.get("high", 1.0)))
             self._lock = True
             self._show_frames(g)
             if self.can_events:
@@ -897,18 +915,30 @@ class CurveWindow:
         self._draw_marks(cv, grid_marks("gate", 0.0, phrase, 0.0), left, right, bottom)
         samples = 64
         coords = []
+        low, high = float(self.memo["low"]), float(self.memo["high"])
         for i in range(samples + 1):
             phase = min(i / samples, 0.999999)
-            value = gate_value(phase, phrase, last)
+            value = gate_value(phase, phrase, last, low, high)
             x = left + i / samples * width
             coords += [x, self.y_of(value)]
         cv.create_line(*coords, fill=self.accent, width=2)
+        for which, level, x_handle in (("low", low, (left + x_hit) / 2), ("high", high, (x_hit + right) / 2)):     # une poignee par ligne de niveau (#396)
+            on = which == (self._gate_drag or self.gate_hot)
+            r = 7 if on else 5
+            y = self.y_of(level)
+            cv.create_oval(x_handle - r, y - r, x_handle + r, y + r, fill=T.FG if on else self.accent, outline=T.TROUGH, width=2)
         cv.create_text(right - 6, top + 10, anchor="e", fill=T.FG, font=T.FONT_SMALL, text=f"high : {GATE_LAST_TEXT[last]}")
 
     def _set_readout(self, i: int | None) -> None:
         state = self.state
         if self.gesture() == "gate":
-            text = GATE_NOTE.split(" ; ")[0] + "."
+            which = self._gate_drag or self.gate_hot
+            if which is None:
+                text = GATE_READOUT
+            else:
+                v = float(self.memo[which])
+                value = value_text(state["lo"] + (state["hi"] - state["lo"]) * v, state["lo"], state["hi"])
+                text = f"{'Low' if which == 'low' else 'High'} :  {round(v * 100):d} %   ({value})"
         elif i is None:
             text = IDLE_TEXT
         else:
@@ -921,8 +951,50 @@ class CurveWindow:
             pass
 
     # ---- souris
+    def gate_geometry(self) -> tuple[float, float, float]:
+        """(gauche, droite, x du front) du trace en Phrase hit : le segment bas va de gauche au front, le segment haut du front a droite."""
+        gate = self.state["gate"]
+        left, right = PAD_L, CANVAS_W - PAD_R
+        return left, right, left + (1.0 - float(gate["last"]) / int(gate["phrase"])) * (right - left)
+
+    def _gate_hit(self, event) -> str | None:
+        """La ligne de niveau sous la souris : le segment bas a gauche du front, le haut a droite (zone de prise de GATE_GRAB_PX)."""
+        if self.gesture() != "gate" or not self.state.get("gate"):
+            return None
+        _left, _right, x_hit = self.gate_geometry()
+        which = "low" if event.x < x_hit else "high"
+        return which if abs(event.y - self.y_of(float(self.memo[which]))) <= GATE_GRAB_PX else None
+
+    @staticmethod
+    def _snap(value: float, shift: bool) -> float:
+        if shift:
+            return value
+        for target in GATE_SNAPS:
+            if abs(value - target) <= GATE_SNAP_DIST:
+                return target
+        return value
+
+    def on_press(self, event) -> None:
+        if self.gesture() == "gate":
+            self._gate_drag = self._gate_hit(event)
+            if self._gate_drag is not None:
+                self.on_drag(event)
+            return
+        self.on_drag(event)
+
+    def on_double(self, event) -> None:
+        """Double-clic sur une ligne de niveau : retour a sa valeur d'origine (bas 0 %, haut 100 %)."""
+        which = self._gate_hit(event)
+        if which is not None:
+            self.set_level(which, 0.0 if which == "low" else 1.0)
+            self._set_readout(None)
+
     def on_drag(self, event) -> None:
-        if self.gesture() == "gate":                               # Phrase hit : rien a dessiner
+        if self.gesture() == "gate":                               # Phrase hit : on deplace une ligne de niveau, rien a dessiner
+            which = self._gate_drag
+            if which is not None:
+                self.set_level(which, self._snap(self.v_at(event.y), bool(getattr(event, "state", 0) & 0x1)))
+                self._set_readout(None)
             return
         points = self.state["points"]
         n = len(points)
@@ -940,9 +1012,19 @@ class CurveWindow:
 
     def on_release(self, _event=None) -> None:
         self.last = None
+        self._gate_drag = None
 
     def on_motion(self, event) -> None:
         if self.gesture() == "gate":
+            hot = self._gate_hit(event) if self._gate_drag is None else self._gate_drag
+            if hot != self.gate_hot:
+                self.gate_hot = hot
+                try:
+                    self.canvas.configure(cursor="sb_v_double_arrow" if hot else "crosshair")
+                except tk.TclError:
+                    pass
+                self.redraw()
+                self._set_readout(None)
             return
         points = self.state["points"]
         i = self.index_at(event.x, len(points), self._loop())
@@ -954,6 +1036,14 @@ class CurveWindow:
             self._set_readout(i)
 
     def on_leave(self, _event=None) -> None:
+        if self.gate_hot is not None and self._gate_drag is None:
+            self.gate_hot = None
+            try:
+                self.canvas.configure(cursor="crosshair")
+            except tk.TclError:
+                pass
+            self.redraw()
+            self._set_readout(None)
         if self.hot is not None and self.last is None:
             self.hot = None
             self.redraw()

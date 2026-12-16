@@ -13937,6 +13937,60 @@ def check_curve_gestes() -> None:
         win.on_drag(__import__("types").SimpleNamespace(x=gc.PAD_L + 30, y=gc.PAD_T + 30))
         win.on_release()
         check(st["points"] == before and st["gate"] is not None, "Phrase hit : dessiner ne change ni la courbe ni le creneau (rien a dessiner)", "")
+        # #396 : niveaux bas et haut du creneau : deux lignes que l'on deplace a la souris
+        ns = __import__("types").SimpleNamespace
+        win.set_phrase(8)
+        win.set_hit(2.0)
+        root.update()
+        left, right, x_hit = win.gate_geometry()
+        x_low, x_high = (left + x_hit) / 2, (x_hit + right) / 2
+        check(st["gate"] == {"phrase": 8, "last": 2.0} and win.canvas.winfo_ismapped(), "Phrase hit : sans toucher aux lignes, le creneau est ecrit comme avant (niveaux 0 et 100 %)", str(st["gate"]))
+
+        def drag(x, v_from, v_to, shift=False):
+            win.on_press(ns(x=x, y=win.y_of(v_from), state=0))
+            win.on_drag(ns(x=x, y=win.y_of(v_to), state=1 if shift else 0))
+            win.on_release()
+        drag(x_low, 0.0, 0.30)
+        check(abs(st["gate"]["low"] - 0.30) < 0.01 and "high" not in st["gate"], "Phrase hit : glisser la ligne basse regle le niveau bas", str(st["gate"]))
+        drag(x_high, 1.0, 0.80)
+        check(abs(st["gate"]["high"] - 0.80) < 0.01 and abs(st["gate"]["low"] - 0.30) < 0.01, "Phrase hit : glisser la ligne haute regle le niveau haut", str(st["gate"]))
+        check(mgr.capture()["bg_rd_void"]["gate"] == st["gate"], "Phrase hit : les niveaux sont sauvegardes avec la courbe", str(mgr.capture()["bg_rd_void"]["gate"]))
+        drag(x_high, 0.80, 0.10)
+        check(st["gate"]["high"] < st["gate"]["low"], "Phrase hit : passer la ligne haute sous la basse inverse le creneau (pas de bouton)", str(st["gate"]))
+        drag(x_low, 0.30, 0.51)
+        check(st["gate"]["low"] == 0.5, "Phrase hit : aimantation a 50 % pendant le glisser", str(st["gate"]))
+        drag(x_low, 0.50, 0.52, shift=True)
+        check(abs(st["gate"]["low"] - 0.52) < 0.01, "Phrase hit : Maj enfoncee ignore l'aimantation", str(st["gate"]))
+        drag(x_low, 0.52, -0.5)
+        drag(x_high, 0.10, 1.5)
+        check(st["gate"].get("low", 0.0) == 0.0 and st["gate"].get("high", 1.0) == 1.0 and "low" not in st["gate"] and "high" not in st["gate"],
+              "Phrase hit : les lignes restent entre 0 et 100 % (hors cadre = bornes, et 0 / 100 s'ecrivent comme avant)", str(st["gate"]))
+        before_gate = dict(st["gate"])
+        win.on_press(ns(x=x_low, y=win.y_of(0.6), state=0))
+        win.on_drag(ns(x=x_low, y=win.y_of(0.9), state=0))
+        win.on_release()
+        check(st["gate"] == before_gate, "Phrase hit : saisir loin d'une ligne ne change rien", str(st["gate"]))
+        drag(x_low, 0.0, 0.2)
+        drag(x_high, 1.0, 0.7)
+        win.set_phrase(16)
+        win.set_hit(4.0)
+        win.set_gesture("bars")
+        win.set_gesture("gate")
+        check(abs(st["gate"]["low"] - 0.2) < 0.01 and abs(st["gate"]["high"] - 0.7) < 0.01 and st["gate"]["phrase"] == 16,
+              "Phrase hit : les niveaux survivent a un changement de phrase, de partie haute et de geste", str(st["gate"]))
+        root.update()
+        left, right, x_hit = win.gate_geometry()
+        x_low, x_high = (left + x_hit) / 2, (x_hit + right) / 2
+        win.on_motion(ns(x=x_low, y=win.y_of(0.2)))
+        check(str(win.canvas.cget("cursor")) == "sb_v_double_arrow" and "Low" in str(win.readout.cget("text")), "Phrase hit : au survol d'une ligne, curseur double fleche et valeur lue", f"{win.canvas.cget('cursor')} {win.readout.cget('text')}")
+        win.on_motion(ns(x=x_low, y=win.y_of(0.9)))
+        check(str(win.canvas.cget("cursor")) == "crosshair", "Phrase hit : loin d'une ligne, le curseur redevient une croix", str(win.canvas.cget("cursor")))
+        win.on_double(ns(x=x_high, y=win.y_of(0.7), state=0))
+        check("high" not in st["gate"] and abs(st["gate"]["low"] - 0.2) < 0.01, "Phrase hit : double-clic sur la ligne haute la remet a 100 %", str(st["gate"]))
+        win.on_double(ns(x=x_low, y=win.y_of(0.2), state=0))
+        check("low" not in st["gate"] and st["gate"] == {"phrase": 16, "last": 4.0}, "Phrase hit : double-clic sur la ligne basse la remet a 0 %", str(st["gate"]))
+        win.set_phrase(8)
+        win.set_hit(2.0)
         # donnees d'avant : le bon geste, sans migration, decalage garde a l'identique
         mgr.apply({"bg_rd_void": {"enabled": True, "points": [0.5] * 12, "period": 9.0}})
         root.update()
@@ -21712,7 +21766,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
 
 
 SUITE = (
@@ -21727,7 +21781,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -21965,6 +22019,71 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_gate_levels_pure() -> None:
+    """Phrase hit : niveaux bas et haut du creneau (#396, pur) : gate_value, clean_gate, fusion, bibliotheque, moteur."""
+    print("-- Phrase hit : niveaux bas et haut du creneau")
+    import copy
+    import types
+    from core import automation as au, curvelib as cl
+    from core.barclock import GATE_EDGE_BEATS, cycle_phase, gate_value
+    from core.params import DEFAULT_PARAMS
+    check(gate_value(0.1, 8, 2) == 0.0 and gate_value(0.9, 8, 2) == 1.0 and gate_value(0.1, 8, 2, 0.0, 1.0) == 0.0,
+          "creneau : sans niveaux = 0 hors creneau, 1 dedans (comme avant)", "")
+    check(gate_value(0.1, 8, 2, 0.2, 0.8) == 0.2 and gate_value(0.9, 8, 2, 0.2, 0.8) == 0.8, "creneau : bas hors creneau, haut dedans", "")
+    check(gate_value(0.1, 8, 2, 0.8, 0.2) == 0.8 and gate_value(0.9, 8, 2, 0.8, 0.2) == 0.2, "creneau inverse (haut sous le bas) : le niveau tombe sur la fin de la phrase", "")
+    check(gate_value(0.3, 8, 2, 0.5, 0.5) == 0.5 and gate_value(0.9, 8, 2, 0.5, 0.5) == 0.5, "creneau : deux niveaux egaux = une valeur constante", "")
+    start = (8 - 2) / 8
+    mid = start + GATE_EDGE_BEATS / (4 * 8) / 2
+    check(abs(gate_value(mid, 8, 2, 0.2, 0.8) - 0.5) < 1e-9 and gate_value(start - 1e-6, 8, 2, 0.2, 0.8) < 0.21,
+          "creneau : le front reste net (une rampe d'un seizieme de temps entre les deux niveaux)", str(gate_value(mid, 8, 2, 0.2, 0.8)))
+    check(gate_value(0.1, 8, 2, -1.0, 2.0) == 0.0 and gate_value(0.9, 8, 2, -1.0, 2.0) == 1.0, "creneau : des niveaux hors 0..1 sont bornes", "")
+    base = {"phrase": 8, "last": 2.0}
+    check(au.clean_gate(dict(base)) == base and au.clean_gate({**base, "low": 0.0, "high": 1.0}) == base, "clean_gate : une ancienne entree et les niveaux 0 / 1 s'ecrivent comme avant", "")
+    check(au.clean_gate({**base, "low": 0.2, "high": 0.8}) == {**base, "low": 0.2, "high": 0.8} and au.clean_gate({**base, "low": 0.3}) == {**base, "low": 0.3}
+          and au.clean_gate({**base, "high": 0.4}) == {**base, "high": 0.4}, "clean_gate : les niveaux libres sont gardes, un niveau par defaut est omis", "")
+    bad = au.clean_gate({**base, "low": "x", "high": float("nan")})
+    check(bad == base and au.clean_gate({**base, "low": -0.5, "high": 1.7}) == base and au.clean_gate({**base, "low": True}) == base,
+          "clean_gate : un niveau invalide ou borne au defaut est omis", str(bad))
+    check(au.clean_gate({"phrase": 7, "last": 2.0}) is None and au.clean_gate({"phrase": 8, "last": 8.0}) is None and au.clean_gate("x") is None and au.clean_gate(None) is None,
+          "clean_gate : phrase ou partie haute invalide = pas de creneau", "")
+    key = "bg_hue"
+    lo, hi = au.AUTOMATION_SPECS[key][1], au.AUTOMATION_SPECS[key][2]
+    pts = [0.5] * 12
+    entry = {"enabled": True, "points": pts, "period": 4.0, "unit": "bars", "bars": 8.0, "gate": {**base, "low": 0.2, "high": 0.8}}
+    merged = au.merge_automation({key: entry})[key]
+    check(merged["gate"] == {**base, "low": 0.2, "high": 0.8} and merged["unit"] == "bars", "fusion des automations : les niveaux du creneau sont gardes", str(merged.get("gate")))
+    old = au.merge_automation({key: {**entry, "gate": dict(base)}})[key]
+    check(old["gate"] == base, "fusion des automations : un creneau sans niveaux est relu a l'identique", str(old.get("gate")))
+    again = au.merge_automation({key: merged})[key]
+    check(again == merged, "fusion des automations : relire ce qu'on a ecrit ne change rien", "")
+    lib = cl.clean_entry({"points": pts, "unit": "bars", "bars": 8.0, "gate": {**base, "low": 0.2, "high": 0.8}})
+    check(lib["gate"] == {**base, "low": 0.2, "high": 0.8} and cl.clean_entry({"points": pts, "gate": dict(base)})["gate"] == base,
+          "bibliotheque de formes : niveaux gardes, creneau sans niveaux inchange", str(lib))
+    def fresh_gate_params():
+        q = copy.deepcopy(DEFAULT_PARAMS)
+        q["_automation"] = au.default_automation()
+        for e in q["_automation"].values():
+            e["enabled"] = False
+        return q
+    clock = types.SimpleNamespace(b=30.0, bpm=120.0)
+    phase_in = cycle_phase(30.0, 8.0, 0.0, 120.0)
+    expect = {"normal": (0.2, 0.8), "inverse": (0.8, 0.2), "defaut": (0.0, 1.0)}
+    levels = {"normal": {"low": 0.2, "high": 0.8}, "inverse": {"low": 0.8, "high": 0.2}, "defaut": {}}
+    for name, extra in levels.items():
+        q = fresh_gate_params()
+        q["_automation"][key].update(enabled=True, unit="bars", bars=8.0, gate={**base, **extra})
+        eng = au.AutomationEngine()
+        eng.step(q, 0.0, clock=clock)
+        want = lo + (hi - lo) * gate_value(phase_in, 8.0, 2.0, *expect[name])
+        check(abs(au.get_param(q, key) - want) < 1e-9, f"moteur : creneau {name}, la valeur ecrite suit les niveaux", f"{au.get_param(q, key)} {want}")
+    q = fresh_gate_params()
+    q["_automation"]["fx_int1"].update(enabled=True, unit="bars", bars=8.0, gate={**base, "low": 0.8, "high": 0.2})
+    eng = au.AutomationEngine()
+    eng.step(q, 0.0, clock=clock)
+    check(abs(eng.gate_since["fx_int1"] - au.gate_since(30.0, 8.0, 2.0, 0.0, 120.0)) < 1e-9,
+          "onde de choc sur un creneau inverse : elle part au debut de la partie « last », comme pour le creneau normal", str(eng.gate_since))
 
 
 def check_routage_automap_pure() -> None:
