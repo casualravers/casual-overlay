@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Verifications hors materiel de audio2wave_gl.py (aucun micro, projecteur ni ffmpeg).
 
     python tools/check_gl.py
@@ -21805,7 +21805,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_faderscale_gui",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -22043,6 +22043,135 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_faderscale_gui() -> None:
+    """Curseur fader (#403) : meme interface que tk.Scale, souris, molette, clavier, double-clic, voyant, largeur et hauteur fixes."""
+    print("-- curseurs : widget FaderScale")
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as exc:
+        print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
+        return
+    import faderscale as fsc
+    from core import faderscale as fs
+    ns = __import__("types").SimpleNamespace
+    errors = []
+    root.report_callback_exception = lambda *exc: errors.append(exc)
+    try:
+        root.withdraw()
+        var = tk.DoubleVar(value=62)
+        seen = []
+        sc = fsc.FaderScale(root, from_=0, to=100, resolution=1, orient="horizontal", variable=var, length=120, showvalue=False, command=seen.append,
+                            default=50, width=12, sliderlength=16, bd=0, bg="#000", troughcolor="#111", highlightthickness=0)
+        sc.pack()
+        root.update_idletasks()
+        check(sc.winfo_class() == "Scale" and sc.get() == 62 and isinstance(sc.get(), int), "FaderScale: classe « Scale », get() rend un entier quand le pas est entier", f"{sc.winfo_class()} {sc.get()!r}")
+        w0, h0 = sc.winfo_reqwidth(), sc.winfo_reqheight()
+        check(w0 == 120 + fsc.GAP + fsc.READOUT_W and h0 == fsc.FADER_H, "FaderScale: taille fixe = plaque + afficheur, hauteur FADER_H", f"{w0}x{h0}")
+        # meme comportement que tk.Scale (variable, set, command, pas)
+        real_seen, real_var = [], tk.DoubleVar(value=62)
+        real = tk.Scale(root, from_=0, to=100, resolution=1, orient="horizontal", variable=real_var, command=real_seen.append)
+        seen.clear()
+        var.set(30)
+        real_var.set(30)
+        check(sc.get() == 30 and real.get() == 30 and len(seen) == len(real_seen), "FaderScale: ecrire la variable deplace le curseur ; la commande part comme avec tk.Scale", f"{len(seen)} {len(real_seen)}")
+        seen.clear()
+        real_seen.clear()
+        sc.set(41)
+        real.set(41)
+        check(var.get() == 41 and real_var.get() == 41 and sc.get() == 41 and len(seen) == len(real_seen), "FaderScale: set() ecrit la variable, comme tk.Scale", f"{len(seen)} {len(real_seen)}")
+        mismatches = []
+        for lo, hi, step, values in ((0, 100, 1, (3.4, 3.6, -5, 105, 99.5)), (0, 1, 0.05, (0.31, 0.34, 0.999, -1)),
+                                     (-40, 40, 1, (-39.5, 0.4, 39.6)), (0, 3, 0.001, (1.2347, 2.9996))):
+            a = fsc.FaderScale(root, from_=lo, to=hi, resolution=step)
+            b = tk.Scale(root, from_=lo, to=hi, resolution=step, orient="horizontal")
+            for v in values:
+                a.set(v)
+                b.set(v)
+                if abs(a.get() - b.get()) > 1e-9:
+                    mismatches.append((lo, hi, step, v, a.get(), b.get()))
+            a.destroy()
+            b.destroy()
+        check(not mismatches, "FaderScale: bornes et pas identiques a tk.Scale sur quatre echelles du programme", str(mismatches[:4]))
+        quarter = fsc.FaderScale(root, from_=0.25, to=32, resolution=0.25)
+        quarter.set(7.37)
+        check(quarter.get() == 7.25 and quarter.readout_text() == "7.25", "FaderScale: un pas de 0,25 donne 7,25 (tk.Scale arrondit a 7,2 : un chiffre apres la virgule)", str(quarter.get()))
+        quarter.destroy()
+        real.destroy()
+        # souris
+        seen.clear()
+        sc.on_press(ns(x=sc.x_of(0.25), y=12, state=0))
+        check(abs(sc.get() - 25) <= 1 and len(seen) >= 1, "FaderScale: un clic sur la plaque place la valeur", str(sc.get()))
+        sc.on_drag(ns(x=sc.x_of(0.80), y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(abs(sc.get() - 80) <= 1 and abs(var.get() - 80) <= 1, "FaderScale: glisser suit la souris et ecrit la variable", f"{sc.get()} {var.get()}")
+        sc.on_drag(ns(x=sc.x_of(2.0), y=12, state=0))
+        check(sc.get() == 80, "FaderScale: sans bouton enfonce, un mouvement ne change rien", str(sc.get()))
+        sc.on_press(ns(x=sc.x_of(0.5), y=12, state=0))
+        sc.on_drag(ns(x=sc.x_of(5.0), y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(sc.get() == 100, "FaderScale: glisser hors de la plaque est borne", str(sc.get()))
+        sc.set(50)
+        sc.on_wheel(ns(delta=120, state=0))
+        sc.on_wheel(ns(delta=120, num=4, state=0))
+        check(sc.get() == 52, "FaderScale: la molette monte d'un pas par cran", str(sc.get()))
+        sc.on_wheel(ns(delta=-120, state=1))
+        check(sc.get() == 42, "FaderScale: Maj + molette = dix pas", str(sc.get()))
+        keys = []
+        for key, shift in (("Right", 0), ("Right", 0), ("Left", 0), ("Prior", 0), ("Next", 0), ("Next", 0), ("Home", 0), ("End", 0)):
+            sc.on_key(ns(keysym=key, state=shift))
+            keys.append(sc.get())
+        check(keys == [43, 44, 43, 53, 43, 33, 0, 100], "FaderScale: fleches, PageUp / PageDown (dix pas), Debut / Fin", str(keys))
+        sc.set(80)
+        sc.on_double(ns(x=sc.x_of(0.1), y=12, state=0))
+        check(sc.get() == 50 and sc.default_lit(), "FaderScale: double-clic = valeur par defaut, et son repere s'allume", f"{sc.get()} {sc.default_lit()}")
+        sc.set(80)
+        check(not sc.default_lit(), "FaderScale: le repere du defaut s'eteint hors du defaut", "")
+        # etat grise
+        sc.configure(state="disabled")
+        before = sc.get()
+        sc.on_press(ns(x=sc.x_of(0.1), y=12, state=0))
+        sc.on_wheel(ns(delta=120, state=0))
+        sc.on_key(ns(keysym="Right", state=0))
+        sc.on_double(ns(x=0, y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(sc.get() == before and str(sc.cget("state")) == "disabled", "FaderScale: grise, plus aucune saisie", str(sc.get()))
+        sc.configure(state="normal")
+        sc.configure(from_=0, to=10, resolution=0.5)
+        sc.set(3.3)
+        check(sc.get() == 3.5 and sc.cget("to") == 10 and sc.cget("resolution") == 0.5 and sc.readout_text() == "3.5", "FaderScale: configure(from_, to, resolution) et cget", f"{sc.get()} {sc.readout_text()}")
+        # afficheur et voyant
+        sc.configure(from_=0, to=100, resolution=1)
+        sc.set(62)
+        check(sc.readout_text() == "062", "FaderScale: l'afficheur ecrit 062", sc.readout_text())
+        check(not sc.led_on() and sc.led_xy() is None, "FaderScale: sans automation, pas de voyant", "")
+        flips = []
+        auto = tk.BooleanVar(value=False)
+        sc.bind_auto(auto, lambda: (flips.append(1), auto.set(not auto.get())))
+        x, y = sc.led_xy()
+        sc.on_press(ns(x=x, y=y, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(len(flips) == 1 and auto.get() and sc.led_on(), "FaderScale: un clic sur le voyant appelle la bascule de l'automation, le voyant s'allume", f"{flips} {auto.get()}")
+        before = sc.get()
+        auto.set(False)
+        check(not sc.led_on() and sc.get() == before, "FaderScale: le voyant suit la variable de l'automation", "")
+        sc.set(30)
+        check(sc.winfo_reqwidth() == w0 and sc.winfo_reqheight() == h0, "FaderScale: la taille ne change pas quand la valeur ou le voyant change", f"{sc.winfo_reqwidth()}x{sc.winfo_reqheight()}")
+        # robustesse
+        sv = tk.StringVar(value="abc")
+        bad = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=sv)
+        check(bad.get() == 0 and bad.readout_text() == "000", "FaderScale: une variable illisible = borne basse, jamais d'exception", f"{bad.get()}")
+        gone = tk.DoubleVar(value=1)
+        dying = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=gone)
+        dying.destroy()
+        gone.set(5)
+        root.update()
+        check(not errors, "FaderScale: detruit, il ne reagit plus a sa variable (pas d'exception)", str(errors[:1]))
+        check(all(hasattr(sc, n) for n in ("focus_set", "bind", "grid", "pack", "winfo_exists")), "FaderScale: un vrai widget Tk (pack, grid, bind, focus)", "")
+    finally:
+        root.destroy()
 
 
 def check_faderscale_pure() -> None:

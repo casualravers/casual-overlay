@@ -41,7 +41,7 @@ def snap(value, lo: float, hi: float, step: float) -> float:
     v = min(max(v, lo), hi)
     step = _finite(step, 0.0)
     if step > 0:
-        v = lo + round((v - lo) / step) * step
+        v = lo + math.floor((v - lo) / step + 0.5) * step          # arrondi au plus proche, la moitie vers le haut (comme tk.Scale)
         v = min(max(v, lo), hi)
         v = round(v, decimals_of(step) + 2)             # pas de bruit de flottant : 0,3 et non 0,30000000000000004
     return v
