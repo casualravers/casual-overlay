@@ -128,18 +128,18 @@ def install(c):
                                       "Labyrinthe: une reaction-diffusion (motif de Turing) : taches qui se repoussent et se soudent en "
                                       "lignes sinueuses, en trois couches colorees decalees ; elle vit et se reorganise en continu.")
     r = pz.next_row()
-    add_label(pz, "Couleurs 1 / 2", r, "Les deux couleurs du degrade de la palette Duo.")
+    add_label(pz, "Colors 1 / 2", r, "Les deux couleurs du degrade de la palette Duo.")
     pair = tk.Frame(pattern_box)
     pair.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    bg_color1_var = color_row(pz, "Couleur 1", "bg_color1", into=pair)
-    bg_color2_var = color_row(pz, "Couleur 2", "bg_color2", into=pair)
-    param_slider(pz, "Angle du degrade", "bg_angle", 0, 360, 5, "Direction du degrade de la palette Duo, en degres.")
+    bg_color1_var = color_row(pz, "Color 1", "bg_color1", into=pair)
+    bg_color2_var = color_row(pz, "Color 2", "bg_color2", into=pair)
+    param_slider(pz, "Gradient angle", "bg_angle", 0, 360, 5, "Direction du degrade de la palette Duo, en degres.")
     param_slider(pz, ui_name("fx.hue"), "bg_hue", 0.0, 1.0, 0.01, "Rotation des couleurs (0 = d'origine).")
     bg_speed_var = param_slider(pz, "Vitesse", "bg_speed", 0.0, 4.0, 0.05, "Vitesse de defilement des degrades. Le motif du labyrinthe a son propre reglage, Vitesse du motif.")
-    param_slider(pz, "Taille des carreaux", "bg_tile", 20, 300, 5,
+    param_slider(pz, "Tile size", "bg_tile", 20, 300, 5,
                  "Cote d'un carreau du damier, en pixels pour une image de 720 px de haut.")
-    param_slider(pz, "Contraste du damier", "bg_checker", 0.0, 1.0, 0.02)
-    param_slider(pz, "Cadence du damier", "bg_flip", 0.0, 8.0, 0.25, "Nombre de bascules du damier par seconde.")
+    param_slider(pz, "Checker contrast", "bg_checker", 0.0, 1.0, 0.02)
+    param_slider(pz, "Checker rate", "bg_flip", 0.0, 8.0, 0.25, "Nombre de bascules du damier par seconde.")
     param_slider(pz, "Reaction a l'audio", "bg_react", 0.0, 2.0, 0.1,
                  "Flash et bascule du damier a chaque kick, defilement accelere par les basses. 0 = aucune. "
                  "Stochastique : les basses ajoutent des points, le kick donne un coup de contraste, les aigus font scintiller.")
@@ -166,7 +166,7 @@ def install(c):
                  "Contour de chaque point, en pixels pour une image de 720 px de haut, trace dans le point (0 = aucun ; "
                  "au moins le rayon = point entierement de la couleur de bordure).")
     color_row(sz, ui_name("nf.border_color"), "bg_sto_border_color")
-    param_radio(sz, ui_name("nf.spot_texture"), "bg_sto_tex", (("Aucune", "none"), ("Onde sonore", "wave"), ("Pavage", "tiling")),
+    param_radio(sz, ui_name("nf.spot_texture"), "bg_sto_tex", (("Aucune", "none"), ("Onde sonore", "wave"), ("Tiling", "tiling")),
                 tooltip="Remplit la zone formee par tous les points qui se touchent. Onde sonore : lignes d'oscilloscope (basses = amplitude, aigus = "
                         "frequence, mediums = vitesse, kick = epaisseur). Pavage : motif de reaction-diffusion, une vague le peint puis l'efface "
                         "a chaque intervalle (forme et direction : reglages du front).")
@@ -302,7 +302,7 @@ def install(c):
     refresh_mask_preview(0.0, force=True)
     mask_shape_var.trace_add("write", lambda *_a: refresh_mask_preview(0.0, force=True))      # changer de forme redessine tout de suite (la derive suit ensuite)
     # densite variable (#160) : lignes plus serrees pres d'un « aimant » (foyers qui derivent) ou dans des zones
-    param_radio(rz, ui_name("coral.density_map"), "bg_rd_dens", (("Aucune", "none"), ("Aimant", "magnet"), ("Zones", "zones")),
+    param_radio(rz, ui_name("coral.density_map"), "bg_rd_dens", (("Aucune", "none"), ("Magnet", "magnet"), ("Zones", "zones")),
                 tooltip="Espacement des lignes variable dans l'image : serrees pres d'un ou plusieurs foyers (comme un aimant sur un ferrofluide), ou dans des "
                         "zones qui derivent. Le motif met un moment a se reorganiser : la derive est lente.")
     param_slider(rz, ui_name("coral.density_amount"), "bg_rd_dens_amount", 0.0, 1.0, 0.05, "0 = rien, 1 = lignes environ 2 fois plus serrees au plus dense.")

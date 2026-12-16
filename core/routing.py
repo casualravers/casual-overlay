@@ -102,10 +102,10 @@ def _fit(rid: str, source: str, vec: tuple) -> tuple:
 
 # Familles du menu de source (une ligne de separation entre deux familles)
 SOURCE_FAMILIES = (
-    ("Reglage", (INHERIT, "auto", "rien")),
-    ("Niveaux", ("tout", "basses", "mediums", "aigus")),
-    ("Bandes", tuple(al.BAND_SOURCES)),
-    ("Rythme", ("kick", "frappes", "snare", "elan")),
+    ("Setting", (INHERIT, "auto", "rien")),
+    ("Levels", ("tout", "basses", "mediums", "aigus")),
+    ("Bands", tuple(al.BAND_SOURCES)),
+    ("Rhythm", ("kick", "frappes", "snare", "elan")),
     ("Structure", (*al.PULSE_GRIDS, *al.END_GRIDS)),
 )
 
@@ -255,12 +255,12 @@ def routed_ids(params: dict) -> list[str]:
 
 
 # --- Aides de l'interface (onglet Routage, pastilles) ------------------------------------------------------------------------------------------
-SHORT_LABELS = {INHERIT: "Comme la couche", "tout": "Tout", "basses": "Basses", "mediums": "Mediums", "aigus": "Aigus", "kick": "Kick",
-                "frappes": "Frappes", "snare": "Caisse claire", "rien": "Rien", "auto": "Auto", "sub": "Sub", "corps": "Corps",
-                "presence": "Presence", "air": "Air", "elan": "Elan", "pouls": "Pouls", "croches": "Croches", "doubles": "Doubles",
-                "mesure": "Mesure", "phrase8": "Phrase 8", "phrase16": "Phrase 16", "phrase32": "Phrase 32", "fin8": "Fin 8", "fin16": "Fin 16",
-                "fin32": "Fin 32"}
-LAYER_NAMES = {"bg": "le fond", "logo": "le logo"}
+SHORT_LABELS = {INHERIT: "Like layer", "tout": "All", "basses": "Bass", "mediums": "Mids", "aigus": "Highs", "kick": "Kick",
+                "frappes": "Hits", "snare": "Snare", "rien": "None", "auto": "Auto", "sub": "Sub", "corps": "Body",
+                "presence": "Presence", "air": "Air", "elan": "Rise", "pouls": "Pulse", "croches": "8ths", "doubles": "16ths",
+                "mesure": "Bar", "phrase8": "Phrase 8", "phrase16": "Phrase 16", "phrase32": "Phrase 32", "fin8": "End 8", "fin16": "End 16",
+                "fin32": "End 32"}
+LAYER_NAMES = {"bg": "background", "logo": "logo"}
 # Plages (Hz) que le mini-spectre surligne ; un evenement (kick, frappes, grilles...) n'a pas de plage. Bandes de engine/audio.py (BANDS, BANDS8).
 RANGES_HZ = {"tout": (20.0, 12000.0), "basses": (20.0, 150.0), "mediums": (150.0, 2000.0), "aigus": (2000.0, 10000.0),
              "sub": (20.0, 60.0), "corps": (150.0, 1000.0), "presence": (1000.0, 5000.0), "air": (5000.0, 12000.0)}
@@ -278,9 +278,9 @@ def menu_label(src: str) -> str:
 
 
 def pill_text(src: str, dose: float, layer: str | None) -> str:
-    """« Basses 80 % », « Comme le fond » ; le dosage n'est ecrit que s'il n'est pas de 100 %."""
+    """« Bass 80 % », « Like background » ; le dosage n'est ecrit que s'il n'est pas de 100 %."""
     if src == INHERIT:
-        name = f"Comme {LAYER_NAMES[layer]}" if layer in LAYER_NAMES else "Tout le son"      # ligne globale : le son entier, comme avant
+        name = f"Like {LAYER_NAMES[layer]}" if layer in LAYER_NAMES else "All sound"      # ligne globale : le son entier, comme avant
     else:
         name = source_label(src)
     pct = int(round(float(dose) * 100))

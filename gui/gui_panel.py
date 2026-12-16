@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from core import randomizer
 from core import scenes
+from core import sto_fields
 from pathlib import Path
 import json
 import os
@@ -1120,6 +1121,24 @@ def install(c):
             check(fr, label, key in rs["modes"], member("modes", key),
                   "Modes audio2wave que la config aleatoire du fond peut tirer. Changer de mode reconstruit la fenetre (environ 1 s, "
                   "masque en partie par le flash) ; Ridge demande une entree audio ; Sphere demande numpy et moderngl (sinon il n'est pas tire).")
+        # sous-patterns du fond genere (#408) : cases comme les modes audio2wave ; au moins une reste cochee
+        def kept_check(fr, key: str, value: str, label: str, tip: str) -> None:
+            box = {}
+
+            def toggle(on: bool) -> None:
+                items = [x for x in scene_book.vj()["random"][key] if x != value]
+                if not on and not items:                       # la derniere case ne se decoche pas
+                    box["cb"].var.set(1)
+                    return
+                set_random_option(**{key: items + [value] if on else items})
+            box["cb"] = check(fr, label, value in rs[key], toggle, tip)
+
+        fr = line("  fonds generes")
+        for key, label in (("classic", "Classic"), ("duo", "Duo"), ("stochastique", "Noise field"), ("labyrinthe", "Coral")):
+            kept_check(fr, "bg_palettes", key, label, "Types de fond genere que la config aleatoire peut tirer. Au moins un reste coche.")
+        fr = line("  champs du noise field")
+        for key, label, _icon, _desc in sto_fields.FIELDS:
+            kept_check(fr, "bg_sto_fields", key, label, "Champs du Noise field que le fond genere peut tirer (si Noise field est coche ci-dessus). Au moins un reste coche.")
         # ---- overlay
         fr = line("OVERLAY")
         for key, label, tip in (("overlay_preset", "preset overlay", "Un des presets overlay enregistres."),

@@ -755,10 +755,10 @@ def install(c):
                                                   "du GPU, ils ne tiendraient plus dans le budget d'une image. Une scene choisie a la main n'est jamais touchee.",
                    row=5, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
 
-            toggle(f, "text_ola_on", "Vague de lettres", "Texte de l'overlay : les lettres s'eteignent puis se rallument de gauche a droite, en boucle. "
+            toggle(f, "text_ola_on", "Letter wave", "Texte de l'overlay : les lettres s'eteignent puis se rallument de gauche a droite, en boucle. "
                                                           "Meme reglage que la case de l'onglet Logo (source Texte seulement). La panique (X) la coupe.",
                    row=6, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
-            toggle(f, "text_fill_on", "Remplissage des lettres", "Texte de l'overlay : l'interieur des lettres est colonise par un motif organique "
+            toggle(f, "text_fill_on", "Letter fill", "Texte de l'overlay : l'interieur des lettres est colonise par un motif organique "
                                                                   "(reaction-diffusion, luminosite seulement). Meme reglage que la case de l'onglet Logo "
                                                                   "(source Texte seulement). La panique (X) le coupe.",
                    row=6, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
@@ -1060,7 +1060,7 @@ def install(c):
                 pingpong = str(params.get("hue_beat_mode", "step")) == "pingpong"
                 for widgets, used in ((step_w, not pingpong), (a_w, pingpong), (b_w, pingpong)):
                     widgets[1].configure(state="normal" if used else "disabled")
-            radios(b, "hue_beat_mode", (("Pas fixe", "step"), ("Aller-retour", "pingpong")), row=1, col=0, span=6, on_change=grey_beat_sliders,
+            radios(b, "hue_beat_mode", (("Pas fixe", "step"), ("Back and forth", "pingpong")), row=1, col=0, span=6, on_change=grey_beat_sliders,
                    tip="Mode du changement : un pas fixe de plus a chaque top, ou deux teintes (A et B) qui s'alternent.")
             grey_beat_sliders()
 
@@ -1075,7 +1075,7 @@ def install(c):
                    "Courbe douce, pas un clignotement. Demande une pulsation calee (voyant de l'onglet Affichage) ; sinon elle suit seulement les basses. 0 = aucune.")
             slider(b, (2, 3), "trans_time", "Transition", 0, 3, 0.1, 1.0, " s", 0.8, "Duree de la transition quand la scene change (VJ, touche, tirage) : l'ancienne image se fond dans la nouvelle. "
                                                                           "0 = pas de transition (flash blanc quand c'est le VJ, rien a la main).", dec=1)
-            radios(b, "trans_kind", (("Fondu enchaine", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
+            radios(b, "trans_kind", (("Crossfade", "fade"), ("Zoom", "zoom")), row=3, col=0, span=6,
                    tip="Style de la transition : fondu enchaine, ou zoom (l'ancienne image fonce vers l'ecran en separant ses couleurs).")
             fold(b, 4, "Breathing timing", fill_color_breath, active=lambda: float(params.get("breath_beats", 0)) > 0)
             fold(b, 6, "Hue on beat", fill_color_beat, active=lambda: float(params.get("hue_beat_on", 0.0)) >= 0.5)

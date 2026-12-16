@@ -220,10 +220,10 @@ def tidy_mode_gui(host, mode: str, widgets: dict) -> None:
         if child.winfo_class() == "Label" and child.cget("text") in ("Reglages Live", "Reglages Snap", "Reglages Ridge", "Reglages Sphere"):
             child.grid_remove()
         elif child.winfo_class() == "Label" and child.cget("text") == "Taille fenetre":
-            child.config(text="Taille du rendu")
+            child.config(text="Render size")
     # Ligne "Taille fenetre" (champs largeur / hauteur + Plein ecran) : taille du rendu figee, plein ecran gere par notre
     # fenetre GL. On cible la LIGNE (et non "tous les champs de 6 caracteres" : le crossover de Snap en a aussi).
-    size_label = gui_gates.find(host, "Label", "Taille du rendu")
+    size_label = gui_gates.find(host, "Label", "Render size")
     for w in (gui_gates.row_widgets(host, size_label) if size_label is not None else []):
         for x in gui_gates.leaves(w):
             if x.winfo_class() == "Entry":
@@ -1567,7 +1567,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     # ---- Reglages incompatibles grises : un effet coupe, ou une palette qui ignore ces curseurs
     gates = gui_gates.Gates(a2w.GUI_MUTED_FG)
     gates.add([holo_box], lambda: holo_var.get() == 1)
-    gates.add([w for lb in ("Irregularite", "Vitesse irregul.") for w in gui_gates.row_of_label(holo_box, lb, panels=False)], lambda: halo_type_var.get() != halo_types.LEGACY_VALUE)     # absentes du halo d'origine (#291)
+    gates.add([w for lb in ("Irregularity", "Irregularity speed") for w in gui_gates.row_of_label(holo_box, lb, panels=False)], lambda: halo_type_var.get() != halo_types.LEGACY_VALUE)     # absentes du halo d'origine (#291)
     gates.add(gui_effects_ctl.style_widgets, lambda: halo_types.style_applies(halo_type_var.get()))     # style de texture : tous les types sauf Oval (#364)
     gates.add([w for lb in ("Levels", "Edge", "Outline", "Saturation", "Opacity", "Spread", "Hue") for w in gui_gates.row_of_label(holo_box, lb, panels=False)],
               lambda: halo_types.style_applies(halo_type_var.get()) and halo_style_var.get() != halo_types.STYLE_DEFAULT)     # curseurs de texture : seulement hors Holo (#364)
@@ -1577,9 +1577,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     palette_var = synced["bg_palette"]
     pal_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(pattern_box, lb, panels=False)]
     sto_field_var = synced["bg_sto_field"]
-    gates.add(pal_rows("Couleurs 1 / 2"), lambda: palette_var.get() in ("duo", "stochastique"))
+    gates.add(pal_rows("Colors 1 / 2"), lambda: palette_var.get() in ("duo", "stochastique"))
     sto_tex_var, sto_sync_var = synced["bg_sto_tex"], synced["bg_sto_tex_sync"]
-    gates.add(pal_rows("Angle du degrade"),             # stochastique : direction des vagues et du degrade (le bruit seul n'en a pas ; le front du pavage a la sienne, #249)
+    gates.add(pal_rows("Gradient angle"),             # stochastique : direction des vagues et du degrade (le bruit seul n'en a pas ; le front du pavage a la sienne, #249)
               lambda: palette_var.get() == "duo" or (palette_var.get() == "stochastique" and sto_field_var.get() != "noise"))
     sto_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(sto_box, lb, panels=False)]     # lignes du bloc stochastique (sa propre grille)
     gates.add(sto_rows(ui_name("nf.tex_fineness"), ui_name("nf.tex_contrast")), lambda: sto_tex_var.get() != "none")        # texture de la tache (#220)
@@ -1592,7 +1592,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(sto_rows(ui_name("nf.front_curve")), lambda: sto_tex_var.get() == "tiling" and front_side())
     gates.add(sto_rows(ui_name("nf.front_roughness"), ui_name("nf.front_origin")), lambda: sto_tex_var.get() == "tiling" and sto_front_var.get() == "organic")
     gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: palette_var.get() != "test")
-    gates.add(pal_rows("Taille des carreaux", "Contraste du damier", "Cadence du damier"), lambda: palette_var.get() in ("classic", "duo"))
+    gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: palette_var.get() in ("classic", "duo"))
     rd_sym_var = synced["bg_rd_sym"]
     # cherche dans rd_box : dans pattern_box, la ligne de Branches serait rd_box entier (tout le bloc grise, symetrie comprise)
     gates.add(gui_gates.row_of_label(rd_box, "Branches", panels=False), lambda: rd_sym_var.get() == "rot")
@@ -1604,8 +1604,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
               lambda: rd_dens_var.get() != "none")
     gates.add(gui_gates.row_of_label(rd_box, ui_name("coral.focus_count"), panels=False), lambda: rd_dens_var.get() == "magnet")
     text_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(text_box, lb, panels=False)]
-    gates.add(text_rows("Duree du balayage", "Periode", "Fondu d'une lettre"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
-    gates.add(text_rows("Duree par lettre", "Ecart de depart", "Finesse", "Contraste", "Bord", "Ligne du front", "Scintillement", "Remise a zero"), lambda: gui_logo_ctl.fill_var.get() == 1)
+    gates.add(text_rows("Sweep duration", "Periode", "Letter fade"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
+    gates.add(text_rows("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Front line", "Scintillement", "Reset"), lambda: gui_logo_ctl.fill_var.get() == 1)
     for var in (holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()

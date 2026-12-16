@@ -495,8 +495,8 @@ def check_gui() -> None:
                                  for w in walk(root))
             label_texts = [w.cget("text") for w in walk(root) if w.winfo_class() == "Label"]
             check_texts = [w.cget("text") for w in walk(root) if w.winfo_class() == "Checkbutton"]
-            rien_pills = sum(1 for w in walk(root) if w.winfo_class() == "Menubutton" and w.cget("text") == "Rien")
-            out["halo_wobble_ui"] = ("Irregularite" in label_texts and "Vitesse irregul." in label_texts,                              # (#256)
+            rien_pills = sum(1 for w in walk(root) if w.winfo_class() == "Menubutton" and w.cget("text") == "None")
+            out["halo_wobble_ui"] = ("Irregularity" in label_texts and "Irregularity speed" in label_texts,                              # (#256)
                                      not any(t.endswith(" au son") for t in label_texts),                                              # (#259) plus de curseurs « au son »
                                      not any(t.startswith("Reactions par reglage") for t in check_texts),                              # ... ni de case a cocher
                                      rien_pills >= 6)                                                                                  # une pastille « Rien » par reglage du halo
@@ -622,7 +622,7 @@ def check_gui() -> None:
             c["halo_type_var"].set("sonar")
             c["halo_style_var"].set("holo")
             out["halo_types"] = {}
-            wob = lambda: {str(x.cget("state")) for lb in ("Irregularite", "Vitesse irregul.") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
+            wob = lambda: {str(x.cget("state")) for lb in ("Irregularity", "Irregularity speed") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
                            for x in gg.leaves(w) if x.winfo_class() == "Scale"}
             ab = lambda: {str(x.cget("state")) for w in c["halo_ab"] for x in gg.leaves(w) if x.winfo_class() == "Scale"}
             for tp_ in ("contour", "oval", "sonar", "prism"):
@@ -685,7 +685,7 @@ def check_gui() -> None:
             def text_states(*labels):
                 return {str(x.cget("state")) for lb in labels for w in gg.row_of_label(c["text_box"], lb, panels=False)
                         for x in gg.leaves(w) if x.winfo_class() == "Scale"}
-            ola_labels, fill_labels = ("Duree du balayage", "Periode", "Fondu d'une lettre"), ("Duree par lettre", "Ecart de depart", "Finesse", "Contraste", "Bord", "Remise a zero")
+            ola_labels, fill_labels = ("Sweep duration", "Periode", "Letter fade"), ("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Reset")
             c["ola_var"].set(0)
             c["fill_var"].set(0)
             out["g_text_off"] = (text_states(*ola_labels), text_states(*fill_labels), params["text_ola_on"], params["text_fill_on"])
@@ -700,8 +700,8 @@ def check_gui() -> None:
             for pal in ("classic", "duo", "test", "stochastique", "labyrinthe"):
                 c["palette_var"].set(pal)
                 root.update_idletasks()
-                out["g_pal"][pal] = {lb: row_states(lb) for lb in ("Couleurs 1 / 2", "Angle du degrade", ui_name("fx.hue"), "Vitesse",
-                                                                    "Taille des carreaux", "Contraste du damier", "Cadence du damier",
+                out["g_pal"][pal] = {lb: row_states(lb) for lb in ("Colors 1 / 2", "Gradient angle", ui_name("fx.hue"), "Vitesse",
+                                                                    "Tile size", "Checker contrast", "Checker rate",
                                                                     "Reaction a l'audio")}
                 out["sto_shown"][pal] = c["sto_box"].winfo_ismapped()
                 out["rd_shown"][pal] = c["rd_box"].winfo_ismapped()
@@ -812,7 +812,7 @@ def check_gui() -> None:
             c["synced"]["bg_rd_dens"].set("none")
             c["palette_var"].set("stochastique")         # la suite mesure les grisages de la palette stochastique
             c["synced"]["bg_sto_field"].set("waves")
-            out["sto_angle_waves"] = row_states("Angle du degrade")
+            out["sto_angle_waves"] = row_states("Gradient angle")
             # front de la vague du pavage (#249) : lignes presentes, grisees selon la texture et la forme
             front_labels = ("Wave front", "Front direction", "Front curve", "Front roughness", "Front origin")
             sto_states = lambda lb: {str(x.cget("state")) for w in gg.row_of_label(c["sto_box"], lb, panels=False) for x in gg.leaves(w)
@@ -828,7 +828,7 @@ def check_gui() -> None:
                 root.update_idletasks()
                 front_seen[key] = {lb: sto_states(lb) for lb in front_labels}
             out["front_states"] = front_seen
-            out["front_angle_tiling"] = row_states("Angle du degrade")             # le front n'utilise plus l'angle du degrade
+            out["front_angle_tiling"] = row_states("Gradient angle")             # le front n'utilise plus l'angle du degrade
             c["synced"]["bg_sto_tex"].set("none")
             c["synced"]["bg_sto_front"].set("straight")
             c["synced"]["bg_sto_front_origin"].set("center")
@@ -1909,6 +1909,9 @@ def check_gui() -> None:
     check(rm[0] == 1 and rm[1] == ["live", "ridge", "sphere"] and sorted(rm[2]) == ["live", "ridge", "snap", "sphere"] and rm[3] and rm[4],
           "Full Randomizer (GUI): cases des modes audio2wave de la config aleatoire ; sans mode coche, la config aleatoire reste un fond genere (aucun changement de mode)",
           str(out.get("r_modes")))
+    rp = out.get("r_pal", ([], [], [], None))
+    check(rp[0] == [1, 1, 1, 1] and "duo" not in rp[1] and len(rp[1]) == 3 and len(rp[2]) == 1 and rp[3] == 1,
+          "Full Randomizer (GUI, #408): cases des palettes du fond genere ; la derniere cochee ne se decoche pas", str(rp))
     check(out.get("r_vj") == (True, True, True, True),
           "Full Randomizer (GUI): le VJ tourne meme avec un set vide, un tirage par changement, minuteur = duree du set", str(out.get("r_vj")))
     check(out.get("r_keep") == (True, True, True, True) and out.get("r_keep_apply") == (True, True),
@@ -1973,15 +1976,15 @@ def check_gui() -> None:
     check(out.get("g_fx_off") == (off, off) and out.get("g_fx_on") == (on, on),
           "fonte et cellules coupees: leurs curseurs sont grises, actifs une fois cochees", f"{out.get('g_fx_off')} {out.get('g_fx_on')}")
     gp = out.get("g_pal", {})
-    check(gp.get("classic", {}).get("Couleurs 1 / 2") == off and gp.get("classic", {}).get("Angle du degrade") == off
-          and gp.get("classic", {}).get(ui_name("fx.hue")) == on and gp.get("duo", {}).get("Couleurs 1 / 2") == on
-          and gp.get("duo", {}).get("Angle du degrade") == on and gp.get("test", {}).get(ui_name("fx.hue")) == off
-          and gp.get("test", {}).get("Vitesse") == off and gp.get("test", {}).get("Couleurs 1 / 2") == off,
+    check(gp.get("classic", {}).get("Colors 1 / 2") == off and gp.get("classic", {}).get("Gradient angle") == off
+          and gp.get("classic", {}).get(ui_name("fx.hue")) == on and gp.get("duo", {}).get("Colors 1 / 2") == on
+          and gp.get("duo", {}).get("Gradient angle") == on and gp.get("test", {}).get(ui_name("fx.hue")) == off
+          and gp.get("test", {}).get("Vitesse") == off and gp.get("test", {}).get("Colors 1 / 2") == off,
           "palette du fond: couleurs et angle seulement en Duo ; en Banc de test tous les reglages du motif sont grises", str(gp))
     gs = gp.get("stochastique", {})
-    check(gs.get("Couleurs 1 / 2") == on and gs.get(ui_name("fx.hue")) == on and gs.get("Angle du degrade") == off
-          and out.get("sto_angle_waves") == on and all(gs.get(lb) == off for lb in ("Taille des carreaux", "Contraste du damier", "Cadence du damier"))
-          and all(gp.get(pl, {}).get("Taille des carreaux") == on for pl in ("classic", "duo")),
+    check(gs.get("Colors 1 / 2") == on and gs.get(ui_name("fx.hue")) == on and gs.get("Gradient angle") == off
+          and out.get("sto_angle_waves") == on and all(gs.get(lb) == off for lb in ("Tile size", "Checker contrast", "Checker rate"))
+          and all(gp.get(pl, {}).get("Tile size") == on for pl in ("classic", "duo")),
           "palette stochastique: couleurs et teinte actives, damier grise, angle actif seulement pour les vagues et le degrade",
           f"{gs} {out.get('sto_angle_waves')}")
     check(out.get("sto_shown") == {"classic": False, "duo": False, "test": False, "stochastique": True, "labyrinthe": False},
@@ -1995,7 +1998,7 @@ def check_gui() -> None:
           "palette labyrinthe: ses reglages ne s'affichent que pour elle", str(out.get("rd_shown")))
     gl_ = gp.get("labyrinthe", {})
     check(all(gl_.get(lb) == on for lb in (ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"))
-          and all(gl_.get(lb) == off for lb in ("Couleurs 1 / 2", "Angle du degrade", "Taille des carreaux", "Contraste du damier", "Cadence du damier")),
+          and all(gl_.get(lb) == off for lb in ("Colors 1 / 2", "Gradient angle", "Tile size", "Checker contrast", "Checker rate")),
           "palette labyrinthe: teinte, vitesse et reaction actives, couleurs du duo, angle et damier grises", str(gl_))
     n_tip, n_shown, _unused, n_ctrl = out.get("rd_tips", (0, 0, [], 0))
     check(n_tip >= 9 and n_shown == n_tip, "palette labyrinthe: chaque ligne a une info-bulle qui s'affiche au survol du libelle", str(out.get("rd_tips")))
@@ -4805,7 +4808,7 @@ def check_gates() -> None:
     gg.find(host, "Radiobutton", "rekordbox").invoke()
     root.update()
     cross = [x for w in gg.row_of_label(host, "Crossover Hz") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
-    size_entries = [x for w in gg.row_of_label(host, "Taille du rendu") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
+    size_entries = [x for w in gg.row_of_label(host, "Render size") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
     check(cross and all(str(x.cget("state")) == "normal" for x in cross) and size_entries
           and all(str(x.cget("state")) == "readonly" for x in size_entries),
           "Snap: les champs du crossover restent modifiables, ceux de la taille du rendu sont figes",
@@ -11449,7 +11452,7 @@ def gui_diag_steps(c, s, out) -> None:
     if boxes:
         boxes[0].invoke()
     out["doodle_gui"] = (len(boxes), before, on, float(s.params["doodle_on"]))
-    fmenus = [w for w in _desc(c["aff_frame"]) if w.winfo_class() == "Menubutton" and w.cget("text") == "Sans cadre"]
+    fmenus = [w for w in _desc(c["aff_frame"]) if w.winfo_class() == "Menubutton" and w.cget("text") == "No frame"]
     fseen = []
     if fmenus:
         for i in (2, 1, 0):                                         # Bois et or, Bordure noire, Sans cadre (menu du cadre des photos, #276)
@@ -12287,16 +12290,16 @@ def check_routage() -> None:
     bk4.prune({"bg_chroma"})
     check(bk4.info("bg_chroma") is not None, "routage: prune garde les lignes encore calculees")
     # --- aides de l'interface (lot 2)
-    check(rt.source_label("snare") == "Caisse claire" and rt.source_label("herite") == "Comme la couche" and rt.source_label("phrase16") == "Phrase 16"
-          and all(rt.source_label(s) for s in rt.ROUTE_SOURCES) and rt.source_label("inconnue") == "Comme la couche",
+    check(rt.source_label("snare") == "Snare" and rt.source_label("herite") == "Like layer" and rt.source_label("phrase16") == "Phrase 16"
+          and all(rt.source_label(s) for s in rt.ROUTE_SOURCES) and rt.source_label("inconnue") == "Like layer",
           "routage: libelles courts de toutes les sources")
     check(all(rt.menu_label(s) for s in rt.ROUTE_SOURCES) and rt.menu_label("mesure") == al.LABELS["mesure"], "routage: libelles longs du menu")
-    check(rt.pill_text("herite", 1.0, "bg") == "Comme le fond" and rt.pill_text("herite", 0.6, "logo") == "Comme le logo 60 %"
-          and rt.pill_text("basses", 0.8, "bg") == "Basses 80 %" and rt.pill_text("kick", 1.0, "bg") == "Kick"
-          and rt.pill_text("aigus", 1.0, None) == "Aigus" and rt.pill_text("herite", 1.0, None) == "Tout le son", "routage: texte de la pastille")
+    check(rt.pill_text("herite", 1.0, "bg") == "Like background" and rt.pill_text("herite", 0.6, "logo") == "Like logo 60 %"
+          and rt.pill_text("basses", 0.8, "bg") == "Bass 80 %" and rt.pill_text("kick", 1.0, "bg") == "Kick"
+          and rt.pill_text("aigus", 1.0, None) == "Highs" and rt.pill_text("herite", 1.0, None) == "All sound", "routage: texte de la pastille")
     check(rt.PILL_CHARS >= max(len(rt.pill_text(s, 1.55, "logo")) for s in rt.ROUTE_SOURCES), "routage: largeur fixe de la pastille = le texte le plus long")
-    check(rt.auto_hint("groove", "bg") == "Auto : groove -> Basses" and rt.auto_hint("groove", "logo", since_hit=1.0) == "Auto : groove -> Frappes"
-          and rt.auto_hint(None, "bg") == "Auto : phase inconnue -> Tout", "routage: texte d'Auto (phase -> source)")
+    check(rt.auto_hint("groove", "bg") == "Auto : groove -> Bass" and rt.auto_hint("groove", "logo", since_hit=1.0) == "Auto : groove -> Hits"
+          and rt.auto_hint(None, "bg") == "Auto : phase inconnue -> All", "routage: texte d'Auto (phase -> source)")
     check(rt.source_range_hz("sub") == (20.0, 60.0) and rt.source_range_hz("basses") == (20.0, 150.0) and rt.source_range_hz("aigus") == (2000.0, 10000.0)
           and rt.source_range_hz("kick") is None and rt.source_range_hz("mesure") is None and rt.source_range_hz("herite") is None,
           "routage: plage du spectre d'une source (None pour un evenement)")
@@ -12332,8 +12335,8 @@ def check_routage() -> None:
           and not rt.is_default({"rg_lg_holo_dust": 1.5}, "lg_holo_dust") and rt.routed_ids({"rt_lg_holo_dust": "kick"}) == ["lg_holo_dust"]
           and rt.is_default({"rt_lg_holo": rt.INHERIT, "rg_lg_holo": 1.0}, "lg_holo"),
           "routage (#259): « Comme la couche » est un choix pour le halo (plus le defaut) ; source ou dosage changes = ligne modifiee")
-    check(rt.pill_text("rien", 1.0, "logo") == "Rien" and rt.pill_text("basses", 1.5, "logo") == "Basses 150 %",
-          "routage (#259): la pastille dit « Rien » par defaut, « Basses 150 % » une fois reglee")
+    check(rt.pill_text("rien", 1.0, "logo") == "None" and rt.pill_text("basses", 1.5, "logo") == "Bass 150 %",
+          "routage (#259): la pastille dit « None » par defaut, « Bass 150 % » une fois reglee")
     # migration des anciennes reactions par reglage (#247) : source de la ligne (sinon « Comme la couche ») et dosage x reaction
     mig = rt.migrate_halo_reactions
     v0 = {"holo_react_dust": 0.0, "bg_hue": 0.3}
@@ -12451,29 +12454,29 @@ def check_routage_gui() -> None:
         idx = [i for i in range(menu.index("end") + 1) if menu.type(i) == "radiobutton" and menu.entrycget(i, "label") == rt.menu_label("basses")]
         menu.invoke(idx[0])
         root.update_idletasks()
-        check(params["rt_bg_wobble"] == "basses" and tab_pill.cget("text") == "Basses" and pill.cget("text") == "Basses",
+        check(params["rt_bg_wobble"] == "basses" and tab_pill.cget("text") == "Bass" and pill.cget("text") == "Bass",
               "routage gui: choisir Basses par la pastille ecrit le reglage et met a jour la ligne de l'onglet", str((params["rt_bg_wobble"], tab_pill.cget("text"))))
         ui.vars("bg_wobble")[1].set(0.5)                       # le curseur de l'onglet
         root.update_idletasks()
-        check(pill.cget("text") == "Basses 50 %" and params["rg_bg_wobble"] == 0.5, "routage gui: le dosage de l'onglet se lit sur la pastille", pill.cget("text"))
+        check(pill.cget("text") == "Bass 50 %" and params["rg_bg_wobble"] == 0.5, "routage gui: le dosage de l'onglet se lit sur la pastille", pill.cget("text"))
         c.synced["rt_bg_wobble"].set("snare")                   # ce que fait l'application d'une scene (sync des variables liees)
         c.synced["rg_bg_wobble"].set(1.5)
         root.update_idletasks()
-        check(pill.cget("text") == "Caisse claire 150 %" and tab_pill.cget("text") == "Caisse claire 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
+        check(pill.cget("text") == "Snare 150 %" and tab_pill.cget("text") == "Snare 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
         check((pill.winfo_reqwidth(), tab_pill.winfo_reqwidth()) == w0, "routage gui: la pastille garde sa largeur quand son texte change (rien ne bouge)", str((w0, pill.winfo_reqwidth())))
         check(pill.cget("bg") == theme_overlay() and ui.rows["bg_chroma"]["pill"].cget("bg") != theme_overlay(), "routage gui: ligne reglee a l'accent, ligne par defaut neutre")
-        resets = sorted((w for w in tab.grid_slaves() if w.winfo_class() == "Button" and w.cget("text") == "Tout remettre"),
+        resets = sorted((w for w in tab.grid_slaves() if w.winfo_class() == "Button" and w.cget("text") == "Reset all"),
                         key=lambda w: int(w.grid_info()["row"]))
         resets[0].invoke()                                         # le bouton de la zone Fond (le premier pose)
         root.update_idletasks()
-        check(len(resets) == 3 and rt.is_default(params) and pill.cget("text") == "Comme le fond", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
+        check(len(resets) == 3 and rt.is_default(params) and pill.cget("text") == "Like background", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
         ui.refresh()
         check(ui.rows["bg_chroma"]["label"].cget("fg") != ui.rows["bg_wobble"]["label"].cget("fg"), "routage gui: effet coupe = ligne grisee (aberration coupee)")
-        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Suit le fond" and ui.rows["lg_pulse"]["pill"].cget("text") == "Comme le logo",
+        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Follows background" and ui.rows["lg_pulse"]["pill"].cget("text") == "Like logo",
               "routage gui: logo lie, ses effets du shader disent « Suit le fond » (pas ses reactions)")
         params["fx_link"] = 0.0
         ui.refresh()
-        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Comme le logo", "routage gui: logo delie, ses effets ont leur propre ligne")
+        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Like logo", "routage gui: logo delie, ses effets ont leur propre ligne")
         params["fx_link"] = 1.0
         status["routes_now"] = {"bg_glitch": ("aigus", 0.5)}
         ui.refresh()
@@ -14734,6 +14737,23 @@ def check_randomizer() -> None:
           "fond aleatoire: la palette stochastique est tiree, dans les plages", f"{len(st)} sur 300")
     check(all(not any(k.startswith("bg_sto_") for k in v) for v in vals if v["bg_palette"] != "stochastique"),
           "fond aleatoire: les reglages stochastiques ne sont tires que pour cette palette")
+    # sous-patterns du fond genere (#408) : cases des palettes et des champs du noise field
+    only = [rz.random_background_params(rnd_mod.Random(s), ["duo", "labyrinthe"], ["veins"]) for s in range(200)]
+    only_sto = [rz.random_background_params(rnd_mod.Random(s), ["stochastique"], ["veins", "marble"]) for s in range(80)]
+    check({v["bg_palette"] for v in only} == {"duo", "labyrinthe"}
+          and {v["bg_sto_field"] for v in only_sto} <= {"veins", "marble"} and len({v["bg_sto_field"] for v in only_sto}) == 2,
+          "fond aleatoire (#408): une palette ou un champ decoche n'est jamais tire, les autres le sont",
+          f"{ {v['bg_palette'] for v in only} } {len(only_sto)}")
+    check(all(rz.random_background_params(rnd_mod.Random(s)) == rz.random_background_params(rnd_mod.Random(s), rz.BG_PALETTES, tuple(rz.sto_fields.VALUES))
+              for s in range(40)),
+          "fond aleatoire (#408): tout coche = les tirages d'avant (memes valeurs pour une meme graine)")
+    cs = rz.clean_settings({"bg_palettes": [], "bg_sto_fields": ["nimporte"]})
+    check(cs["bg_palettes"] == list(rz.BG_PALETTES) and cs["bg_sto_fields"] == list(rz.sto_fields.VALUES)
+          and rz.clean_settings({"bg_palettes": ["duo", "x"]})["bg_palettes"] == ["duo"] and rz.clean_settings(None)["bg_palettes"] == list(rz.BG_PALETTES),
+          "Full Randomizer (#408): palettes et champs coches valides ; une liste vide ou inconnue = tout permis (au moins une case coche)")
+    only_cfg = {"bg_sources": ["params"], "modes": [], "bg_palettes": ["classic"]}
+    drawn = [rz.draw_scene(rnd_mod.Random(s), only_cfg, rz.Context())[0]["fond"]["bg_palette"] for s in range(30)]
+    check(set(drawn) == {"classic"}, "Full Randomizer (#408): draw_scene respecte les palettes cochees", str(set(drawn)))
     lb = [v for v in vals if v["bg_palette"] == "labyrinthe"]
     hexes = lambda v: [v[k] for k in ("bg_rd_color1", "bg_rd_color2", "bg_rd_color3", "bg_rd_ground")]
     check(len(lb) > 30 and all(0.2 <= v["bg_rd_shape"] <= 0.9 and 0.7 <= v["bg_rd_scale"] <= 1.5 and 0 <= v["bg_rd_offset"] <= 0.03
@@ -15137,6 +15157,22 @@ def gui_random_steps(c, s, out) -> None:
     for _ in range(14):
         rd["draw"]()
     out["r_modes"] = (len(snap_box), modes_off, modes_on, s.mode == mode_before == "live", rd["state"]["scene"] is not None)
+    # sous-patterns du fond genere (#408) : cases Classic / Duo / Noise field / Coral ; la derniere cochee ne se decoche pas
+    from core import randomizer as rz_pal
+    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(rz_pal.BG_PALETTES)})
+    sc["switch_set"]("Alea")
+    root.update()
+    pal_boxes = {n: widgets("Checkbutton", n) for n in ("Classic", "Duo", "Noise field", "Coral")}
+    if all(pal_boxes.values()):
+        pal_boxes["Duo"][0].invoke()
+        pal_off = list(book.vj()["random"]["bg_palettes"])
+        for n in ("Classic", "Noise field", "Coral"):
+            pal_boxes[n][0].invoke()
+        pal_last = list(book.vj()["random"]["bg_palettes"])
+        out["r_pal"] = ([len(v) for v in pal_boxes.values()], pal_off, pal_last, int(pal_boxes["Coral"][0].var.get()))
+    else:
+        out["r_pal"] = ([len(v) for v in pal_boxes.values()], [], [], None)
+    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(rz_pal.BG_PALETTES)})
     book.set_vj(random={**book.vj()["random"], "bg_sources": ["preset", "params", "video"], "modes": ["live", "snap", "ridge", "sphere"]})
     # categories, dossiers
     sc["switch_set"]("Alea")

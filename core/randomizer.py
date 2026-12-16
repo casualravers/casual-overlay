@@ -45,6 +45,7 @@ MAX_DEPTH = 4
 CENTER = {"logo_x": 0.5, "logo_y": 0.5}      # l'overlay du Full Randomizer est toujours centre
 MAX_COSTLY = 2                   # halo + fonte + cellules : jamais les trois ensemble
 BG_SOURCES = ("preset", "a2w", "video", "params")
+BG_PALETTES = ("classic", "duo", "stochastique", "labyrinthe")     # sous-patterns du fond genere (#408) : Classic, Duo, Noise field, Coral
 A2W_MODES = ("live", "snap", "ridge", "sphere")     # ajouter ici tout nouveau mode d'audio2wave (cf. preset_registry.MODES)
 OVERLAY_PARTS = ("overlay_preset", "params", "fx", "media", "text")
 DEFAULT_TEXT = "CASUAL RAVERS"      # texte tire comme logo quand « texte » est coche (modifiable dans le panneau)
@@ -59,6 +60,8 @@ DEFAULTS = {
     "overlay": list(OVERLAY_PARTS),
     "text": DEFAULT_TEXT,
     "modes": list(A2W_MODES),    # modes audio2wave que la config aleatoire du fond peut tirer
+    "bg_palettes": list(BG_PALETTES),          # palettes que le fond genere peut tirer (#408) ; au moins une reste cochee
+    "bg_sto_fields": list(sto_fields.VALUES),  # champs du Noise field que le fond genere peut tirer (#408) ; au moins un reste coche
     "lock_bg": False, "lock_media": False, "lock_fx": False,
 }
 MEDIA_KEYS = ("logo_source", "logo_path", "logo_video", "logo_key", "text_content", "text_font", "text_color", "text_align")
@@ -89,6 +92,10 @@ def clean_settings(raw) -> dict:
     for key, allowed in (("bg_sources", BG_SOURCES), ("overlay", OVERLAY_PARTS), ("modes", A2W_MODES)):
         if isinstance(raw.get(key), list):
             out[key] = [x for x in allowed if x in raw[key]]
+    for key, allowed in (("bg_palettes", BG_PALETTES), ("bg_sto_fields", tuple(sto_fields.VALUES))):
+        if isinstance(raw.get(key), list):
+            kept = [x for x in allowed if x in raw[key]]
+            out[key] = kept or list(allowed)               # tout decoche = tout permis (au moins une case reste cochee)
     if isinstance(raw.get("text"), str):
         out["text"] = raw["text"].replace("\r", "").strip()[:MAX_TEXT]           # vide = pas de texte tire
     for key in ("lock_bg", "lock_media", "lock_fx"):
@@ -235,10 +242,12 @@ def _pick_weighted(rng: random.Random, names: list[str], weights: dict, last: st
     return rng.choices(names, weights=w)[0]
 
 
-def random_background_params(rng: random.Random) -> dict:
+def random_background_params(rng: random.Random, palettes=None, sto_choices=None) -> dict:
     """Fond genere aux valeurs aleatoires, dans les plages des curseurs (jamais la palette banc de test). Les reglages des palettes
-    stochastique et labyrinthe ne sont tires que pour elles."""
-    palette = rng.choice(("classic", "duo", "duo", "stochastique", "labyrinthe"))
+    stochastique et labyrinthe ne sont tires que pour elles. `palettes` / `sto_choices` : sous-patterns permis (#408, tout par defaut ;
+    quand tout est permis les tirages sont ceux d'avant)."""
+    allowed = tuple(p for p in BG_PALETTES if palettes is None or p in palettes) or BG_PALETTES
+    palette = rng.choice(tuple(p for p in ("classic", "duo", "duo", "stochastique", "labyrinthe") if p in allowed))
     values = {"bg_palette": palette, "bg_hue": round(rng.random(), 3), "bg_angle": round(rng.uniform(0, 180), 1),
               "bg_speed": round(rng.uniform(0.4, 1.8), 2), "bg_tile": round(rng.uniform(50, 150), 1),
               "bg_checker": round(rng.uniform(0.06, 0.32), 3), "bg_flip": round(rng.uniform(0.5, 3.5), 2),
@@ -249,7 +258,7 @@ def random_background_params(rng: random.Random) -> dict:
             r, g, b = colorsys.hsv_to_rgb(hue, rng.uniform(0.55, 1.0), rng.uniform(0.35, 1.0) if key == "bg_color1" else 1.0)
             values[key] = "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
     if palette == "stochastique":
-        values.update({"bg_sto_field": rng.choice(sto_fields.VALUES), "bg_sto_size": round(rng.uniform(5, 30), 1),      # champ : les 8 (#229)
+        values.update({"bg_sto_field": rng.choice(tuple(f for f in sto_fields.VALUES if sto_choices is None or f in sto_choices) or sto_fields.VALUES), "bg_sto_size": round(rng.uniform(5, 30), 1),      # champ : les 8 (#229)
                        "bg_sto_regular": round(rng.uniform(0.4, 1.0), 2), "bg_sto_vary": round(rng.uniform(0.0, 0.8), 2),
                        "bg_sto_density": round(rng.uniform(0.3, 0.7), 2), "bg_sto_invert": float(rng.random() < 0.5),
                        "bg_sto_rainbow": 0.0 if rng.random() < 0.5 else round(rng.uniform(0.0, 0.6), 2)})
@@ -464,7 +473,7 @@ def draw_scene(rng: random.Random, settings: dict, ctx: Context) -> tuple[dict, 
                     notes.append(f"fond: audio2wave {mode} / {name}")
                 else:
                     scene = {"bg": "pattern", "mode": None, "live_overrides": None,
-                             "fond": dict(random_background_params(rng), bg_mode="pattern")}
+                             "fond": dict(random_background_params(rng, settings["bg_palettes"], settings["bg_sto_fields"]), bg_mode="pattern")}
                     record["bg"] = "params:gen"
                     notes.append("fond: aleatoire")
 
