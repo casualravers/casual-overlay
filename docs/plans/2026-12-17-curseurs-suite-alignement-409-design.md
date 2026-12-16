@@ -56,11 +56,8 @@ d'alignement des pages Fond et Overlay. A passe en premier (il change la mise en
 - Pas d'alpha dans un `Canvas` : `core/faderscale.py` gagne `blend(accent, base, ratio)` (couleurs `#rrggbb`, rend un `#rrggbb`).
   On precalcule la teinte une fois par couleur de zone ; elle suit `skin.accent_for` (fond / logo) et se grise avec le curseur
   (`T.FAINT`, ratio divise par deux).
-- Variante a choisir (maquette fournie) :
-  - **A · rainure teintee** : la rainure se remplit du debut au capuchon (30 % de l'accent), la plaque ne change pas ;
-  - **B · plaque teintee** : la plaque, a gauche du capuchon, prend 14 % de l'accent, la rainure reste noire ;
-  - **C · plaque + rainure** : plaque a 10 %, rainure a 45 %.
-- Deux items de plus par curseur (`tint_plate`, `tint_slot`), mis a jour par `_paint_value` avec le capuchon : pas de cout notable
+- **Variante retenue : A, rainure teintee a 70 %** (decidee au chat) : la rainure se remplit du debut au capuchon avec 70 % de l'accent de zone (`FADER_TINT_SLOT = 0.70`) ; la plaque ne change pas. Grise : meme remplissage en `T.FAINT` a 35 %.
+- Un item de plus par curseur (`tint_slot`), mis a jour par `_paint_value` avec le capuchon : pas de cout notable
   (le budget de `check_faderscale_gui` : 120 curseurs, un tour de valeurs sous 25 ms, reste la limite).
 
 ## B. Alignement des pages Fond et Overlay
