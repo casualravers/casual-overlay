@@ -6,5 +6,5 @@ Avant de modifier un shader, lis la fiche du theme touche :
 - `post.frag` : effets par couche, halo, composition [docs/fonctions/logo.md](../docs/fonctions/logo.md) ; strobe, foudre [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md) ; transitions de scene [docs/fonctions/scenes-vj.md](../docs/fonctions/scenes-vj.md)
 - `holo.frag`, `holo_jfa.frag` (halo : distance au contour par jump flooding, #240), `holo_legacy.frag` (type de halo Oval = halo d'origine, #291 ; les autres types sont dans `post.frag`, #353) : [docs/fonctions/logo.md](../docs/fonctions/logo.md)
 - `rd_step.frag`, `rd_zone.frag` (labyrinthe), `sto_field.frag` (champ du stochastique precalcule, #229) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
-- `foudre.vert`, `foudre.frag` : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
+- `foudre_veins.frag` (style Veins de la foudre, #399), `foudre.vert`, `foudre.frag` : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
 - `mode_*.vert` / `mode_*.frag` (Snap, Ridge, Sphere dessines en GL) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)

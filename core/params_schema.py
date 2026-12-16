@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, cell_styles, halo_types, melt_styles, recording, routing, spout, sto_fields, symetrie
+from core import audio_layers, cell_styles, foudre_styles, halo_types, melt_styles, recording, routing, spout, sto_fields, symetrie
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -138,6 +138,11 @@ TABLE: tuple[Param, ...] = (
     _p("foudre_amount", 0.7, 0.0, 1.5, scope="room", doc="Foudre : intensite de la lumiere."),
     _p("foudre_reach", 1.0, 0.4, 1.5, scope="room", doc="Foudre : portee des branches (1 = jusqu'au bord de l'image)."),
     _p("foudre_color", "#3a7bff", scope="room", doc="Foudre : couleur du halo (le coeur est toujours blanc)."),
+    _p("foudre_style", "bloom", choices=foudre_styles.VALUES, scope="room",
+       doc="Foudre : style (#399) : classic (le reseau d'origine, inchange), bloom (le reseau grand, epais et colore), mandala (arbre fractal en symetrie), veins (veines plein ecran), wrap (racines qui partent du contour du logo)."),
+    _p("foudre_psy", 0.8, 0.0, 1.0, scope="room", doc="Foudre : psychedelique (#399) : 0 = la couleur unique, 1 = teinte qui court le long des branches. Sans effet sur classic."),
+    _p("foudre_breath", 1.0, 0.0, 2.0, scope="room", doc="Foudre : respiration avec la musique (#399) : epaisseur, lueur, luminosite et echelle suivent les basses, un pouls par temps et un souffle par phrase ; 0 = aucune. Sans effet sur classic."),
+    _p("foudre_spill", 0.6, 0.0, 1.0, scope="room", doc="Foudre : part de la lumiere et de la deformation qui agit sur le fond (#399). Sans effet sur classic."),
     _p("foudre_drop", 0, 0, 10 ** 9, scope="state", doc="Compteur : chaque increment declenche une grande decharge a pleine profondeur (drop)."),
     _p("drop_fx", 0, 0, 10 ** 9, scope="state", doc="Compteur : chaque increment lance l'effet du Drop (core/drop.py : un style tire au hasard + rafale d'effets ~1,5 s)."),
     _p("drop_clear", 0, 0, 10 ** 9, scope="state", doc="Compteur : chaque increment coupe net l'effet du Drop en cours (PANIQUE)."),
