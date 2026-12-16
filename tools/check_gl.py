@@ -15138,17 +15138,21 @@ def gui_random_steps(c, s, out) -> None:
         rd["draw"]()
     out["r_modes"] = (len(snap_box), modes_off, modes_on, s.mode == mode_before == "live", rd["state"]["scene"] is not None)
     # sous-patterns du fond genere (#408) : cases Classic / Duo / Noise field / Coral ; la derniere cochee ne se decoche pas
-    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(gl.randomizer.BG_PALETTES)})
+    from core import randomizer as rz_pal
+    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(rz_pal.BG_PALETTES)})
     sc["switch_set"]("Alea")
     root.update()
     pal_boxes = {n: widgets("Checkbutton", n) for n in ("Classic", "Duo", "Noise field", "Coral")}
-    pal_boxes["Duo"][0].invoke()
-    pal_off = list(book.vj()["random"]["bg_palettes"])
-    for n in ("Classic", "Noise field", "Coral"):
-        pal_boxes[n][0].invoke()
-    pal_last = list(book.vj()["random"]["bg_palettes"])
-    out["r_pal"] = ([len(v) for v in pal_boxes.values()], pal_off, pal_last, int(pal_boxes["Coral"][0].var.get()) if hasattr(pal_boxes["Coral"][0], "var") else None)
-    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(gl.randomizer.BG_PALETTES)})
+    if all(pal_boxes.values()):
+        pal_boxes["Duo"][0].invoke()
+        pal_off = list(book.vj()["random"]["bg_palettes"])
+        for n in ("Classic", "Noise field", "Coral"):
+            pal_boxes[n][0].invoke()
+        pal_last = list(book.vj()["random"]["bg_palettes"])
+        out["r_pal"] = ([len(v) for v in pal_boxes.values()], pal_off, pal_last, int(pal_boxes["Coral"][0].var.get()))
+    else:
+        out["r_pal"] = ([len(v) for v in pal_boxes.values()], [], [], None)
+    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(rz_pal.BG_PALETTES)})
     book.set_vj(random={**book.vj()["random"], "bg_sources": ["preset", "params", "video"], "modes": ["live", "snap", "ridge", "sphere"]})
     # categories, dossiers
     sc["switch_set"]("Alea")
