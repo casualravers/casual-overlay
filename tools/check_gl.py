@@ -1905,6 +1905,9 @@ def check_gui() -> None:
     check(rm[0] == 1 and rm[1] == ["live", "ridge", "sphere"] and sorted(rm[2]) == ["live", "ridge", "snap", "sphere"] and rm[3] and rm[4],
           "Full Randomizer (GUI): cases des modes audio2wave de la config aleatoire ; sans mode coche, la config aleatoire reste un fond genere (aucun changement de mode)",
           str(out.get("r_modes")))
+    rp = out.get("r_pal", ([], [], [], None))
+    check(rp[0] == [1, 1, 1, 1] and "duo" not in rp[1] and len(rp[1]) == 3 and len(rp[2]) == 1 and rp[3] == 1,
+          "Full Randomizer (GUI, #408): cases des palettes du fond genere ; la derniere cochee ne se decoche pas", str(rp))
     check(out.get("r_vj") == (True, True, True, True),
           "Full Randomizer (GUI): le VJ tourne meme avec un set vide, un tirage par changement, minuteur = duree du set", str(out.get("r_vj")))
     check(out.get("r_keep") == (True, True, True, True) and out.get("r_keep_apply") == (True, True),
@@ -14714,6 +14717,23 @@ def check_randomizer() -> None:
           "fond aleatoire: la palette stochastique est tiree, dans les plages", f"{len(st)} sur 300")
     check(all(not any(k.startswith("bg_sto_") for k in v) for v in vals if v["bg_palette"] != "stochastique"),
           "fond aleatoire: les reglages stochastiques ne sont tires que pour cette palette")
+    # sous-patterns du fond genere (#408) : cases des palettes et des champs du noise field
+    only = [rz.random_background_params(rnd_mod.Random(s), ["duo", "labyrinthe"], ["veins"]) for s in range(200)]
+    only_sto = [rz.random_background_params(rnd_mod.Random(s), ["stochastique"], ["veins", "marble"]) for s in range(80)]
+    check({v["bg_palette"] for v in only} == {"duo", "labyrinthe"}
+          and {v["bg_sto_field"] for v in only_sto} <= {"veins", "marble"} and len({v["bg_sto_field"] for v in only_sto}) == 2,
+          "fond aleatoire (#408): une palette ou un champ decoche n'est jamais tire, les autres le sont",
+          f"{ {v['bg_palette'] for v in only} } {len(only_sto)}")
+    check(all(rz.random_background_params(rnd_mod.Random(s)) == rz.random_background_params(rnd_mod.Random(s), rz.BG_PALETTES, tuple(rz.sto_fields.VALUES))
+              for s in range(40)),
+          "fond aleatoire (#408): tout coche = les tirages d'avant (memes valeurs pour une meme graine)")
+    cs = rz.clean_settings({"bg_palettes": [], "bg_sto_fields": ["nimporte"]})
+    check(cs["bg_palettes"] == list(rz.BG_PALETTES) and cs["bg_sto_fields"] == list(rz.sto_fields.VALUES)
+          and rz.clean_settings({"bg_palettes": ["duo", "x"]})["bg_palettes"] == ["duo"] and rz.clean_settings(None)["bg_palettes"] == list(rz.BG_PALETTES),
+          "Full Randomizer (#408): palettes et champs coches valides ; une liste vide ou inconnue = tout permis (au moins une case coche)")
+    only_cfg = {"bg_sources": ["params"], "modes": [], "bg_palettes": ["classic"]}
+    drawn = [rz.draw_scene(rnd_mod.Random(s), only_cfg, rz.Context())[0]["fond"]["bg_palette"] for s in range(30)]
+    check(set(drawn) == {"classic"}, "Full Randomizer (#408): draw_scene respecte les palettes cochees", str(set(drawn)))
     lb = [v for v in vals if v["bg_palette"] == "labyrinthe"]
     hexes = lambda v: [v[k] for k in ("bg_rd_color1", "bg_rd_color2", "bg_rd_color3", "bg_rd_ground")]
     check(len(lb) > 30 and all(0.2 <= v["bg_rd_shape"] <= 0.9 and 0.7 <= v["bg_rd_scale"] <= 1.5 and 0 <= v["bg_rd_offset"] <= 0.03
@@ -15117,6 +15137,18 @@ def gui_random_steps(c, s, out) -> None:
     for _ in range(14):
         rd["draw"]()
     out["r_modes"] = (len(snap_box), modes_off, modes_on, s.mode == mode_before == "live", rd["state"]["scene"] is not None)
+    # sous-patterns du fond genere (#408) : cases Classic / Duo / Noise field / Coral ; la derniere cochee ne se decoche pas
+    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(gl.randomizer.BG_PALETTES)})
+    sc["switch_set"]("Alea")
+    root.update()
+    pal_boxes = {n: widgets("Checkbutton", n) for n in ("Classic", "Duo", "Noise field", "Coral")}
+    pal_boxes["Duo"][0].invoke()
+    pal_off = list(book.vj()["random"]["bg_palettes"])
+    for n in ("Classic", "Noise field", "Coral"):
+        pal_boxes[n][0].invoke()
+    pal_last = list(book.vj()["random"]["bg_palettes"])
+    out["r_pal"] = ([len(v) for v in pal_boxes.values()], pal_off, pal_last, int(pal_boxes["Coral"][0].var.get()) if hasattr(pal_boxes["Coral"][0], "var") else None)
+    book.set_vj(random={**book.vj()["random"], "bg_palettes": list(gl.randomizer.BG_PALETTES)})
     book.set_vj(random={**book.vj()["random"], "bg_sources": ["preset", "params", "video"], "modes": ["live", "snap", "ridge", "sphere"]})
     # categories, dossiers
     sc["switch_set"]("Alea")

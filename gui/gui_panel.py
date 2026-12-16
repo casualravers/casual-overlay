@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from core import randomizer
 from core import scenes
+from core import sto_fields
 from pathlib import Path
 import json
 import os
