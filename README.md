@@ -54,6 +54,8 @@ demande par la case ou par un preset est **refuse sur l'ecran des reglages** (sa
 la projection tout de suite. Il accepte les memes options que le script, par exemple
 `start.bat -d "Microphone (Realtek(R) Audio)"` ou `start.bat --text "CASUAL RAVERS"`.
 
+La **console** se reduit toute seule dans la barre des taches une fois l'appli lancee (elle reste visible pour les premieres questions d'installation, pour `--diagnostic`, `--rapport-bug`, `--list-devices`, `--dry-run`... et avec `set CASUAL_CONSOLE=1` avant `start.bat`). Si l'appli s'arrete avec une erreur, la console reduite reste ouverte, intitulee « casual-overlay : ERREUR » : clique-la dans la barre des taches pour lire le message.
+
 En ligne de commande :
 
 ```bash
