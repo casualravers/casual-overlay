@@ -24,16 +24,18 @@ GAP, READOUT_W = T.FADER_GAP, T.FADER_READOUT_W
 CAP_W, CAP_H = T.FADER_CAP_W, T.FADER_CAP_H
 MARGIN = 8                       # entre le bord de la plaque et la rainure
 LED_R = 3
+DOUBLE_MS = 250                  # #409 : delai avant d'ouvrir l'editeur au clic sur l'afficheur (un double-clic l'annule)
+REPEAT_DELAY_MS, REPEAT_MS = 300, 100      # clic dans la rainure maintenu : repetition comme tk.Scale
 HOVER_LIGHTEN = 0.10
 IGNORED = ("width", "sliderlength", "bd", "borderwidth", "bg", "background", "fg", "foreground", "troughcolor", "highlightthickness", "highlightbackground",
            "highlightcolor", "activebackground", "sliderrelief", "relief", "label", "tickinterval", "bigincrement", "digits", "repeatdelay", "repeatinterval", "font")
-OWN = ("from_", "to", "resolution", "orient", "variable", "length", "showvalue", "command", "state", "default", "readout")
+OWN = ("from_", "to", "resolution", "orient", "variable", "length", "showvalue", "command", "state", "default", "readout", "stretch")
 
 
 class FaderScale(tk.Canvas):
     def __init__(self, master=None, **kw) -> None:
         own = {"from_": 0.0, "to": 100.0, "resolution": 1.0, "orient": "horizontal", "variable": None, "length": 120, "showvalue": True,
-               "command": None, "state": "normal", "default": None, "readout": None}
+               "command": None, "state": "normal", "default": None, "readout": None, "stretch": False}
         for key in OWN:
             if key in kw:
                 own[key] = kw.pop(key)
@@ -49,6 +51,7 @@ class FaderScale(tk.Canvas):
         self._noskin = True                                       # dessine ici : `skin.apply` n'y touche pas
         self._lo, self._hi, self._step = float(own["from_"]), float(own["to"]), float(own["resolution"])
         self._length, self._show, self._orient = length, own["showvalue"], own["orient"]
+        self._min_len, self._stretch = length, bool(own["stretch"])     # #409 : `length` est le minimum ; avec `stretch` la plaque prend la place allouee (jusqu'a MAX_LEN)
         self._cmd, self._state, self._default = own["command"], str(own["state"]), own["default"]
         self._value = self._lo
         self._never_set = True
@@ -59,6 +62,10 @@ class FaderScale(tk.Canvas):
         self._auto_var: tk.Variable | None = None
         self._auto_trace: str | None = None
         self._auto_toggle = None
+        self._auto_edit = None
+        self._pending: str | None = None          # ouverture de l'editeur en attente (annulee par un double-clic)
+        self._trough: tuple[int, float] | None = None     # clic dans la rainure maintenu : (sens, abscisse visee)
+        self._trough_after: str | None = None
         self._ids: dict = {}
         self._build()
         if own["variable"] is not None:
@@ -68,7 +75,7 @@ class FaderScale(tk.Canvas):
 
     # --- geometrie ---------------------------------------------------------------------------------------------------------------
     def _range(self) -> tuple[int, int]:
-        return MARGIN + CAP_W // 2, self._length - MARGIN - CAP_W // 2
+        return CAP_W // 2, self._length - CAP_W // 2          # la course entiere, comme tk.Scale (la rainure commence et finit sous le centre du capuchon)
 
     def x_of(self, frac: float) -> float:
         """Abscisse du centre du capuchon pour une position 0..1 (non bornee : les tests glissent hors de la plaque)."""
@@ -95,8 +102,8 @@ class FaderScale(tk.Canvas):
         self.create_rectangle(MARGIN, y0, L - MARGIN, y0 + 5, fill=T.FADER_SLOT, outline="")
         self.create_line(MARGIN, y0, L - MARGIN, y0, fill="#000000")
         self.create_line(MARGIN, y0 + 4, L - MARGIN, y0 + 4, fill=T.FADER_SLOT_LO)
+        ids["tint"] = self.create_rectangle(0, 0, 0, 0, fill=T.FADER_SLOT, outline="")          # #409 : la rainure teintee, du debut au capuchon
         ids["tick"] = self.create_rectangle(0, 0, 0, 0, fill=T.FADER_LED_OFF, outline="")
-        ids["focus"] = self.create_rectangle(1, 1, L - 2, H - 2, outline="", width=1)
         ids["bands"] = [self.create_rectangle(0, 0, 0, 0, fill=c, outline="") for c in T.FADER_CAP]
         ids["edge"] = self.create_rectangle(0, 0, 0, 0, outline=T.FADER_CAP_EDGE)
         ids["line"] = self.create_rectangle(0, 0, 0, 0, outline="")
@@ -159,6 +166,9 @@ class FaderScale(tk.Canvas):
                 self.coords(item, cx - CAP_W // 2, top + i * band, cx + CAP_W // 2, top + (i + 1) * band)
             self.coords(ids["edge"], cx - CAP_W // 2, top, cx + CAP_W // 2, top + CAP_H - 1)
             self.coords(ids["line"], cx - 1, top + 2, cx + 1, top + CAP_H - 3)
+            y0 = H // 2 - 2
+            self.coords(ids["tint"], MARGIN, y0 + 1, max(cx, MARGIN), y0 + 4)
+            self.itemconfigure(ids["tint"], fill=fs.blend(T.FAINT if dis else accent, T.FADER_SLOT, T.FADER_TINT_SLOT / (2 if dis else 1)))
             self.itemconfigure(ids["line"], fill=T.FG if self._drag and not dis else col)
             if "text" in ids:
                 self.itemconfigure(ids["text"], text=self.readout_text(), fill=col)
@@ -166,20 +176,18 @@ class FaderScale(tk.Canvas):
                 self.itemconfigure(ids["tick"], state="hidden")
             else:
                 dx = round(self.x_of(fs.frac_of(self._default, self._lo, self._hi)))
-                y0 = H // 2 - 2
                 self.coords(ids["tick"], dx - 1, y0 - 6, dx + 1, y0 - 1)
                 self.itemconfigure(ids["tick"], state="normal", fill=col if self.default_lit() else T.FADER_LED_OFF)
         except tk.TclError:
             pass
 
     def _paint_all(self) -> None:
-        """Tout ce qui depend de l'etat : couleurs du capuchon (survol, grise), anneau de focus, voyant."""
+        """Tout ce qui depend de l'etat : couleurs du capuchon (survol, grise), voyant (le focus ne se dessine plus, #409)."""
         try:
             ids = self._ids
             dis, accent = not self._enabled(), self._accent()
             for item, color in zip(ids["bands"], T.FADER_CAP):
                 self.itemconfigure(item, fill=T.lighten(color, HOVER_LIGHTEN) if (self._hover and not dis) else color)
-            self.itemconfigure(ids["focus"], outline=accent if (self._focused and not dis) else "")
             if "led" not in ids or self._auto_var is None:
                 if "led" in ids:
                     self.itemconfigure(ids["led"], state="hidden")
@@ -237,10 +245,11 @@ class FaderScale(tk.Canvas):
             raw = self._lo
         self._apply(raw, call=False, write=False)      # la variable est deja a jour : on ne la reecrit pas (pas de va-et-vient)
 
-    def bind_auto(self, var: tk.Variable, toggle) -> None:
-        """Voyant d'automation : reflete `var` (allume = automation active) ; un clic appelle `toggle()` (qui bascule la meme variable)."""
+    def bind_auto(self, var: tk.Variable, toggle, edit=None) -> None:
+        """Voyant d'automation : reflete `var` (allume = automation active). Sur tout le rectangle de la valeur (#409) : un clic appelle `edit()` (ouvre l'editeur de courbe)
+        apres DOUBLE_MS, un double-clic appelle `toggle()` (qui bascule la meme variable) si l'automation est active, donc la coupe."""
         self._unbind_auto()
-        self._auto_var, self._auto_toggle = var, toggle
+        self._auto_var, self._auto_toggle, self._auto_edit = var, toggle, edit
         self._auto_trace = var.trace_add("write", lambda *_a: self._paint_all() if self.winfo_exists() else None)
         self._paint_all()
 
@@ -250,7 +259,8 @@ class FaderScale(tk.Canvas):
                 self._auto_var.trace_remove("write", self._auto_trace)
             except (tk.TclError, ValueError):
                 pass
-        self._auto_var, self._auto_trace, self._auto_toggle = None, None, None
+        self._cancel_pending()
+        self._auto_var, self._auto_trace, self._auto_toggle, self._auto_edit = None, None, None, None
 
     # --- souris et clavier -----------------------------------------------------------------------------------------------------------
     def _bind_events(self) -> None:
@@ -262,10 +272,13 @@ class FaderScale(tk.Canvas):
             self.bind(seq, self.on_wheel)
         self.bind("<Key>", self.on_key)
         self.bind("<Enter>", lambda _e: self._set_hover(True))
-        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<Leave>", lambda _e: (self._set_hover(False), self._set_cursor(False)))
         self.bind("<FocusIn>", lambda _e: self._set_focus(True))
         self.bind("<FocusOut>", lambda _e: self._set_focus(False))
         self.bind("<Map>", lambda _e: self._paint_all())
+        self.bind("<Motion>", self._on_motion)
+        if self._stretch:
+            self.bind("<Configure>", self._on_configure)
 
     def _set_hover(self, on: bool) -> None:
         if self._hover != on:
@@ -277,9 +290,56 @@ class FaderScale(tk.Canvas):
             self._focused = on
             self._paint_all()
 
-    def _on_led(self, event) -> bool:
-        pos = self.led_xy()
-        return pos is not None and abs(event.x - pos[0]) <= LED_R + 4 and abs(event.y - pos[1]) <= LED_R + 4
+    def in_readout(self, x: float) -> bool:
+        """Dans le rectangle de l'afficheur (cadre compris), a droite de la plaque (#409)."""
+        return self._has_readout and x >= self._length + GAP
+
+    def _clickable(self, x: float) -> bool:
+        return self._enabled() and self.in_readout(x) and (self._auto_edit is not None or self._auto_toggle is not None)
+
+    def _set_cursor(self, hand: bool) -> None:
+        try:
+            if (super().cget("cursor") == "hand2") != hand:
+                super().configure(cursor="hand2" if hand else "")
+        except tk.TclError:
+            pass
+
+    def _on_motion(self, event) -> None:
+        self._set_cursor(self._clickable(event.x))
+
+    def _cancel_pending(self) -> None:
+        if getattr(self, "_pending", None) is not None:
+            try:
+                self.after_cancel(self._pending)
+            except (tk.TclError, ValueError):
+                pass
+            self._pending = None
+
+    def _open_edit(self) -> None:
+        self._pending = None
+        if self._auto_edit is not None and self.winfo_exists():
+            self._auto_edit()
+
+    def _stop_trough(self) -> None:
+        if getattr(self, "_trough_after", None) is not None:
+            try:
+                self.after_cancel(self._trough_after)
+            except (tk.TclError, ValueError):
+                pass
+        self._trough, self._trough_after = None, None
+
+    def _trough_step(self, first: bool = False) -> None:
+        """Clic dans la rainure, hors du capuchon : un pas vers le clic, repete tant que le bouton est tenu, jusqu'a l'atteindre (comme tk.Scale)."""
+        self._trough_after = None
+        if self._trough is None or not self._enabled():
+            return
+        direction, target = self._trough
+        cx = self.x_of(fs.frac_of(self._value, self._lo, self._hi))
+        if (direction > 0 and cx >= target) or (direction < 0 and cx <= target):
+            self._trough = None
+            return
+        self._apply(fs.nudge(self._value, self._lo, self._hi, self._step, direction))
+        self._trough_after = self.after(REPEAT_DELAY_MS if first else REPEAT_MS, self._trough_step)
 
     def on_press(self, event) -> None:
         if not self._enabled():
@@ -288,32 +348,68 @@ class FaderScale(tk.Canvas):
             self.focus_set()
         except tk.TclError:
             pass
-        if self._on_led(event):
-            if self._auto_toggle is not None:
-                self._auto_toggle()
+        if self.in_readout(event.x):
+            if self._clickable(event.x):
+                self._cancel_pending()
+                if self._auto_edit is not None:
+                    self._pending = self.after(DOUBLE_MS, self._open_edit)
             return
         if event.x > self._length:
-            return                                             # le cadre de l'afficheur n'est pas une zone de saisie
+            return                                             # l'espace entre la plaque et l'afficheur n'est pas une zone de saisie
         cx = self.x_of(fs.frac_of(self._value, self._lo, self._hi))
-        self._grab = (event.x - cx) if abs(event.x - cx) <= CAP_W / 2 else 0.0     # sur le capuchon : on le tient la ou on l'a pris ; ailleurs : il saute sous la souris
-        self._drag = True
-        self._apply(fs.value_at(self._frac_at(event.x), self._lo, self._hi, self._step))
-        self._paint_value()
+        if abs(event.x - cx) <= CAP_W / 2:                     # sur le capuchon : on le tient la ou on l'a pris
+            self._grab = event.x - cx
+            self._drag = True
+            self._apply(fs.value_at(self._frac_at(event.x), self._lo, self._hi, self._step))
+            self._paint_value()
+            return
+        self._stop_trough()                                    # dans la rainure : un pas vers le clic (le curseur ne saute plus, #409 : comme avant #403)
+        self._trough = (1 if event.x > cx else -1, float(event.x))
+        self._trough_step(first=True)
 
     def on_drag(self, event) -> None:
         if self._drag and self._enabled():
             self._apply(fs.value_at(self._frac_at(event.x), self._lo, self._hi, self._step))
 
     def on_release(self, _event=None) -> None:
+        self._stop_trough()
         if self._drag:
             self._drag = False
             self._grab = 0.0
             self._paint_value()
 
     def on_double(self, event) -> None:
-        if not self._enabled() or self._default is None or self._on_led(event) or event.x > self._length:
+        if not self._enabled():
             return
+        if self.in_readout(event.x):
+            self._cancel_pending()                              # le premier clic allait ouvrir l'editeur : le double-clic coupe l'automation a la place
+            if self._auto_toggle is not None and self.led_on():
+                self._auto_toggle()
+            return
+        if self._default is None or event.x > self._length:
+            return
+        self._stop_trough()
         self._apply(self._default)
+
+    # --- etirement (#409) -------------------------------------------------------------------------------------------------------------
+    def _on_configure(self, event) -> None:
+        if event.widget is not self:
+            return
+        avail = event.width - (GAP + READOUT_W if self._has_readout else 0)
+        new = fs.stretch_length(avail, self._min_len)
+        if abs(new - self._length) >= 2 or (new != self._length and new == self._min_len):
+            self._length = new
+            self._rebuild()
+
+    def _rebuild(self) -> None:
+        """Redessine tout pour la longueur courante. La largeur DEMANDEE ne bouge pas : un curseur qui s'allonge ne fait grandir ni sa colonne ni la fenetre."""
+        try:
+            self.delete("all")
+            self._ids = {}
+            self._build()
+            self._paint_all()
+        except tk.TclError:
+            pass
 
     def on_wheel(self, event) -> str:
         if self._enabled():
@@ -360,8 +456,9 @@ class FaderScale(tk.Canvas):
             elif key == "resolution":
                 self._step = float(val)
             elif key == "length":
-                self._length = max(int(val), 2 * MARGIN + CAP_W + 4)
+                self._length = self._min_len = max(int(val), 2 * MARGIN + CAP_W + 4)
                 super().configure(width=self._length + (GAP + READOUT_W if self._has_readout else 0))
+                self._rebuild()
             elif key == "variable":
                 self._bind_var(val) if val is not None else self._unbind_var()
             elif key == "command":

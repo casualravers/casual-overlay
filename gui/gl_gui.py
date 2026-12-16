@@ -1252,7 +1252,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             check = next((w for row in holder.winfo_children() for w in row.winfo_children() if w.winfo_class() == "Checkbutton"), None)
             if check is not None:
                 check.pack_forget()
-                scale.bind_auto(automation.state[key]["enabled"], check.invoke)
+                scale.bind_auto(automation.state[key]["enabled"], check.invoke, edit=lambda: automation.open_editor(key))
+                holder.grid_remove()           # #409 : plus de « ~ » ni de « ∿ » a cote du curseur : le rectangle de la valeur ouvre l'editeur (clic), un double-clic coupe l'automation
 
     def compact_scale(parent, lo: float, hi: float, step: float, var: tk.Variable, length: int = 120, curve: float = 1.0, default: float | None = None) -> tk.Frame:
         """Curseur dont la valeur s'affiche A COTE (et non au-dessus): une ligne fait ~22 px de moins,
@@ -1261,7 +1262,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         plage ; le curseur manipule une position 0..1 synchronisee dans les deux sens avec `var`, qui reste la valeur du reglage (core/response.py)."""
         frame = tk.Frame(parent)
         if curve == 1.0:
-            scale = faderscale.FaderScale(frame, from_=lo, to=hi, resolution=step, variable=var, length=length, default=default)
+            scale = faderscale.FaderScale(frame, from_=lo, to=hi, resolution=step, variable=var, length=length, default=default, stretch=True)
         else:
             def read_pos() -> float:
                 try:
@@ -1298,11 +1299,11 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             var.trace_add("write", value_to_pos)
             digits = fader_math.digits_for(lo, hi)
             scale = faderscale.FaderScale(frame, from_=0.0, to=1.0, resolution=0.001, variable=pos_var, length=length,
-                                          default=None if default is None else response.to_pos(default, lo, hi, curve),
+                                          default=None if default is None else response.to_pos(default, lo, hi, curve), stretch=True,
                                           readout=lambda: fader_math.format_value(var.get(), step, digits))      # le texte est la valeur du reglage, pas la position du curseur
             var.trace_add("write", lambda *_a: scale.refresh() if scale.winfo_exists() else None)
             frame.pos_var = pos_var
-        scale.pack(side="left")                                  # l'afficheur de la valeur est dans le curseur (#403)
+        scale.pack(side="left", fill="x", expand=True)            # l'afficheur de la valeur est dans le curseur (#403) ; la plaque s'etire jusqu'a 260 px (#409)
         frame.scale = scale
         return frame
 
@@ -1312,7 +1313,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         add_label(z, label, r, tooltip)
         holder = compact_scale(z.parent, lo, hi, step, var, length, curve, default)
         scale = holder.scale
-        holder.grid(row=r, column=z.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        holder.grid(row=r, column=z.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+        z.parent.columnconfigure(z.ctrl_col, weight=1)             # #409 : la place libre de la colonne va aux curseurs (ils s'etirent, la colonne ne grandit pas)
         if tooltip:                                 # l'info-bulle suit aussi le curseur, pas seulement son libelle
             Tooltip(holder, tooltip)
         if auto_key:
