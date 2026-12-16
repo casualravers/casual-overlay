@@ -22162,7 +22162,22 @@ def check_faderscale_gui() -> None:
         # robustesse
         sv = tk.StringVar(value="abc")
         bad = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=sv)
-        check(bad.get() == 0 and bad.readout_text() == "000", "FaderScale: une variable illisible = borne basse, jamais d'exception", f"{bad.get()}")
+        check(bad.get() == 0 and bad.readout_text() == "00", "FaderScale: une variable illisible = borne basse, jamais d'exception", f"{bad.get()}")
+        # afficheur facultatif / texte venu d'ailleurs
+        plain = fsc.FaderScale(root, from_=0, to=1000, resolution=0.1, length=100, readout=False)
+        plain.set(250)
+        check(plain.winfo_reqwidth() == 100 and plain.led_xy() is None and plain.get() == 250.0, "FaderScale: readout=False = plaque seule (largeur = length, pas de voyant)", f"{plain.winfo_reqwidth()}")
+        plain.bind_auto(tk.BooleanVar(value=True), lambda: None)
+        check(plain.led_xy() is None and not any(plain.type(i) == "oval" for i in plain.find_all()), "FaderScale: sans afficheur, une automation liee n'ajoute aucun voyant", "")
+        plain.destroy()
+        other = tk.DoubleVar(value=0.25)
+        custom = fsc.FaderScale(root, from_=0, to=1, resolution=0.001, length=100, readout=lambda: f"{other.get() * 100:.0f}%")
+        custom.set(0.25)
+        check(custom.readout_text() == "25%", "FaderScale: readout=callable = le texte vient de l'appelant (courbe de reponse)", custom.readout_text())
+        other.set(0.9)
+        custom.refresh()
+        check(custom.readout_text() == "90%", "FaderScale: refresh() repeint le texte", custom.readout_text())
+        custom.destroy()
         gone = tk.DoubleVar(value=1)
         dying = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=gone)
         dying.destroy()
@@ -22195,6 +22210,9 @@ def check_faderscale_pure() -> None:
     check(back, "position <-> valeur : l'aller-retour ne s'ecarte jamais de plus d'un demi-pas", "")
     check(fs.format_value(62, 1) == "062" and fs.format_value(5, 1) == "005" and fs.format_value(170, 1) == "170" and fs.format_value(-40, 1) == "-40" and fs.format_value(1000, 1) == "1000",
           "affichage : entier sur 3 chiffres (062), negatif tel quel, plus grand tel quel", str((fs.format_value(62, 1), fs.format_value(-40, 1))))
+    check(fs.format_value(5, 1, digits=2) == "05" and fs.format_value(5, 1, digits=1) == "5" and fs.format_value(10, 1, digits=2) == "10" and fs.format_value(5, 1, digits=4) == "0005"
+          and fs.digits_for(0, 100) == 3 and fs.digits_for(0, 10) == 2 and fs.digits_for(-40, 40) == 2 and fs.digits_for(0, 3) == 1 and fs.digits_for(0, 1000) == 4 and fs.digits_for(0, 1) == 1,
+          "affichage : les entiers se remplissent a la largeur de la plage (0..100 -> 062, 0..10 -> 05, -40..40 -> 05)", str((fs.format_value(5, 1, digits=2), fs.digits_for(0, 100))))
     check(fs.format_value(0.35, 0.05) == "0.35" and fs.format_value(1.5, 0.1) == "1.5" and fs.format_value(0.3, 0.001) == "0.300" and fs.format_value(32, 0.25) == "32.00" and fs.format_value(0.0, 0.05) == "0.00",
           "affichage : decimales du pas, sans zero devant", "")
     check(all(len(fs.format_value(v, s)) <= 5 for v, s in ((-40, 1), (999, 1), (2.5, 0.01), (-0.35, 0.05), (0.001, 0.001), (32, 0.25))), "affichage : au plus 5 caracteres pour les plages du programme (largeur fixe)", "")

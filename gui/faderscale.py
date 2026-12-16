@@ -26,13 +26,13 @@ LED_R = 3
 HOVER_LIGHTEN = 0.10
 IGNORED = ("width", "sliderlength", "bd", "borderwidth", "bg", "background", "fg", "foreground", "troughcolor", "highlightthickness", "highlightbackground",
            "highlightcolor", "activebackground", "sliderrelief", "relief", "label", "tickinterval", "bigincrement", "digits", "repeatdelay", "repeatinterval", "font")
-OWN = ("from_", "to", "resolution", "orient", "variable", "length", "showvalue", "command", "state", "default")
+OWN = ("from_", "to", "resolution", "orient", "variable", "length", "showvalue", "command", "state", "default", "readout")
 
 
 class FaderScale(tk.Canvas):
     def __init__(self, master=None, **kw) -> None:
         own = {"from_": 0.0, "to": 100.0, "resolution": 1.0, "orient": "horizontal", "variable": None, "length": 120, "showvalue": True,
-               "command": None, "state": "normal", "default": None}
+               "command": None, "state": "normal", "default": None, "readout": None}
         for key in OWN:
             if key in kw:
                 own[key] = kw.pop(key)
@@ -42,7 +42,9 @@ class FaderScale(tk.Canvas):
         except (AttributeError, tk.TclError):
             self._bg = T.PANEL
         length = max(int(own["length"]), 2 * MARGIN + CAP_W + 4)
-        super().__init__(master, width=length + GAP + READOUT_W, height=FADER_H, highlightthickness=0, bd=0, bg=self._bg, takefocus=1, **kw)
+        self._readout = own["readout"]                            # None : la valeur du curseur ; callable : son texte ; False : pas d'afficheur (etiquette a part)
+        self._has_readout = own["readout"] is not False
+        super().__init__(master, width=length + (GAP + READOUT_W if self._has_readout else 0), height=FADER_H, highlightthickness=0, bd=0, bg=self._bg, takefocus=1, **kw)
         self._noskin = True                                       # dessine ici : `skin.apply` n'y touche pas
         self._lo, self._hi, self._step = float(own["from_"]), float(own["to"]), float(own["resolution"])
         self._length, self._show, self._orient = length, own["showvalue"], own["orient"]
@@ -77,7 +79,7 @@ class FaderScale(tk.Canvas):
         return (x - self._grab - x0) / max(x1 - x0, 1)
 
     def led_xy(self) -> tuple[int, int] | None:
-        if self._auto_var is None:
+        if self._auto_var is None or not self._has_readout:
             return None
         return self._length + GAP + READOUT_W - 2 - 6 - LED_R, FADER_H // 2
 
@@ -97,6 +99,8 @@ class FaderScale(tk.Canvas):
         ids["bands"] = [self.create_rectangle(0, 0, 0, 0, fill=c, outline="") for c in T.FADER_CAP]
         ids["edge"] = self.create_rectangle(0, 0, 0, 0, outline=T.FADER_CAP_EDGE)
         ids["line"] = self.create_rectangle(0, 0, 0, 0, outline="")
+        if not self._has_readout:
+            return
         bx0, bx1 = L + GAP, W
         self.create_rectangle(bx0, 0, bx1, H, fill=T.FADER_PLATE, outline="")
         self.create_line(bx0, H - 1, bx0, 0, bx1 - 1, 0, fill=T.FADER_HI)
@@ -131,7 +135,16 @@ class FaderScale(tk.Canvas):
             return False
 
     def readout_text(self) -> str:
-        return fs.format_value(self._value, self._step)
+        if callable(self._readout):
+            try:
+                return str(self._readout())
+            except (tk.TclError, ValueError, TypeError):
+                return ""
+        return fs.format_value(self._value, self._step, fs.digits_for(self._lo, self._hi))
+
+    def refresh(self) -> None:
+        """Repeint (le texte vient d'ailleurs que de la valeur du curseur : variable de reglage, courbe de reponse...)."""
+        self._paint_all()
 
     def _paint_value(self) -> None:
         """Ce qui bouge avec la valeur : capuchon, trait central, repere du defaut, texte."""
@@ -146,7 +159,8 @@ class FaderScale(tk.Canvas):
             self.coords(ids["edge"], cx - CAP_W // 2, top, cx + CAP_W // 2, top + CAP_H - 1)
             self.coords(ids["line"], cx - 1, top + 2, cx + 1, top + CAP_H - 3)
             self.itemconfigure(ids["line"], fill=T.FG if self._drag and not dis else col)
-            self.itemconfigure(ids["text"], text=self.readout_text(), fill=col)
+            if "text" in ids:
+                self.itemconfigure(ids["text"], text=self.readout_text(), fill=col)
             if self._default is None:
                 self.itemconfigure(ids["tick"], state="hidden")
             else:
@@ -165,8 +179,9 @@ class FaderScale(tk.Canvas):
             for item, color in zip(ids["bands"], T.FADER_CAP):
                 self.itemconfigure(item, fill=T.lighten(color, HOVER_LIGHTEN) if (self._hover and not dis) else color)
             self.itemconfigure(ids["focus"], outline=accent if (self._focused and not dis) else "")
-            if self._auto_var is None:
-                self.itemconfigure(ids["led"], state="hidden")
+            if "led" not in ids or self._auto_var is None:
+                if "led" in ids:
+                    self.itemconfigure(ids["led"], state="hidden")
             else:
                 self.itemconfigure(ids["led"], state="normal", fill=(T.FAINT if dis else accent) if self.led_on() else T.FADER_LED_OFF)
             self._paint_value()
@@ -345,7 +360,7 @@ class FaderScale(tk.Canvas):
                 self._step = float(val)
             elif key == "length":
                 self._length = max(int(val), 2 * MARGIN + CAP_W + 4)
-                super().configure(width=self._length + GAP + READOUT_W)
+                super().configure(width=self._length + (GAP + READOUT_W if self._has_readout else 0))
             elif key == "variable":
                 self._bind_var(val) if val is not None else self._unbind_var()
             elif key == "command":

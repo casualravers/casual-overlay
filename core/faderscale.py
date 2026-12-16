@@ -62,12 +62,18 @@ def value_at(frac: float, lo: float, hi: float, step: float) -> float:
     return snap(float(lo) + f * (float(hi) - float(lo)), lo, hi, step)
 
 
-def format_value(value, step: float) -> str:
-    """Texte de l'afficheur : entier sur 3 chiffres (« 062 »), negatif tel quel (« -40 »), sinon les decimales du pas (« 0.35 », « 32.00 »). NaN / infini = zero."""
+def digits_for(lo: float, hi: float) -> int:
+    """Chiffres d'un entier de la plage (0..100 -> 3, 0..10 -> 2, -40..40 -> 2, 0..3 -> 1) : la largeur a laquelle l'afficheur remplit de zeros."""
+    top = max(abs(_finite(lo, 0.0)), abs(_finite(hi, 0.0)))
+    return max(len(str(int(round(top)))), 1)
+
+
+def format_value(value, step: float, digits: int = 3) -> str:
+    """Texte de l'afficheur : entier rempli de zeros sur `digits` chiffres (« 062 »), negatif tel quel (« -40 »), sinon les decimales du pas (« 0.35 », « 32.00 »). NaN / infini = zero."""
     v = _finite(value, 0.0)
     dec = decimals_of(step)
     if dec == 0:
-        return f"{int(round(v)):03d}" if v >= 0 else f"{int(round(v))}"
+        return f"{int(round(v)):0{max(int(digits), 1)}d}" if v >= 0 else f"{int(round(v))}"
     return f"{v:.{dec}f}"
 
 
