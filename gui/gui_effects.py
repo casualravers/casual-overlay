@@ -94,7 +94,7 @@ def install(c):
         box = tk.Frame(parent)
         box.grid(row=zone.next_row(), column=0, columnspan=3, sticky="nw")
         bz = Zone(box)
-        param_slider(bz, "Sensibilite du kick", "sens_" + layer, 0.25, 4.0, 0.05,
+        param_slider(bz, "Kick sensitivity", "sens_" + layer, 0.25, 4.0, 0.05,
                      "Multiplie la sensibilite du kick pour cette couche seulement : plus haut = elle reagit aux kicks plus faibles. 1 = le kick commun.")
         param_slider(bz, "Retard", "lag_" + layer, 0.0, 0.5, 0.01,
                      "La couche reagit au son avec ce retard (secondes) : un effet d'echo entre le fond et le logo. 0 = en direct.")
@@ -113,7 +113,7 @@ def install(c):
         show()
 
     add_separator(zone_fx, "Effets sur le fond", T.PART_BG)
-    source_menu(tab_fx, zone_fx.next_row(), "Le fond reagit a", "src_bg")
+    source_menu(tab_fx, zone_fx.next_row(), "Background reacts to", "src_bg")
     layer_sliders(tab_fx, zone_fx, "bg", lambda bz: param_slider(
         bz, "Sensibilite frappes", "hit_sensitivity", 0.25, 4.0, 0.05,
         "Sensibilite des frappes des aigus (charleys, claps), utilisees par la source Frappes. Plus haut = plus de frappes detectees."))
@@ -165,7 +165,7 @@ def install(c):
     tk.Frame(tab_fx, bg=T.PART_LOGO, height=2).grid(row=zone_fx.next_row(), column=0, columnspan=4, sticky="ew", padx=ROW_PADX, pady=(10, 0))   # trait ambre : le logo commence ici (#343)
     add_separator(zone_fx, "Effets sur le logo", T.PART_LOGO)
     link_var = tk.IntVar(value=int(float(params["fx_link"]) >= 0.5))
-    link_check = tk.Checkbutton(tab_fx, text="Memes effets que le fond", variable=link_var)
+    link_check = tk.Checkbutton(tab_fx, text="Same effects as background", variable=link_var)
     link_check.grid(row=zone_fx.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     Tooltip(link_check, "Coche: le logo subit exactement les memes deformations que le fond. Decoche: le logo a "
                         "ses propres effets (ci-dessous), ses ondes partent de son centre et son glitch tire "
@@ -173,7 +173,7 @@ def install(c):
     logo_fx_box = tk.Frame(tab_fx)
     logo_fx_box.grid(row=zone_fx.next_row(), column=0, columnspan=3, sticky="nw")
     lz = Zone(logo_fx_box)
-    source_menu(logo_fx_box, lz.next_row(), "Le logo reagit a", "src_logo")
+    source_menu(logo_fx_box, lz.next_row(), "Logo reacts to", "src_logo")
     layer_sliders(logo_fx_box, lz, "logo")
     fxl_on_vars: list[tk.IntVar] = []
     fxl_int_vars: list[tk.DoubleVar] = []
@@ -317,11 +317,11 @@ def install(c):
     halo_pill("dust")
     param_slider(cz, "Vitesse", "holo_speed", 0.0, 0.5, 0.01, "Vitesse des ondes et de la derive des etoiles.")
     halo_pill("speed")
-    param_slider(cz, "Irregularite", "holo_wobble", 0.0, 3.0, 0.01,
+    param_slider(cz, "Irregularity", "holo_wobble", 0.0, 3.0, 0.01,
                  "Irregularite des anneaux : chaque anneau se deforme et le motif circule vers l'exterieur, comme un drapeau au vent. 0 = anneaux parfaits ; "
                  "jusqu'a 1 : irregularites discretes ; de 1 a 3 : formes fluides, puis marbrees et psychedeliques.", curve=HALO_CURVE)
     halo_pill("wobble")
-    param_slider(cz, "Vitesse irregul.", "holo_wobble_speed", 0.0, 2.0, 0.05,
+    param_slider(cz, "Irregularity speed", "holo_wobble_speed", 0.0, 2.0, 0.05,
                  "Vitesse a laquelle les irregularites des anneaux ondulent. 0 = figees.")
     param_slider(cz, "Reaction audio", "holo_react", 0.0, 2.0, 0.05,
                  "0 = aucune (defaut). Sinon: intensite qui monte au kick, animation acceleree par les basses.")
@@ -366,14 +366,14 @@ def install(c):
                  "Degre maximal de dissolution. 1 = le logo disparait entierement au plus fort du cycle.")
     param_slider(zone_melt, "Duree du cycle", "melt_period", 4.0, 60.0, 1.0,
                  "Secondes pour un cycle complet : intact, fond, dissous, se reforme.")
-    param_slider(zone_melt, "Cycle en temps", "melt_beats", 0.0, 64.0, 1.0,
+    param_slider(zone_melt, "Cycle in beats", "melt_beats", 0.0, 64.0, 1.0,
                  "Fonte sur la pulsation : le cycle dure ce nombre de TEMPS de la musique (16 = quatre mesures), quel que soit le BPM. 0 = la duree en secondes ci-dessus. "
                  "Demande une pulsation calee ou libre (voyant de l'onglet Affichage) ; sans elle, la duree en secondes s'applique.")
     param_slider(zone_melt, "Grain", "melt_scale", 0.3, 4.0, 0.05,
                  "Finesse des trous : petit = grosses plaques, grand = fines piqures.")
-    param_slider(zone_melt, "Bord acide", "melt_edge", 0.0, 2.0, 0.05,
+    param_slider(zone_melt, "Acid edge", "melt_edge", 0.0, 2.0, 0.05,
                  "Largeur et intensite de la lisiere acide autour des trous.")
-    melt_color_var = color_row(zone_melt, "Couleur de l'acide", "melt_color")
+    melt_color_var = color_row(zone_melt, "Acid color", "melt_color")
     param_slider(zone_melt, "Reaction audio", "melt_react", 0.0, 2.0, 0.05,
                  "0 = aucune (defaut). Sinon: le cycle s'accelere avec les basses.")
     if routing is not None:
@@ -417,7 +417,7 @@ def install(c):
                  "0 = logo intact, 1 = entierement decompose en cellules separees.")
     param_slider(zone_cell, "Rayon des cellules", "cell_fusion", 0.2, 1.2, 0.02,
                  "Petit = bulles isolees, grand = les cellules se touchent et se chevauchent.")
-    param_slider(zone_cell, "Taille des cellules", "cell_scale", 0.3, 3.0, 0.05,
+    param_slider(zone_cell, "Cell size", "cell_scale", 0.3, 3.0, 0.05,
                  "Grand = beaucoup de petites cellules, petit = quelques grosses.")
     param_slider(zone_cell, "Vitesse", "cell_speed", 0.0, 2.0, 0.02, "Vitesse de derive des cellules.")
     param_slider(zone_cell, "Aplat", "cell_flat", 0.0, 1.0, 0.02,
@@ -433,7 +433,7 @@ def install(c):
     param_slider(zone_noise, "Intensite", "noise_amount", 0.0, 1.0, 0.05,
                  "Force du hasard. 0 = aucun effet. Il ajoute des ondulations et des coups au hasard, comme une musique "
                  "imaginaire, aux effets coches ci-dessous (meme sans son).")
-    add_separator(zone_noise, "Le noise agit sur")
+    add_separator(zone_noise, "Noise acts on")
     noise_fx_vars: list[tk.IntVar] = []
     noise_tips = ("Le fond et le logo ondulent au hasard.", "Des ondes de choc partent au hasard, comme sur un kick.",
                   "Des decalages de couleurs au hasard.", "Des bandes decalees (glitch) au hasard.",

@@ -210,13 +210,13 @@ def install(c):
     font_browse = tk.Button(font_frame, text="...", command=browse_font, padx=6)
     font_browse.pack(side="left", padx=(6, 0))
     Tooltip(font_browse, "Parcourir: choisir un fichier .ttf/.otf")
-    color_row(tz, "Couleur du texte", "text_color")
+    color_row(tz, "Text color", "text_color")
     param_radio(tz, "Alignement", "text_align", (("gauche", "left"), ("centre", "center"), ("droite", "right")),
                 tooltip="Alignement des lignes entre elles (texte sur plusieurs lignes).")
     param_slider(tz, "Taille du texte", "text_scale", 0.03, 0.6, 0.01,
                  "Hauteur du bloc de texte, en fraction de la hauteur de l'image (marges comprises).")
 
-    param_slider(tz, "Bordure noire", "text_border", 0.0, 8.0, 0.5,
+    param_slider(tz, "Black border", "text_border", 0.0, 8.0, 0.5,
                  "Epaisseur de la fine bordure noire autour des lettres, en pixels de la texture du texte (0 = aucune). Utile sur un fond clair ou charge.")
 
     # ---- vague de lettres et remplissage (#199) : dans le bloc Texte, donc visibles (et actifs) avec la source Texte seulement
@@ -234,26 +234,26 @@ def install(c):
 
     add_separator(tz, "Vague et remplissage (texte)")
     ola_var = effect_block(
-        "Vague de lettres", "text_ola_on",
+        "Letter wave", "text_ola_on",
         "Les lettres s'eteignent en fondu de gauche a droite, puis se rallument dans le meme sens, en boucle (un balayage de quelques secondes, "
         "puis le texte entier jusqu'au suivant). Source Texte seulement. Coupee par defaut ; la panique (X) la coupe.",
-        (("Duree du balayage", "text_ola_dur", 1.0, 10.0, 0.5, "Duree d'un balayage complet : extinction puis rallumage, en secondes."),
+        (("Sweep duration", "text_ola_dur", 1.0, 10.0, 0.5, "Duree d'un balayage complet : extinction puis rallumage, en secondes."),
          ("Periode", "text_ola_every", 5.0, 120.0, 1.0, "Le balayage recommence toutes les N secondes (au moins la duree du balayage)."),
-         ("Fondu d'une lettre", "text_ola_fade", 0.1, 1.5, 0.05, "Duree du fondu de chaque lettre, en secondes.")))
+         ("Letter fade", "text_ola_fade", 0.1, 1.5, 0.05, "Duree du fondu de chaque lettre, en secondes.")))
     fill_var = effect_block(
-        "Remplissage des lettres", "text_fill_on",
+        "Letter fill", "text_fill_on",
         "Un motif organique (reaction-diffusion) colonise les lettres EN VAGUE : la premiere lettre, puis la deuxieme... ; dans chaque lettre il part du bas et monte "
         "(3 s au plus par lettre). Le motif est calcule une fois (quelques secondes au premier usage, puis garde en cache) : l'effet ne coute presque rien ensuite. "
         "Il repart de zero au rallumage de la vague de lettres (si elle est cochee), a chaque nouveau texte, sinon toutes les N secondes, avec un decalage "
         "different a chaque fois. Source Texte seulement. Coupe par defaut ; la panique (X) le coupe.",
-        (("Duree par lettre", "text_fill_dur", 0.5, 3.0, 0.1, "Duree pour coloniser une lettre : le front monte du bas au haut, puis le motif finit de pousser (3 s au plus)."),
-         ("Ecart de depart", "text_fill_stagger", 0.0, 8.0, 0.1, "Ecart entre le depart de la premiere lettre et celui de la derniere : la vitesse de la vague d'une lettre a l'autre."),
+        (("Letter duration", "text_fill_dur", 0.5, 3.0, 0.1, "Duree pour coloniser une lettre : le front monte du bas au haut, puis le motif finit de pousser (3 s au plus)."),
+         ("Start offset", "text_fill_stagger", 0.0, 8.0, 0.1, "Ecart entre le depart de la premiere lettre et celui de la derniere : la vitesse de la vague d'une lettre a l'autre."),
          ("Finesse", "text_fill_scale", 0.5, 2.0, 0.05, "Finesse du motif : grand = motif plus fin."),
          ("Contraste", "text_fill_contrast", 0.0, 1.0, 0.05, "Lettres pleines seulement : de combien la matiere assombrit les lettres."),
          ("Bord", "text_fill_edge", 1.0, 8.0, 0.5, "Lettres transparentes seulement : epaisseur du bord conserve, en pixels de la texture du texte."),
-         ("Ligne du front", "text_front_edge", 0.0, 30.0, 1.0, "Epaisseur de la ligne qui marque le front de colonisation (couleur du texte), en pixels de la texture du texte ; 0 = aucune."),
+         ("Front line", "text_front_edge", 0.0, 30.0, 1.0, "Epaisseur de la ligne qui marque le front de colonisation (couleur du texte), en pixels de la texture du texte ; 0 = aucune."),
          ("Scintillement", "text_front_glint", 0.0, 1.0, 0.05, "Frisson de luminosite qui court le long de la ligne du front ; 0 = ligne fixe."),
-         ("Remise a zero", "text_fill_every", 5.0, 120.0, 1.0, "Sans la vague de lettres : la colonisation repart de zero toutes les N secondes.")))
+         ("Reset", "text_fill_every", 5.0, 120.0, 1.0, "Sans la vague de lettres : la colonisation repart de zero toutes les N secondes.")))
     clear_var = tk.IntVar(value=int(float(params["text_fill_clear"]) >= 0.5))
     bind_param("text_fill_clear", clear_var, float)
     clear_row = tk.Frame(text_box)

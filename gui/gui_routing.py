@@ -138,7 +138,7 @@ class Routing:
             sub = tk.Menu(menu, tearoff=0)
             for d in DOSES:
                 sub.add_radiobutton(label=f"{int(round(d * 100))} %", value=d, variable=dose)
-            menu.add_cascade(label="Dosage", menu=sub)
+            menu.add_cascade(label="Dose", menu=sub)
 
     def pill(self, parent: tk.Misc, rid: str, with_dose: bool = True) -> tk.Menubutton:
         """Pastille de source : grise « Comme le fond » par defaut, a l'accent « Basses 80 % » quand la ligne est reglee ; clic = menu."""
@@ -184,7 +184,7 @@ class Routing:
         text = rt.pill_text(src, dose, rt.BY_ID[rid].layer)
         follows = rt.follows_bg(self.c.params, rid)
         if follows:
-            text = "Suit le fond"                       # logo lie : ses effets suivent la ligne du fond (sa propre ligne est ignoree)
+            text = "Follows background"                       # logo lie : ses effets suivent la ligne du fond (sa propre ligne est ignoree)
         state = "disabled" if follows else "normal"
         if default:
             bg, fg = T.CARD, (T.MUTED if enabled else T.FAINT)
@@ -238,7 +238,7 @@ class Routing:
                 if r.zone == zname:
                     self._row(tab, zone, r, compact_scale, row_padx, row_pady)
             ids = [r.id for r in rt.ROUTES if r.zone == zname and r.kind != "info"]
-            btn = tk.Button(tab, text="Tout remettre", command=lambda ids=ids: self.reset(ids), font=T.FONT_SMALL)
+            btn = tk.Button(tab, text="Reset all", command=lambda ids=ids: self.reset(ids), font=T.FONT_SMALL)
             btn.grid(row=zone.next_row(), column=1, sticky="w", padx=row_padx, pady=(row_pady, 6))
         self.c.ui_every("routage", REFRESH_MS, self.refresh)
 

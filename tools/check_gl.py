@@ -495,8 +495,8 @@ def check_gui() -> None:
                                  for w in walk(root))
             label_texts = [w.cget("text") for w in walk(root) if w.winfo_class() == "Label"]
             check_texts = [w.cget("text") for w in walk(root) if w.winfo_class() == "Checkbutton"]
-            rien_pills = sum(1 for w in walk(root) if w.winfo_class() == "Menubutton" and w.cget("text") == "Rien")
-            out["halo_wobble_ui"] = ("Irregularite" in label_texts and "Vitesse irregul." in label_texts,                              # (#256)
+            rien_pills = sum(1 for w in walk(root) if w.winfo_class() == "Menubutton" and w.cget("text") == "None")
+            out["halo_wobble_ui"] = ("Irregularity" in label_texts and "Irregularity speed" in label_texts,                              # (#256)
                                      not any(t.endswith(" au son") for t in label_texts),                                              # (#259) plus de curseurs « au son »
                                      not any(t.startswith("Reactions par reglage") for t in check_texts),                              # ... ni de case a cocher
                                      rien_pills >= 6)                                                                                  # une pastille « Rien » par reglage du halo
@@ -622,7 +622,7 @@ def check_gui() -> None:
             c["halo_type_var"].set("sonar")
             c["halo_style_var"].set("holo")
             out["halo_types"] = {}
-            wob = lambda: {str(x.cget("state")) for lb in ("Irregularite", "Vitesse irregul.") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
+            wob = lambda: {str(x.cget("state")) for lb in ("Irregularity", "Irregularity speed") for w in gg.row_of_label(c["holo_box"], lb, panels=False)
                            for x in gg.leaves(w) if x.winfo_class() == "Scale"}
             ab = lambda: {str(x.cget("state")) for w in c["halo_ab"] for x in gg.leaves(w) if x.winfo_class() == "Scale"}
             for tp_ in ("contour", "oval", "sonar", "prism"):
@@ -685,7 +685,7 @@ def check_gui() -> None:
             def text_states(*labels):
                 return {str(x.cget("state")) for lb in labels for w in gg.row_of_label(c["text_box"], lb, panels=False)
                         for x in gg.leaves(w) if x.winfo_class() == "Scale"}
-            ola_labels, fill_labels = ("Duree du balayage", "Periode", "Fondu d'une lettre"), ("Duree par lettre", "Ecart de depart", "Finesse", "Contraste", "Bord", "Remise a zero")
+            ola_labels, fill_labels = ("Sweep duration", "Periode", "Letter fade"), ("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Reset")
             c["ola_var"].set(0)
             c["fill_var"].set(0)
             out["g_text_off"] = (text_states(*ola_labels), text_states(*fill_labels), params["text_ola_on"], params["text_fill_on"])
@@ -700,8 +700,8 @@ def check_gui() -> None:
             for pal in ("classic", "duo", "test", "stochastique", "labyrinthe"):
                 c["palette_var"].set(pal)
                 root.update_idletasks()
-                out["g_pal"][pal] = {lb: row_states(lb) for lb in ("Couleurs 1 / 2", "Angle du degrade", ui_name("fx.hue"), "Vitesse",
-                                                                    "Taille des carreaux", "Contraste du damier", "Cadence du damier",
+                out["g_pal"][pal] = {lb: row_states(lb) for lb in ("Colors 1 / 2", "Gradient angle", ui_name("fx.hue"), "Vitesse",
+                                                                    "Tile size", "Checker contrast", "Checker rate",
                                                                     "Reaction a l'audio")}
                 out["sto_shown"][pal] = c["sto_box"].winfo_ismapped()
                 out["rd_shown"][pal] = c["rd_box"].winfo_ismapped()
@@ -812,7 +812,7 @@ def check_gui() -> None:
             c["synced"]["bg_rd_dens"].set("none")
             c["palette_var"].set("stochastique")         # la suite mesure les grisages de la palette stochastique
             c["synced"]["bg_sto_field"].set("waves")
-            out["sto_angle_waves"] = row_states("Angle du degrade")
+            out["sto_angle_waves"] = row_states("Gradient angle")
             # front de la vague du pavage (#249) : lignes presentes, grisees selon la texture et la forme
             front_labels = ("Wave front", "Front direction", "Front curve", "Front roughness", "Front origin")
             sto_states = lambda lb: {str(x.cget("state")) for w in gg.row_of_label(c["sto_box"], lb, panels=False) for x in gg.leaves(w)
@@ -828,7 +828,7 @@ def check_gui() -> None:
                 root.update_idletasks()
                 front_seen[key] = {lb: sto_states(lb) for lb in front_labels}
             out["front_states"] = front_seen
-            out["front_angle_tiling"] = row_states("Angle du degrade")             # le front n'utilise plus l'angle du degrade
+            out["front_angle_tiling"] = row_states("Gradient angle")             # le front n'utilise plus l'angle du degrade
             c["synced"]["bg_sto_tex"].set("none")
             c["synced"]["bg_sto_front"].set("straight")
             c["synced"]["bg_sto_front_origin"].set("center")
@@ -1972,15 +1972,15 @@ def check_gui() -> None:
     check(out.get("g_fx_off") == (off, off) and out.get("g_fx_on") == (on, on),
           "fonte et cellules coupees: leurs curseurs sont grises, actifs une fois cochees", f"{out.get('g_fx_off')} {out.get('g_fx_on')}")
     gp = out.get("g_pal", {})
-    check(gp.get("classic", {}).get("Couleurs 1 / 2") == off and gp.get("classic", {}).get("Angle du degrade") == off
-          and gp.get("classic", {}).get(ui_name("fx.hue")) == on and gp.get("duo", {}).get("Couleurs 1 / 2") == on
-          and gp.get("duo", {}).get("Angle du degrade") == on and gp.get("test", {}).get(ui_name("fx.hue")) == off
-          and gp.get("test", {}).get("Vitesse") == off and gp.get("test", {}).get("Couleurs 1 / 2") == off,
+    check(gp.get("classic", {}).get("Colors 1 / 2") == off and gp.get("classic", {}).get("Gradient angle") == off
+          and gp.get("classic", {}).get(ui_name("fx.hue")) == on and gp.get("duo", {}).get("Colors 1 / 2") == on
+          and gp.get("duo", {}).get("Gradient angle") == on and gp.get("test", {}).get(ui_name("fx.hue")) == off
+          and gp.get("test", {}).get("Vitesse") == off and gp.get("test", {}).get("Colors 1 / 2") == off,
           "palette du fond: couleurs et angle seulement en Duo ; en Banc de test tous les reglages du motif sont grises", str(gp))
     gs = gp.get("stochastique", {})
-    check(gs.get("Couleurs 1 / 2") == on and gs.get(ui_name("fx.hue")) == on and gs.get("Angle du degrade") == off
-          and out.get("sto_angle_waves") == on and all(gs.get(lb) == off for lb in ("Taille des carreaux", "Contraste du damier", "Cadence du damier"))
-          and all(gp.get(pl, {}).get("Taille des carreaux") == on for pl in ("classic", "duo")),
+    check(gs.get("Colors 1 / 2") == on and gs.get(ui_name("fx.hue")) == on and gs.get("Gradient angle") == off
+          and out.get("sto_angle_waves") == on and all(gs.get(lb) == off for lb in ("Tile size", "Checker contrast", "Checker rate"))
+          and all(gp.get(pl, {}).get("Tile size") == on for pl in ("classic", "duo")),
           "palette stochastique: couleurs et teinte actives, damier grise, angle actif seulement pour les vagues et le degrade",
           f"{gs} {out.get('sto_angle_waves')}")
     check(out.get("sto_shown") == {"classic": False, "duo": False, "test": False, "stochastique": True, "labyrinthe": False},
@@ -1994,7 +1994,7 @@ def check_gui() -> None:
           "palette labyrinthe: ses reglages ne s'affichent que pour elle", str(out.get("rd_shown")))
     gl_ = gp.get("labyrinthe", {})
     check(all(gl_.get(lb) == on for lb in (ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"))
-          and all(gl_.get(lb) == off for lb in ("Couleurs 1 / 2", "Angle du degrade", "Taille des carreaux", "Contraste du damier", "Cadence du damier")),
+          and all(gl_.get(lb) == off for lb in ("Colors 1 / 2", "Gradient angle", "Tile size", "Checker contrast", "Checker rate")),
           "palette labyrinthe: teinte, vitesse et reaction actives, couleurs du duo, angle et damier grises", str(gl_))
     n_tip, n_shown, _unused, n_ctrl = out.get("rd_tips", (0, 0, [], 0))
     check(n_tip >= 9 and n_shown == n_tip, "palette labyrinthe: chaque ligne a une info-bulle qui s'affiche au survol du libelle", str(out.get("rd_tips")))
@@ -4804,7 +4804,7 @@ def check_gates() -> None:
     gg.find(host, "Radiobutton", "rekordbox").invoke()
     root.update()
     cross = [x for w in gg.row_of_label(host, "Crossover Hz") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
-    size_entries = [x for w in gg.row_of_label(host, "Taille du rendu") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
+    size_entries = [x for w in gg.row_of_label(host, "Render size") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
     check(cross and all(str(x.cget("state")) == "normal" for x in cross) and size_entries
           and all(str(x.cget("state")) == "readonly" for x in size_entries),
           "Snap: les champs du crossover restent modifiables, ceux de la taille du rendu sont figes",
@@ -11432,7 +11432,7 @@ def gui_diag_steps(c, s, out) -> None:
     if boxes:
         boxes[0].invoke()
     out["doodle_gui"] = (len(boxes), before, on, float(s.params["doodle_on"]))
-    fmenus = [w for w in _desc(c["aff_frame"]) if w.winfo_class() == "Menubutton" and w.cget("text") == "Sans cadre"]
+    fmenus = [w for w in _desc(c["aff_frame"]) if w.winfo_class() == "Menubutton" and w.cget("text") == "No frame"]
     fseen = []
     if fmenus:
         for i in (2, 1, 0):                                         # Bois et or, Bordure noire, Sans cadre (menu du cadre des photos, #276)
@@ -12445,14 +12445,14 @@ def check_routage_gui() -> None:
         check(pill.cget("text") == "Caisse claire 150 %" and tab_pill.cget("text") == "Caisse claire 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
         check((pill.winfo_reqwidth(), tab_pill.winfo_reqwidth()) == w0, "routage gui: la pastille garde sa largeur quand son texte change (rien ne bouge)", str((w0, pill.winfo_reqwidth())))
         check(pill.cget("bg") == theme_overlay() and ui.rows["bg_chroma"]["pill"].cget("bg") != theme_overlay(), "routage gui: ligne reglee a l'accent, ligne par defaut neutre")
-        resets = sorted((w for w in tab.grid_slaves() if w.winfo_class() == "Button" and w.cget("text") == "Tout remettre"),
+        resets = sorted((w for w in tab.grid_slaves() if w.winfo_class() == "Button" and w.cget("text") == "Reset all"),
                         key=lambda w: int(w.grid_info()["row"]))
         resets[0].invoke()                                         # le bouton de la zone Fond (le premier pose)
         root.update_idletasks()
         check(len(resets) == 3 and rt.is_default(params) and pill.cget("text") == "Comme le fond", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
         ui.refresh()
         check(ui.rows["bg_chroma"]["label"].cget("fg") != ui.rows["bg_wobble"]["label"].cget("fg"), "routage gui: effet coupe = ligne grisee (aberration coupee)")
-        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Suit le fond" and ui.rows["lg_pulse"]["pill"].cget("text") == "Comme le logo",
+        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Follows background" and ui.rows["lg_pulse"]["pill"].cget("text") == "Comme le logo",
               "routage gui: logo lie, ses effets du shader disent « Suit le fond » (pas ses reactions)")
         params["fx_link"] = 0.0
         ui.refresh()
