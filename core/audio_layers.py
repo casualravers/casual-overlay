@@ -37,11 +37,11 @@ PULSE_DECAY_S = 0.20        # decroissance de l'enveloppe d'un evenement de puls
 NO_KICK = 1000.0            # « since » d'une couche sans attaque : l'onde de choc est eteinte depuis longtemps
 LAYERS = ("bg", "logo")
 
-LABELS = {"tout": "Tout", "basses": "Basses", "mediums": "Mediums", "aigus": "Aigus", "kick": "Kick", "frappes": "Frappes", "rien": "Rien", "auto": "Auto",
-          "elan": "Elan (montee du son)", "sub": "Sub-basses", "corps": "Corps (150-1000 Hz)", "presence": "Presence (1-5 kHz)", "air": "Air (5-12 kHz)",
-          "pouls": "Pouls (chaque temps)", "croches": "Pouls x2 (croches)", "doubles": "Pouls x4 (doubles)", "mesure": "Mesure (1 temps sur 4)",
-          "phrase8": "Phrase (1 temps sur 8)", "phrase16": "Phrase (1 temps sur 16)", "phrase32": "Phrase (1 temps sur 32)",
-          "snare": "Caisse claire (2 et 4)", "fin8": "Fin de 8 (dernier temps)", "fin16": "Fin de 16 (2 derniers temps)", "fin32": "Fin de 32 (4 derniers temps)"}
+LABELS = {"tout": "All", "basses": "Bass", "mediums": "Mids", "aigus": "Highs", "kick": "Kick", "frappes": "Hits", "rien": "None", "auto": "Auto",
+          "elan": "Rise (sound building)", "sub": "Sub bass", "corps": "Body (150-1000 Hz)", "presence": "Presence (1-5 kHz)", "air": "Air (5-12 kHz)",
+          "pouls": "Pulse (every beat)", "croches": "Pulse x2 (8ths)", "doubles": "Pulse x4 (16ths)", "mesure": "Bar (1 beat in 4)",
+          "phrase8": "Phrase (1 beat in 8)", "phrase16": "Phrase (1 beat in 16)", "phrase32": "Phrase (1 beat in 32)",
+          "snare": "Snare (2 and 4)", "fin8": "End of 8 (last beat)", "fin16": "End of 16 (last 2 beats)", "fin32": "End of 32 (last 4 beats)"}
 
 
 def cycle_end(name: str, beat: int) -> bool:
