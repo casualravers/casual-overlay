@@ -12270,16 +12270,16 @@ def check_routage() -> None:
     bk4.prune({"bg_chroma"})
     check(bk4.info("bg_chroma") is not None, "routage: prune garde les lignes encore calculees")
     # --- aides de l'interface (lot 2)
-    check(rt.source_label("snare") == "Caisse claire" and rt.source_label("herite") == "Comme la couche" and rt.source_label("phrase16") == "Phrase 16"
-          and all(rt.source_label(s) for s in rt.ROUTE_SOURCES) and rt.source_label("inconnue") == "Comme la couche",
+    check(rt.source_label("snare") == "Snare" and rt.source_label("herite") == "Like layer" and rt.source_label("phrase16") == "Phrase 16"
+          and all(rt.source_label(s) for s in rt.ROUTE_SOURCES) and rt.source_label("inconnue") == "Like layer",
           "routage: libelles courts de toutes les sources")
     check(all(rt.menu_label(s) for s in rt.ROUTE_SOURCES) and rt.menu_label("mesure") == al.LABELS["mesure"], "routage: libelles longs du menu")
-    check(rt.pill_text("herite", 1.0, "bg") == "Comme le fond" and rt.pill_text("herite", 0.6, "logo") == "Comme le logo 60 %"
-          and rt.pill_text("basses", 0.8, "bg") == "Basses 80 %" and rt.pill_text("kick", 1.0, "bg") == "Kick"
-          and rt.pill_text("aigus", 1.0, None) == "Aigus" and rt.pill_text("herite", 1.0, None) == "Tout le son", "routage: texte de la pastille")
+    check(rt.pill_text("herite", 1.0, "bg") == "Like background" and rt.pill_text("herite", 0.6, "logo") == "Like logo 60 %"
+          and rt.pill_text("basses", 0.8, "bg") == "Bass 80 %" and rt.pill_text("kick", 1.0, "bg") == "Kick"
+          and rt.pill_text("aigus", 1.0, None) == "Highs" and rt.pill_text("herite", 1.0, None) == "All sound", "routage: texte de la pastille")
     check(rt.PILL_CHARS >= max(len(rt.pill_text(s, 1.55, "logo")) for s in rt.ROUTE_SOURCES), "routage: largeur fixe de la pastille = le texte le plus long")
-    check(rt.auto_hint("groove", "bg") == "Auto : groove -> Basses" and rt.auto_hint("groove", "logo", since_hit=1.0) == "Auto : groove -> Frappes"
-          and rt.auto_hint(None, "bg") == "Auto : phase inconnue -> Tout", "routage: texte d'Auto (phase -> source)")
+    check(rt.auto_hint("groove", "bg") == "Auto : groove -> Bass" and rt.auto_hint("groove", "logo", since_hit=1.0) == "Auto : groove -> Hits"
+          and rt.auto_hint(None, "bg") == "Auto : phase inconnue -> All", "routage: texte d'Auto (phase -> source)")
     check(rt.source_range_hz("sub") == (20.0, 60.0) and rt.source_range_hz("basses") == (20.0, 150.0) and rt.source_range_hz("aigus") == (2000.0, 10000.0)
           and rt.source_range_hz("kick") is None and rt.source_range_hz("mesure") is None and rt.source_range_hz("herite") is None,
           "routage: plage du spectre d'une source (None pour un evenement)")
@@ -12315,8 +12315,8 @@ def check_routage() -> None:
           and not rt.is_default({"rg_lg_holo_dust": 1.5}, "lg_holo_dust") and rt.routed_ids({"rt_lg_holo_dust": "kick"}) == ["lg_holo_dust"]
           and rt.is_default({"rt_lg_holo": rt.INHERIT, "rg_lg_holo": 1.0}, "lg_holo"),
           "routage (#259): « Comme la couche » est un choix pour le halo (plus le defaut) ; source ou dosage changes = ligne modifiee")
-    check(rt.pill_text("rien", 1.0, "logo") == "Rien" and rt.pill_text("basses", 1.5, "logo") == "Basses 150 %",
-          "routage (#259): la pastille dit « Rien » par defaut, « Basses 150 % » une fois reglee")
+    check(rt.pill_text("rien", 1.0, "logo") == "None" and rt.pill_text("basses", 1.5, "logo") == "Bass 150 %",
+          "routage (#259): la pastille dit « None » par defaut, « Bass 150 % » une fois reglee")
     # migration des anciennes reactions par reglage (#247) : source de la ligne (sinon « Comme la couche ») et dosage x reaction
     mig = rt.migrate_halo_reactions
     v0 = {"holo_react_dust": 0.0, "bg_hue": 0.3}
