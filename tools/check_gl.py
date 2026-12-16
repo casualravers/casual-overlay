@@ -21790,7 +21790,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure")
 
 
 SUITE = (
@@ -21805,7 +21805,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -22043,6 +22043,36 @@ def check_spout_pure() -> None:
           "Spout : reglages spout_on (coupe par defaut) et spout_size, portee device (sauves, hors presets et scenes)")
     check(ps.validate("spout_size", "x")[0] is False and ps.validate("spout_size", "hd") == (True, "hd") and ps.validate("spout_on", 5) == (True, 1.0),
           "Spout : validation des reglages (taille inconnue refusee, case bornee a 0..1)")
+
+
+def check_faderscale_pure() -> None:
+    """Curseurs fader (#403, pur) : bornes, pas, position, decimales, affichage, molette / clavier."""
+    print("-- curseurs : maths du fader (core/faderscale.py)")
+    import math
+    from core import faderscale as fs
+    check(fs.decimals_of(1) == 0 and fs.decimals_of(0.1) == 1 and fs.decimals_of(0.25) == 2 and fs.decimals_of(0.05) == 2 and fs.decimals_of(0.001) == 3 and fs.decimals_of(2.5) == 1 and fs.decimals_of(10) == 0,
+          "decimales : tirees du pas (1 -> 0, 0,1 -> 1, 0,25 -> 2, 0,001 -> 3)", "")
+    check(fs.snap(0.3, 0, 1, 0.1) == 0.3 and fs.snap(0.34, 0, 1, 0.1) == 0.3 and fs.snap(0.36, 0, 1, 0.1) == 0.4 and fs.snap(7.4, 0, 10, 1) == 7 and fs.snap(7.6, 0, 10, 1) == 8,
+          "pas : la valeur est arrondie a la resolution (sans bruit de flottant : 0,3 et non 0,30000000000000004)", str((fs.snap(0.3, 0, 1, 0.1), fs.snap(0.34, 0, 1, 0.1))))
+    check(fs.snap(-5, 0, 10, 1) == 0 and fs.snap(99, 0, 10, 1) == 10 and fs.snap(0.3, 0.25, 32, 0.25) == 0.25 and fs.snap(10.1, -40, 40, 1) == 10,
+          "pas : la valeur est bornee, et le pas se compte depuis la borne basse (0,25 pour 0,25 -> 32)", "")
+    check(fs.snap(float("nan"), 0, 10, 1) == 0 and fs.snap(float("inf"), 0, 10, 1) == 10 and fs.snap(-float("inf"), -40, 40, 1) == -40 and fs.snap(3, 5, 5, 1) == 5,
+          "pas : NaN = borne basse, l'infini est borne, bornes egales = cette borne", "")
+    check(fs.frac_of(5, 0, 10) == 0.5 and fs.frac_of(-3, 0, 10) == 0.0 and fs.frac_of(30, 0, 10) == 1.0 and fs.frac_of(0, -40, 40) == 0.5 and fs.frac_of(1, 1, 1) == 0.0 and fs.frac_of(float("nan"), 0, 10) == 0.0,
+          "position : 0..1, bornee, bornes egales ou NaN = 0", "")
+    check(fs.value_at(0.0, 0, 10, 1) == 0 and fs.value_at(1.0, 0, 10, 1) == 10 and fs.value_at(0.5, 0, 10, 1) == 5 and fs.value_at(0.26, 0, 1, 0.05) == 0.25 and fs.value_at(2.0, 0, 10, 1) == 10 and fs.value_at(-1.0, 0, 10, 1) == 0,
+          "position -> valeur : arrondie au pas, bornee", "")
+    back = all(abs(fs.frac_of(fs.value_at(f_ / 100, 0.25, 32, 0.25), 0.25, 32) - f_ / 100) <= 0.25 / 31.75 / 2 + 1e-9 for f_ in range(101))
+    check(back, "position <-> valeur : l'aller-retour ne s'ecarte jamais de plus d'un demi-pas", "")
+    check(fs.format_value(62, 1) == "062" and fs.format_value(5, 1) == "005" and fs.format_value(170, 1) == "170" and fs.format_value(-40, 1) == "-40" and fs.format_value(1000, 1) == "1000",
+          "affichage : entier sur 3 chiffres (062), negatif tel quel, plus grand tel quel", str((fs.format_value(62, 1), fs.format_value(-40, 1))))
+    check(fs.format_value(0.35, 0.05) == "0.35" and fs.format_value(1.5, 0.1) == "1.5" and fs.format_value(0.3, 0.001) == "0.300" and fs.format_value(32, 0.25) == "32.00" and fs.format_value(0.0, 0.05) == "0.00",
+          "affichage : decimales du pas, sans zero devant", "")
+    check(all(len(fs.format_value(v, s)) <= 5 for v, s in ((-40, 1), (999, 1), (2.5, 0.01), (-0.35, 0.05), (0.001, 0.001), (32, 0.25))), "affichage : au plus 5 caracteres pour les plages du programme (largeur fixe)", "")
+    check(fs.format_value(float("nan"), 1) == "000" and fs.format_value(float("inf"), 0.1) == "0.0", "affichage : NaN / infini = zero (jamais de « nan » a l'ecran)", "")
+    check(fs.nudge(5, 0, 10, 1, 1) == 6 and fs.nudge(5, 0, 10, 1, -1) == 4 and fs.nudge(5, 0, 100, 1, 1, big=True) == 15 and fs.nudge(10, 0, 10, 1, 1) == 10 and fs.nudge(0, 0, 10, 1, -1) == 0 and fs.nudge(0.3, 0, 1, 0.1, 1) == 0.4,
+          "molette / clavier : un pas, dix avec Maj, borne aux extremites", "")
+    check(all(math.isfinite(fs.snap(v, 0, 1, 0.001)) for v in (1e308, -1e308, 1e-320)), "pas : aucune valeur extreme ne produit NaN ou l'infini", "")
 
 
 def check_gate_levels_pure() -> None:
