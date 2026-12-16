@@ -1,6 +1,6 @@
 #version 330
 
-// Foudre : coeur blanc + corps de la couleur choisie, additifs (le halo vient du flou par mipmaps dans post.frag).
+// Foudre : coeur blanc + corps de la couleur choisie, en melange MAX (#413 : pas de perles aux jonctions ; le halo vient du flou par mipmaps dans post.frag).
 in float v_across;
 in float v_int;
 in vec3 v_col;
