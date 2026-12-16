@@ -22332,6 +22332,18 @@ def check_faderscale_pure() -> None:
     check(fs.nudge(5, 0, 10, 1, 1) == 6 and fs.nudge(5, 0, 10, 1, -1) == 4 and fs.nudge(5, 0, 100, 1, 1, big=True) == 15 and fs.nudge(10, 0, 10, 1, 1) == 10 and fs.nudge(0, 0, 10, 1, -1) == 0 and fs.nudge(0.3, 0, 1, 0.1, 1) == 0.4,
           "molette / clavier : un pas, dix avec Maj, borne aux extremites", "")
     check(all(math.isfinite(fs.snap(v, 0, 1, 0.001)) for v in (1e308, -1e308, 1e-320)), "pas : aucune valeur extreme ne produit NaN ou l'infini", "")
+    # #409 : longueur extensible et teinte de la rainure
+    check(fs.MIN_LEN == 120 and fs.MAX_LEN == 260 and fs.stretch_length(200) == 200 and fs.stretch_length(50) == 120 and fs.stretch_length(900) == 260
+          and fs.stretch_length(120) == 120 and fs.stretch_length(260) == 260 and fs.stretch_length(0) == 120 and fs.stretch_length(-30) == 120,
+          "longueur : la plaque prend la place allouee, bornee a 120 .. 260 px", str((fs.stretch_length(200), fs.stretch_length(50), fs.stretch_length(900))))
+    check(fs.stretch_length(float("nan")) == 120 and fs.stretch_length(None) == 120 and fs.stretch_length("x") == 120 and fs.stretch_length(200.7) == 200 and fs.stretch_length(300, lo=100, hi=150) == 150,
+          "longueur : valeur illisible = minimum, entier rendu, bornes reglables", "")
+    check(fs.blend("#ffffff", "#000000", 0.5) == "#808080" and fs.blend("#ff0000", "#000000", 0.0) == "#000000" and fs.blend("#ff0000", "#000000", 1.0) == "#ff0000"
+          and fs.blend("#9b8cff", "#05070a", 0.7) == "#6e64b6" and fs.blend("#ff0000", "#0000ff", 2.0) == "#ff0000" and fs.blend("#ff0000", "#0000ff", -1.0) == "#0000ff",
+          "teinte : melange accent / fond, ratio borne a 0 .. 1", fs.blend("#9b8cff", "#05070a", 0.7))
+    check(fs.blend("rouge", "#102030", 0.5) == "#102030" and fs.blend("#abc", "#102030", 1.0) == "#aabbcc" and fs.blend("#FF0000", "#000000", 1.0) == "#ff0000"
+          and fs.blend("#ff0000", "oups", 0.5) == "#800000" and fs.blend("#ff0000", "#000000", float("nan")) == "#000000",
+          "teinte : couleur illisible = le fond (noir si le fond l'est aussi), #rgb accepte, majuscules rendues en minuscules, ratio NaN = 0", "")
 
 
 def check_gate_levels_pure() -> None:
