@@ -1030,6 +1030,21 @@ def check_gui() -> None:
             manager.status["live"] = "message du gestionnaire"
             compact = [w for w in walk(root) if w.winfo_class() == "Button" and w.cget("text") == "∿"]
             out["compact_buttons"] = len(compact)
+            # #409 : dans chaque onglet, la colonne des controles de toutes les zones commence a la meme abscisse (a 1 px pres)
+            nb_ = c["notebook"]
+            sel_ = nb_.index("current")
+            spread_ = []
+            for i_ in range(nb_.index("end")):
+                nb_.select(i_)
+                root.update()
+                root.update()
+                for page_, items_ in c["zone_columns"]().items():
+                    xs_ = [x for _z, x in items_]
+                    if len(xs_) > 1 and max(xs_) - min(xs_) > 1:
+                        spread_.append((nb_.tab(i_, "text"), sorted(xs_)))
+            nb_.select(sel_)
+            out["zone_spread"] = spread_
+            out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
 
         def step4e():
@@ -2150,6 +2165,10 @@ def check_gui() -> None:
           "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
+    check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
+    shown_ = out.get("curve_buttons_shown") or []
+    check(isinstance(shown_, list) and all(any(k in s for k in ("Barres/points", "Espace entre barres", "Gain (dB)", "Lissage")) for s in shown_),
+          "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409) ; seul le panneau Live d'audio2wave garde les siens", str(shown_))
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")

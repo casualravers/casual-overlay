@@ -38,6 +38,7 @@ import threading
 import time
 import traceback
 import types
+import weakref
 import tkinter as tk
 from pathlib import Path
 from tkinter import colorchooser, ttk
@@ -92,10 +93,58 @@ class Zone:
     def __init__(self, parent, label_col: int = 0, ctrl_col: int = 1, first_row: int = 0):
         self.parent, self.label_col, self.ctrl_col = parent, label_col, ctrl_col
         self.row = first_row
+        _ZONES.add(self)
 
     def next_row(self) -> int:
         self.row += 1
         return self.row - 1
+
+
+_ZONES: "weakref.WeakSet[Zone]" = weakref.WeakSet()       # #409 : toutes les zones, pour aligner leurs colonnes de controles page par page
+
+
+def _page_of(widget):
+    """Le cadre de page d'une zone : l'ancetre direct d'un onglet (`TNotebook`) ou d'une zone defilante (`Canvas`)."""
+    w = widget
+    while True:
+        m = getattr(w, "master", None)
+        if m is None or m.winfo_class() in ("TNotebook", "Canvas"):
+            return w
+        w = m
+
+
+def zone_ctrl_x(z: "Zone") -> int | None:
+    """Abscisse ecran du debut de la colonne des controles d'une zone affichee et non vide ; None sinon."""
+    try:
+        if z.row <= 0 or not z.parent.winfo_exists() or not z.parent.winfo_ismapped():
+            return None
+        return z.parent.winfo_rootx() + z.parent.grid_bbox(z.ctrl_col, 0, z.ctrl_col, 0)[0]
+    except tk.TclError:
+        return None
+
+
+def zone_columns_report() -> dict:
+    """Par page, l'abscisse ecran de la colonne des controles de chaque zone affichee : {page: [(zone, x), ...]} (le releve du test d'alignement, #409)."""
+    pages: dict = {}
+    for z in list(_ZONES):
+        x = zone_ctrl_x(z)
+        if x is not None:
+            pages.setdefault(str(_page_of(z.parent)), []).append((z, x))
+    return pages
+
+
+def align_zone_columns() -> list:
+    """#409 : dans une meme page, la colonne des controles de toutes les zones commence a la meme abscisse ecran (la plus a droite) : on elargit la colonne
+    des libelles des zones en retard, jamais l'inverse (la page ne s'etire que si une zone y etait deja). Rend [(zone, avant, apres)]."""
+    moved = []
+    for items in zone_columns_report().values():
+        target = max(x for _z, x in items)
+        for z, x in items:
+            if target - x >= 1:
+                width = z.parent.grid_bbox(z.label_col, 0, z.label_col, 0)[2]
+                z.parent.columnconfigure(z.label_col, minsize=width + (target - x))
+                moved.append((z, x, target))
+    return moved
 
 
 # Couleurs des deux grandes parties de la fenetre (le theme sombre d'audio2wave reste le fond) :
@@ -2777,8 +2826,23 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     if pending:                                  # scene qui a change de mode : on charge son etat dans le panneau neuf
         s.pending_live_overrides = None
         after(150, lambda: apply_live_overrides(pending) or scene_msg.set("panneau audio2wave de la scene introuvable"))
+    align_state = {"after": None}
+
+    def run_align() -> None:
+        align_state["after"] = None
+        try:
+            align_zone_columns()
+        except tk.TclError:
+            pass
+
+    def schedule_align(_event=None) -> None:
+        if align_state["after"] is None:
+            align_state["after"] = root.after_idle(run_align)
+
+    for _zone in list(_ZONES):                      # a chaque affichage d'une zone (onglet choisi, bloc deplie), ses colonnes rejoignent celles de la page (#409)
+        _zone.parent.bind("<Map>", schedule_align, add="+")
     controls_ref["f"] = lambda: ({
-            "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
+            "align_pages": align_zone_columns, "zone_columns": zone_columns_report, "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
             "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
