@@ -22163,6 +22163,33 @@ def check_faderscale_gui() -> None:
         sv = tk.StringVar(value="abc")
         bad = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=sv)
         check(bad.get() == 0 and bad.readout_text() == "00", "FaderScale: une variable illisible = borne basse, jamais d'exception", f"{bad.get()}")
+        # affiche a l'ecran, tk.Scale appelle sa commande quand la variable ou set() change la valeur : on fait pareil (les reglages qui s'appuient dessus en dependent)
+        root.deiconify()
+        try:
+            root.attributes("-alpha", 0.0)
+        except tk.TclError:
+            pass
+        shown = tk.Frame(root)
+        shown.pack()
+        got_fake, got_real = [], []
+        v_fake, v_real = tk.DoubleVar(value=5), tk.DoubleVar(value=5)
+        s_fake = fsc.FaderScale(shown, from_=0, to=100, resolution=1, variable=v_fake, command=got_fake.append)
+        s_real = tk.Scale(shown, from_=0, to=100, resolution=1, orient="horizontal", variable=v_real, command=got_real.append)
+        s_fake.pack()
+        s_real.pack()
+        root.update()
+        got_fake.clear()
+        got_real.clear()
+        v_fake.set(40)
+        v_real.set(40)
+        s_fake.set(60)
+        s_real.set(60)
+        root.update()
+        check(s_fake.winfo_ismapped() and len(got_fake) == len(got_real) and len(got_fake) >= 1, "FaderScale: affiche, set() appelle la commande et la variable non, comme tk.Scale", f"{got_fake} {got_real}")
+        s_fake.destroy()
+        s_real.destroy()
+        shown.destroy()
+        root.withdraw()
         # afficheur facultatif / texte venu d'ailleurs
         plain = fsc.FaderScale(root, from_=0, to=1000, resolution=0.1, length=100, readout=False)
         plain.set(250)

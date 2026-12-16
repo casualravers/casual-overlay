@@ -211,7 +211,7 @@ class FaderScale(tk.Canvas):
         return int(round(self._value)) if fs.decimals_of(self._step) == 0 else float(self._value)
 
     def set(self, value) -> None:
-        self._apply(value, call=False)                      # comme tk.Scale : la commande ne part que pour une action de l'utilisateur
+        self._apply(value, call=self.winfo_ismapped())      # comme tk.Scale : la commande part quand le curseur est affiche
 
     def _bind_var(self, var: tk.Variable) -> None:
         self._unbind_var()
@@ -234,7 +234,7 @@ class FaderScale(tk.Canvas):
             raw = self._var.get()
         except (tk.TclError, ValueError):
             raw = self._lo
-        self._apply(raw, call=False, write=False)              # la variable est deja a jour : on ne la reecrit pas (pas de va-et-vient)
+        self._apply(raw, call=False, write=False)      # la variable est deja a jour : on ne la reecrit pas (pas de va-et-vient)
 
     def bind_auto(self, var: tk.Variable, toggle) -> None:
         """Voyant d'automation : reflete `var` (allume = automation active) ; un clic appelle `toggle()` (qui bascule la meme variable)."""
