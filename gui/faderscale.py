@@ -12,6 +12,7 @@ Interface de `tk.Scale` reprise (le sous-ensemble utilise par le programme et pa
 """
 from __future__ import annotations
 
+import contextlib
 import tkinter as tk
 
 import skin
@@ -220,7 +221,7 @@ class FaderScale(tk.Canvas):
         self._on_var()
 
     def _unbind_var(self) -> None:
-        if self._var is not None and self._var_trace is not None:
+        if getattr(self, "_var", None) is not None and self._var_trace is not None:
             try:
                 self._var.trace_remove("write", self._var_trace)
             except (tk.TclError, ValueError):
@@ -244,7 +245,7 @@ class FaderScale(tk.Canvas):
         self._paint_all()
 
     def _unbind_auto(self) -> None:
-        if self._auto_var is not None and self._auto_trace is not None:
+        if getattr(self, "_auto_var", None) is not None and self._auto_trace is not None:
             try:
                 self._auto_var.trace_remove("write", self._auto_trace)
             except (tk.TclError, ValueError):
@@ -407,3 +408,35 @@ class FaderScale(tk.Canvas):
         self._unbind_var()
         self._unbind_auto()
         super().destroy()
+
+
+def panel_scale(master=None, cnf=None, **kw):
+    """Remplace `tk.Scale` pour les panneaux d'audio2wave (Live, Ridge, Snap, Sphere), qui creent leurs curseurs eux-memes (#403).
+    Valeur affichee (`showvalue`, defaut de tk.Scale) : l'afficheur du fader, et la longueur est reduite de sa largeur pour que la ligne garde sa largeur d'avant ;
+    sinon pas d'afficheur. Un echec a la construction retombe sur le curseur Tk d'origine : un panneau ne perd jamais un curseur."""
+    options = dict(cnf or {}, **kw)
+    show = options.get("showvalue", True)
+    try:
+        length = int(options.get("length", 100))
+        if show:
+            options["length"] = max(60, length - GAP - READOUT_W)
+        options["showvalue"] = bool(show)
+        if not show:
+            options["readout"] = False
+        return FaderScale(master, **options)
+    except Exception:                                         # option inconnue, etc. : le curseur Tk d'origine
+        return _NATIVE_SCALE(master, **dict(cnf or {}, **kw))
+
+
+_NATIVE_SCALE = tk.Scale
+
+
+@contextlib.contextmanager
+def faders_for_panels():
+    """Le temps de construire un panneau d'audio2wave, `tkinter.Scale` rend un fader (voir `panel_scale`) ; l'original est toujours rendu a la sortie."""
+    before = tk.Scale
+    tk.Scale = panel_scale
+    try:
+        yield
+    finally:
+        tk.Scale = before

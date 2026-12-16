@@ -898,17 +898,19 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         pf.pack(fill="both", expand=True)
         panel["frame"] = pf
         if m == "live":
-            panel["ctrl"] = live.build_gui(s.live_args, render_w, render_h, live_status, restart_event, s.stop_event,
-                                           s.finished_event, on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+            with faderscale.faders_for_panels():              # les curseurs d'audio2wave deviennent des faders (#403)
+                panel["ctrl"] = live.build_gui(s.live_args, render_w, render_h, live_status, restart_event, s.stop_event,
+                                               s.finished_event, on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
         else:
             src = s.pysrc
             never = threading.Event()     # leur refresh() ferme la fenetre quand cet evenement est positionne: jamais ici
-            if m == "snap":
-                panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.capture_state, src.stop_event, never,
-                                                     on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
-            else:
-                panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.stop_event, never,
-                                                     on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+            with faderscale.faders_for_panels():
+                if m == "snap":
+                    panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.capture_state, src.stop_event, never,
+                                                         on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+                else:
+                    panel["ctrl"] = src.module.build_gui(src.args, s.render_size, src.status, src.stop_event, never,
+                                                         on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
         widgets = panel["ctrl"].widgets
         tidy_mode_gui(pf, m, widgets)
         gui_colors.add_color_helpers(pf, a2w.GUI_ACCENT, a2w.GUI_ACCENT_FG, widgets, m)      # pastilles + selecteur sur les champs couleur

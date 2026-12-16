@@ -22212,6 +22212,23 @@ def check_faderscale_gui() -> None:
         root.update()
         check(not errors, "FaderScale: detruit, il ne reagit plus a sa variable (pas d'exception)", str(errors[:1]))
         check(all(hasattr(sc, n) for n in ("focus_set", "bind", "grid", "pack", "winfo_exists")), "FaderScale: un vrai widget Tk (pack, grid, bind, focus)", "")
+        # panneaux d'audio2wave : le temps de leur construction, tk.Scale rend un fader, avec la meme largeur de ligne ; l'original est rendu ensuite
+        native_cls = tk.Scale
+        with fsc.faders_for_panels():
+            shown = tk.Scale(root, from_=0, to=100, resolution=1, orient="horizontal", length=170, showvalue=True)
+            bare = tk.Scale(root, from_=0, to=100, resolution=1, orient="horizontal", length=140, showvalue=False)
+            real_fader = fsc.FaderScale
+            fsc.FaderScale = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("echec simule"))
+            try:
+                odd = tk.Scale(root, from_=0, to=10, resolution=1, orient="horizontal", length=100, showvalue=True)
+            finally:
+                fsc.FaderScale = real_fader
+        check(tk.Scale is native_cls and isinstance(shown, fsc.FaderScale) and isinstance(bare, fsc.FaderScale), "panneaux d'audio2wave: tk.Scale rend un fader le temps de la construction, l'original est restitue", f"{tk.Scale} {type(shown)}")
+        check(isinstance(odd, native_cls), "panneaux d'audio2wave: un echec a la construction retombe sur le curseur Tk d'origine", str(type(odd)))
+        root.update_idletasks()
+        check(shown.winfo_reqwidth() <= 170 + 4 and bare.winfo_reqwidth() == 140, "panneaux d'audio2wave: la ligne garde sa largeur d'avant (afficheur pris sur la longueur)", f"{shown.winfo_reqwidth()} / {bare.winfo_reqwidth()}")
+        for w in (shown, bare, odd):
+            w.destroy()
         # budget de hauteur : une ligne ne depasse pas celle de l'ancien tk.Scale de plus de 4 px (la fenetre doit rester sous un ecran de 1080 p)
         old_scale = tk.Scale(root, from_=0, to=100, orient="horizontal", length=120, showvalue=False, width=12, sliderlength=16)
         new_scale = fsc.FaderScale(root, from_=0, to=100, resolution=1, length=120)
