@@ -537,6 +537,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
             renderer.add_doodle(item["rgba"], now)
         grid_of = getattr(analyzer, "grid_position", None)
         bar_clock.update(now, getattr(getattr(analyzer, "rhythm", None), "bpm", None), grid_of(time.monotonic()) if grid_of is not None else None)
+        renderer.bar_pos = bar_clock.b if bar_clock.mode != "perdu" else None          # respiration de la foudre (#399) : seulement avec une grille ou un BPM connus
         s.status["auto_clock"] = (bar_clock.mode, round(bar_clock.bpm, 1))          # lu par le voyant de la fenetre courbe
         state = analyzer.latest()                                       # lue UNE fois par image : les automations et le rendu voient la meme analyse
         levels, events = audio_inputs(state, params, counters)         # modulation audio et declencheurs « On event » des automations (#349)

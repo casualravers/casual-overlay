@@ -6,7 +6,7 @@ Regle : aucun import du moteur, de la GUI, de Tk, numpy, GL, PIL ni audio2wave (
 - `brain.py` (journal du visualizer du cerveau, issue #192) : [docs/fonctions/cerveau.md](../docs/fonctions/cerveau.md)
 - `onset.py`, `rhythm.py`, `tempo.py`, `phase.py`, `audio_layers.py`, `explain.py`, `routing.py` (routage audio par effet, #198) : [docs/fonctions/audio.md](../docs/fonctions/audio.md)
 - `pulse.py`, `latency.py` : [docs/fonctions/synchro.md](../docs/fonctions/synchro.md)
-- `strobe_auto.py`, `foudre.py`, `controls.py` (strobe, montee) : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
+- `strobe_auto.py`, `foudre.py`, `foudre_styles.py`, `foudre_breath.py`, `fractal.py` (styles de la foudre, #399), `controls.py` (strobe, montee) : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
 - `controls.py` (panique, tap tempo), `hue_beat.py` (teinte au rythme, #302), `sessionlog.py`, `autosave.py`, `palette.py` : [docs/fonctions/exploitation.md](../docs/fonctions/exploitation.md)
 - `gpu_level.py` (budget GPU visible : niveaux vert / orange / rouge, #318) : [docs/fonctions/projection.md](../docs/fonctions/projection.md)
 - `reaction.py`, `plant.py` (plantage d'un motif forme dans les zones qui s'ouvrent, #321), `playback.py`, `sto_fields.py` (champs du stochastique, #229), `stotex.py` (texture de la tache du stochastique, #220) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)

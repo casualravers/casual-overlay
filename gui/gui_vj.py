@@ -11,6 +11,7 @@ BPM_LABEL_W = 30                       # « 120 BPM auto  1 auto (reprise) » : 
 GPU_COLORS = {"ok": "#4cd964", "warn": "#ff9f1c", "over": "#ff5a4d"}
 from core import bestof as core_bo
 from core import explain
+from core import foudre_styles
 from core import gpu_level as core_gpu
 from core import highlights as core_hl
 from core import recording as core_rec
@@ -18,6 +19,7 @@ from core import scenes
 from core import sessionlog
 from core import symetrie
 from core.controls import MASTER_AUTOMATION_KEYS
+from pathlib import Path
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
 import json
@@ -30,6 +32,20 @@ import time
 import tkinter as tk
 
 
+ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
+FOUDRE_MENU_PX = 150                                     # largeur fixe de la liste « Style » de la foudre avec vignettes (pixels)
+FOUDRE_MENU_CHARS = 12                                   # sans vignettes (caracteres)
+
+
+def _foudre_icon(w, value: str):
+    """Vignette d'un style de la foudre (PhotoImage gardee par la racine Tk), ou None si le fichier manque ou est illisible."""
+    try:
+        from PIL import Image
+        return skin.photo(w, Image.open(ICON_ROOT / foudre_styles.ICON_DIR / f"{value}.png").convert("RGB"))
+    except Exception:          # noqa: BLE001 : dossier absent, Pillow absent, fichier abime -> texte seul
+        return None
+
+
 def install(c):
     """Installe ce bloc dans la fenetre construite par `gl_gui.build_window` ; `c` donne les noms de la fenetre dont il depend."""
     from gl_gui import BANNER_FG, SCENE_COLOR, SHORTCUTS_HELP          # import tardif : gl_gui importe ce module
@@ -38,7 +54,7 @@ def install(c):
     auto_vars = c.auto_vars
     # Curseurs de l'onglet VJ qui ont une courbe (#377). Les onglets sont construits a la demande : les courbes sont donc enregistrees des le demarrage, dans des
     # cadres invisibles, pour qu'une scene chargee avant l'ouverture de l'onglet garde ses courbes ; l'onglet n'ajoute que la case et le bouton qui les pilotent.
-    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_reach", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum", *MASTER_AUTOMATION_KEYS)
+    VJ_AUTO_KEYS = ("breath_bg", "breath_overlay", "breath_pulse", "comp_amount", "comp_pix", "comp_rot", "comp_tile", "comp_trail", "comp_warp", "drop_amount", "foudre_amount", "foudre_breath", "foudre_psy", "foudre_reach", "foudre_spill", "hue_beat_a", "hue_beat_b", "hue_beat_step", "hue_cycle", "hue_spectrum", *MASTER_AUTOMATION_KEYS)
     hidden_holders = tk.Frame(c.root)
     for _key in VJ_AUTO_KEYS:
         _label, _lo, _hi = gl.AUTOMATION_SPECS[_key][:3]
@@ -819,10 +835,45 @@ def install(c):
             cpick = tk.Button(crow, text="...", command=pick_color, padx=6)
             cpick.pack(side="left", padx=(6, 0))
             Tooltip(cpick, "Couleur du halo de la foudre (le coeur est toujours blanc).")
+            # ---- Style de la foudre (#399) : liste avec une vignette par style (comme la liste « Champ » du stochastique), puis psychedelique, respiration, lumiere sur le fond
+            srow = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
+            srow.grid(row=8, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
+            sname = tk.Label(srow, text="Style", width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
+            sname.pack(side="left")
+            svar = tk.StringVar(value=str(params.get("foudre_style", foudre_styles.DEFAULT)))
+            vars_["foudre_style"] = svar
+            icons_ = {v: _foudre_icon(srow, v) for v in foudre_styles.VALUES}
+            with_icons = all(icons_.values())
+            smb = tk.Menubutton(srow, relief="flat", borderwidth=0, highlightthickness=0, anchor="w", compound="left", padx=6, pady=2, indicatoron=0, cursor="hand2",
+                                bg=a2w.GUI_BG, fg=a2w.GUI_FG, activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG,
+                                width=FOUDRE_MENU_PX if with_icons else FOUDRE_MENU_CHARS)
+            smb._noskin = True                                  # dessinee ici (le skin en ferait un champ de liste sans image)
+            smenu = tk.Menu(smb, tearoff=0)
+            for value, lab, _i, _d in foudre_styles.STYLES:
+                extra = {"image": icons_[value], "compound": "left"} if with_icons else {}
+                smenu.add_radiobutton(label=f"  {lab}", value=value, variable=svar, **extra)
+            smb.configure(menu=smenu)
+
+            def style_shown(*_a) -> None:
+                value = svar.get()
+                params["foudre_style"] = value if value in foudre_styles.VALUES else foudre_styles.DEFAULT
+                smb.configure(text=f"  {foudre_styles.label(value)}  \u25be", image=(icons_.get(value) or "") if with_icons else "")
+            svar.trace_add("write", style_shown)
+            style_shown()
+            smb.pack(side="left", padx=4)
+            smb._tip_text = "Style de la foudre : " + " ; ".join(f"{lab} = {desc}" for _v, lab, _i, desc in foudre_styles.STYLES) + "."
+            Tooltip(smb, smb._tip_text)
+            vj_ui["foudre_style_menu"] = smb                    # sonde des tests
+            psy = slider(f, (9, 0), "foudre_psy", "Psychedelic", 0, 100, 5, 100.0, "%", 80,
+                         "Foudre : 0 % = la couleur unique, 100 % = teinte qui court le long des branches (sans effet sur Classic).")
+            breath = slider(f, (9, 3), "foudre_breath", "Breath", 0, 200, 5, 100.0, "%", 100,
+                            "Foudre : respiration avec la musique. Les basses gonflent l'epaisseur, la lueur et la taille ; un pouls par temps et un grand souffle par phrase ; 0 % = aucune (sans effet sur Classic).")
+            spill = slider(f, (10, 0), "foudre_spill", "Spill", 0, 100, 5, 100.0, "%", 60,
+                           "Foudre : part de la lumiere et de la deformation qui agit sur le fond (sans effet sur Classic).")
             sinfo.grid(row=7, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
             vj_ui["strobe_info"] = sinfo
             Tooltip(sinfo, "Strobe auto : la raison de son dernier eclair (accent de groove, kick au pic, drop, montee...). Mode Foudre : profondeur et charge de l'arbre.")
-            vj_ui["foudre_widgets"] = [*reach, *amount, cname, centry, cpick]
+            vj_ui["foudre_widgets"] = [*reach, *amount, cname, centry, cpick, smb, *psy, *breath, *spill]
             vj_ui["strobe_widgets"] = [*dark]
             sync_kind()
 

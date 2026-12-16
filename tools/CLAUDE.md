@@ -8,4 +8,5 @@ Avant de modifier un outil, lis sa fiche :
 - `planche.py` (+ `planches/`), `fuzz_reglages.py` : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `rd_sweep.py`, `make_sto_icons.py` (vignettes de la liste « Champ » du stochastique, #229) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
 - `make_halo_icons.py` (vignettes de la liste « Type » du halo holographique, #353) : [docs/fonctions/logo.md](../docs/fonctions/logo.md)
+- `make_foudre_icons.py` (vignettes de la liste « Style » de la foudre, #399) : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
 - `make_logo_chargement.py` : [docs/fonctions/scenes-vj.md](../docs/fonctions/scenes-vj.md)

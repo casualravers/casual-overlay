@@ -64,6 +64,29 @@ def _angdiff(a: float, b: float) -> float:
     return (a - b + math.pi) % (2 * math.pi) - math.pi
 
 
+def contour_roots(cx: float, cy: float, hw: float, hh: float, aspect: float, n: int = 24) -> list[tuple[float, float, float]]:
+    """Racines du style Wrap (#399) : `n` points regulierement espaces sur le pourtour du rectangle du logo, avec le cap de la normale sortante.
+    Entree : (cx, cy, demi-largeur, demi-hauteur) comme `logo_layout` (uv, origine en haut a gauche, demi-largeur en part de la largeur) ; sortie dans le repere de la foudre
+    (centre de l'image = (0, 0), hauteur = 1, y vers le haut). `n` borne a 4..64."""
+    n = max(4, min(int(n), 64))
+    x0, y0 = (cx - 0.5) * aspect, 0.5 - cy
+    ex, ey = max(hw * aspect, 1e-3), max(hh, 1e-3)
+    per = 4.0 * (ex + ey)
+    out = []
+    for i in range(n):
+        s = (i + 0.5) / n * per
+        if s < 2 * ex:
+            px, py, ang = -ex + s, ey, math.pi / 2                       # haut, vers le haut
+        elif s < 2 * ex + 2 * ey:
+            px, py, ang = ex, ey - (s - 2 * ex), 0.0                       # droite, vers la droite
+        elif s < 4 * ex + 2 * ey:
+            px, py, ang = ex - (s - 2 * ex - 2 * ey), -ey, -math.pi / 2    # bas, vers le bas
+        else:
+            px, py, ang = -ex, -ey + (s - 4 * ex - 2 * ey), math.pi        # gauche, vers la gauche
+        out.append((x0 + px, y0 + py, ang))
+    return out
+
+
 class Lightning:
     """Le reseau : noeuds relies a leur parent, pointes actives, soudures, ondes. Le temps est injecte (`update(dt, ...)`)."""
 
@@ -71,6 +94,7 @@ class Lightning:
         self.seed0 = int(seed)
         self.episode = 0
         self.aspect, self.reach = 16 / 9, 1.0
+        self.roots: list[tuple[float, float, float]] | None = None     # style Wrap (#399) : racines (x, y, cap) sur le contour du logo ; None = une seule racine au centre
         self._reset()
 
     # ---- etat
@@ -189,6 +213,11 @@ class Lightning:
     # ---- naissance
     def _seed(self) -> None:
         r = self.rng
+        if self.roots:                                  # Wrap : une racine par point du contour, qui pousse vers l'exterieur
+            for x, y, ang in self.roots:
+                root = self._add(x, y, -1, ang)
+                self._grow_from(root, ang + r.uniform(-0.3, 0.3), r.randint(*TRUNK_LIFE))
+            return
         root = self._add(r.uniform(-0.02, 0.02), r.uniform(-0.02, 0.02), -1, 0.0)
         n = r.randint(6, 8)
         base = r.uniform(0.0, 2 * math.pi)

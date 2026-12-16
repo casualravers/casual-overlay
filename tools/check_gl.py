@@ -1632,6 +1632,10 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
+    from core import foudre_styles as fs_
+    xs = out.get("x_foudre_style") or ([], (None, False, False), (False,) * 3, None)
+    check([e[0] for e in xs[0]] == [lab for _v, lab, _i, _d in fs_.STYLES] and all(e[1] for e in xs[0]) and xs[1] == ("mandala", True, True) and xs[2] == (True, True, True) and xs[3] == "bloom",
+          "foudre (GUI): liste « Style » = 5 styles dans l'ordre, chacun avec sa vignette ; choisir Mandala ecrit le reglage sans bouger la largeur ; les curseurs Psychedelic, Breath et Spill ecrivent leurs reglages", str(xs))
     check(out.get("x_build") == (True,) * 5,"montee / drop (GUI): la montee progresse, le drop remet a zero, lance l'effet du Drop (drop_fx), decharge de la foudre", str(out.get("x_build")))
     check(out.get("x_drop_nobuild") == (True, True), "drop (GUI): le bouton Drop lance l'effet complet meme sans montee en cours (issue #89)", str(out.get("x_drop_nobuild")))
     check(out.get("x_silence") == (True,) * 3, "phases auto (GUI): la case ecrit auto_phase", str(out.get("x_silence")))
@@ -9308,6 +9312,22 @@ def gui_expand_steps(c, s, out) -> None:
     root.update()
     values = (abs(params["foudre_amount"] - 1.2) < 1e-6, abs(params["foudre_reach"] - 0.8) < 1e-6, params["foudre_color"] == "#ff8800")
     params["foudre_amount"], params["foudre_reach"] = 0.7, 1.0
+    sm = ui.get("foudre_style_menu")                                                      # liste « Style » de la foudre (#399) : 5 styles avec vignette, choisir ecrit le reglage
+    if sm is not None:
+        sm_menu = root.nametowidget(sm.cget("menu"))
+        ents = [(sm_menu.entrycget(i_, "label").strip(), bool(str(sm_menu.entrycget(i_, "image")))) for i_ in range(sm_menu.index("end") + 1)]
+        w0_ = sm.winfo_reqwidth()
+        sm_menu.invoke(2)                                                                 # Mandala
+        root.update_idletasks()
+        picked = (params["foudre_style"], sm.winfo_reqwidth() == w0_, "Mandala" in sm.cget("text"))
+        scales[2].set(40)                                                                 # Psychedelic
+        scales[3].set(150)                                                                # Breath
+        scales[4].set(30)                                                                 # Spill
+        root.update_idletasks()
+        sliders_ = (abs(params["foudre_psy"] - 0.4) < 1e-6, abs(params["foudre_breath"] - 1.5) < 1e-6, abs(params["foudre_spill"] - 0.3) < 1e-6)
+        sm_menu.invoke(1)                                                                 # retour a Bloom
+        params["foudre_psy"], params["foudre_breath"], params["foudre_spill"] = 0.8, 1.0, 0.6
+        out["x_foudre_style"] = (ents, picked, sliders_, params["foudre_style"])
     rb["Strobe"].invoke()
     root.update()
     in_strobe = (params["strobe_kind"] == "strobe", st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
@@ -13592,7 +13612,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 111 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377), coupees par defaut
+    check(len(specs) == 114 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -13687,7 +13707,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 111, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 114, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -17871,6 +17891,119 @@ def check_bg_labyrinthe() -> None:
     check(np.array_equal(rw.rd.read_v(), v_before), "labyrinthe: une fenetre redimensionnee ne touche pas a la simulation")
 
 
+def check_foudre_styles() -> None:
+    """Foudre (#399) : table des styles, respiration avec la musique, arbre fractal du Mandala, racines du contour (Wrap), reglages."""
+    print("Foudre : styles, respiration, arbre fractal, racines du contour (#399)")
+    import math
+    from core import foudre, fractal
+    from core import foudre_breath as fb
+    from core import foudre_styles as fs
+    from core import params_schema as ps
+    v = fs.VALUES
+    check(v == ("classic", "bloom", "mandala", "veins", "wrap") and fs.DEFAULT == "bloom" and [fs.index(x) for x in v] == list(range(5)),
+          "foudre styles: cinq styles dans l'ordre de la liste, defaut Bloom, numeros de shader 0 a 4", str(v))
+    check(fs.label("wrap") == "Wrap" and fs.label("???") == "Bloom" and fs.is_classic("classic") and not fs.is_classic("bloom") and fs.is_graph("wrap")
+          and not fs.is_graph("mandala") and not fs.is_graph("veins") and fs.describe("mandala"),
+          "foudre styles: noms affiches, valeur inconnue = Bloom, Classic reconnu, styles a graphe (classic, bloom, wrap) et les deux autres")
+    check(fs.width_k("classic") == fs.bright_k("classic") == fs.glow_k("classic") == fs.growth_k("classic") == 1.0
+          and fs.bright_k("mandala") < 1.0 and fs.glow_k("mandala") < 1.0 and fs.width_k("bloom") > 1.0 and fs.growth_k("bloom") > 1.0,
+          "foudre styles: Classic a tous ses multiplicateurs a 1 (image pour image comme avant) ; Mandala moins lumineux (12 copies), Bloom plus epais et plus rapide")
+    d = gl.DEFAULT_PARAMS
+    check(d["foudre_style"] == "bloom" and (d["foudre_psy"], d["foudre_breath"], d["foudre_spill"]) == (0.8, 1.0, 0.6),
+          "foudre reglages: defaut bloom, psychedelique 0,8, respiration 1, debordement 0,6")
+    co = gl.coerce_params(dict(d, foudre_style="???", foudre_psy=-1.0, foudre_breath=9.0, foudre_spill=9.0))
+    check(co["foudre_style"] == "bloom" and co["foudre_psy"] == 0.0 and co["foudre_breath"] == 2.0 and co["foudre_spill"] == 1.0
+          and gl.coerce_params(dict(d, foudre_style="wrap"))["foudre_style"] == "wrap",
+          "foudre reglages: style inconnu = bloom, bornes respectees (psy 0..1, breath 0..2, spill 0..1)")
+    # ---- respiration
+    check(fb.values(0.9, 0.9, 0.9, 0.0) == fb.NEUTRAL, "respiration: reglage 0 = neutre (1, 1, 1, 1)")
+    rise, fall = fb.follow(0.0, 1.0, 0.05), 1.0 - fb.follow(1.0, 0.0, 0.05)
+    check(rise > 0.5 and fall < 0.25 and rise > 2 * fall,
+          "respiration: l'enveloppe monte vite (attaque) et redescend lentement (relachement) : un souffle, pas un tic", f"montee {rise:.2f}, descente {fall:.2f}")
+    silent, loud = fb.values(0.0, 0.0, 0.0, 1.0), fb.values(1.0, 1.0, 1.0, 1.0)
+    check(silent.bright < 1.0 and silent.scale < 1.0 and loud.width > 1.3 and loud.glow > 1.8 and loud.bright > 1.2 and loud.scale > 1.1
+          and fb.values(0.6, 0.0, 0.0, 1.0).glow > fb.values(0.3, 0.0, 0.0, 1.0).glow > silent.glow,
+          "respiration: sans son le visuel se retracte et s'assombrit, des basses fortes epaississent, eclairent et gonflent ; la lueur croit avec l'enveloppe",
+          f"{silent} {loud}")
+    check(fb.values(1.0, 1.0, 1.0, 2.0).glow > fb.values(1.0, 1.0, 1.0, 1.0).glow and fb.values(0.0, 0.0, 0.0, 9.0) == fb.values(0.0, 0.0, 0.0, 2.0),
+          "respiration: le reglage 2 marque plus que 1, au-dela de 2 = 2")
+    check(fb.beat_pulse(0.0, None) > 0.9 and fb.beat_pulse(0.5, None) < fb.beat_pulse(0.0, None) and fb.beat_pulse(None, 0.0) > 0.9
+          and fb.beat_pulse(None, 5.0) < 0.01 and fb.beat_pulse(None, None) < 0.01,
+          "respiration: le pouls est maximal sur le temps et retombe (position musicale, ou secondes depuis le kick sans elle)")
+    check(all(0.0 <= fb.phrase_swell(b / 3.0) <= 1.0 for b in range(120)) and abs(fb.phrase_swell(0.0) - fb.phrase_swell(16.0)) < 1e-9
+          and fb.phrase_swell(8.0) > fb.phrase_swell(0.0),
+          "respiration: le grand souffle de la phrase reste entre 0 et 1, recommence toutes les 4 mesures (16 temps) et culmine au milieu")
+    br = fb.Breather()
+    for _ in range(60):
+        br.update(0.033, 0.9, 3.0, 0.0, 1.0)
+    loud_env = br.env
+    for _ in range(200):
+        out_ = br.update(0.033, 0.0, None, 9.0, 1.0)
+    check(loud_env > 0.8 and br.env < 0.01 and br.quiet and out_.bright < 1.0,
+          "respiration: l'enveloppe suit les basses puis retombe au silence (visuel au repos)", f"{loud_env:.2f} {br.env:.3f}")
+    # ---- Mandala : arbre fractal
+    m = fractal.Mandala()
+    m.configure(16 / 9, 1.0)
+    check(m.empty and m.segments() == [] and m.pulses() == [], "mandala: vide au depart (aucun segment, aucune onde)")
+    m.update(0.05, kicks=1, ceiling=1.0)
+    had_pulse = len(m.pulses()) >= 1                                         # l'onde part avec le kick (elle s'eteint en 2 s)
+    for _ in range(40):
+        m.update(0.05, ceiling=1.0)
+    segs = m.segments()
+    check(len(segs) > 20 and len(segs) <= fractal.MAX_SEGMENTS_SECTOR and not m.empty and had_pulse,
+          "mandala: apres un kick l'arbre se deploie (un secteur de segments, borne par MAX_SEGMENTS_SECTOR) et lance une onde", f"{len(segs)} segments")
+    m2 = fractal.Mandala()
+    m2.configure(16 / 9, 1.0)
+    m2.update(0.05, kicks=1, ceiling=1.0)
+    for _ in range(40):
+        m2.update(0.05, ceiling=1.0)
+    check(m2.segments() == segs, "mandala: deterministe (meme historique = memes segments)")
+    check(all(0.0 <= s[5] <= 1.0 and s[6] >= 0.0 and s[4] > 0 and all(math.isfinite(x) for x in s) for s in segs),
+          "mandala: vigueur 0..1, largeur et distance positives, aucune valeur infinie")
+    before = m.segments()
+    for _ in range(10):
+        m.update(0.05, ceiling=1.0)
+    check(m.segments() != before, "mandala: l'arbre ondule avec le temps (les angles bougent, il respire)")
+    m3 = fractal.Mandala()
+    m3.configure(16 / 9, 1.0)
+    m3.update(0.05, kicks=1, ceiling=1.0)
+    for _ in range(40):
+        m3.update(0.05, ceiling=0.0)
+    check(m3.empty, "mandala: sans energie l'arbre se retracte puis disparait")
+    m3.drop()
+    check(not m3.empty and any(e >= fractal.DROP_ENERGY for _r, e in m3.pulses()), "mandala: le drop deploie l'arbre d'un coup avec une onde forte")
+    m3.clear()
+    m3.update(float("nan"), kicks=0, ceiling=float("nan"), speed=float("inf"))
+    check(m3.empty and m3.segments() == [], "mandala: panique (clear) = vide ; entrees illisibles (NaN, inf) sans plantage")
+    # ---- Wrap : racines sur le contour du logo
+    roots = foudre.contour_roots(0.5, 0.5, 0.1, 0.05, 16 / 9, 24)
+    check(len(roots) == 24 and len(foudre.contour_roots(0.5, 0.5, 0.1, 0.05, 16 / 9, 1)) >= 4 and len(foudre.contour_roots(0.5, 0.5, 0.1, 0.05, 16 / 9, 999)) <= 64,
+          "wrap: 24 racines demandees = 24 racines ; nombre borne (au moins 4, au plus 64)", f"{len(roots)} racines")
+    ex, ey = 0.1 * 16 / 9, 0.05
+    on_edge = all((abs(abs(x) - ex) < 1e-6 and abs(y) <= ey + 1e-6) or (abs(abs(y) - ey) < 1e-6 and abs(x) <= ex + 1e-6) for x, y, _a in roots)
+    outward = all(math.cos(a) * x + math.sin(a) * y > -1e-9 for x, y, a in roots)
+    check(on_edge and outward, "wrap: les racines sont sur le pourtour du rectangle du logo, caps vers l'exterieur")
+    lw = foudre.Lightning(5)
+    lw.configure(16 / 9, 1.0)
+    lw.roots = roots
+    lw.update(0.05, kicks=1, ceiling=1.0)
+    for _ in range(30):
+        lw.update(0.05, ceiling=1.0)
+    l1 = foudre.Lightning(5)
+    l1.configure(16 / 9, 1.0)
+    l1.update(0.05, kicks=1, ceiling=1.0)
+    check(sum(1 for q in lw.parent if q == -1) == 24 and sum(1 for q in l1.parent if q == -1) == 1,
+          "wrap: une racine du reseau par point du contour ; sans racines (autres styles) une seule racine au centre comme avant")
+    from core import safety
+    c_ = {s: safety.effects_cost({"strobe_kind": "foudre", "foudre_style": s}) for s in fs.VALUES}
+    check(c_["classic"] == 0.0 and all(c_[s] > 0.0 for s in ("bloom", "mandala", "veins", "wrap")) and c_["wrap"] == max(c_.values())
+          and safety.effects_cost({"strobe_kind": "strobe", "foudre_style": "wrap"}) == 0.0 and safety.effects_cost({"foudre_style": "wrap"}) == 0.0
+          and abs(safety.effects_cost({"strobe_kind": "foudre", "foudre_style": "wrap"}, (1280, 720)) - c_["wrap"] * 1280 * 720 / (1920 * 1080)) < 1e-9,
+          "securite GPU: un style de foudre compte son surcout (Classic 0, Wrap le plus cher) seulement en mode Foudre, proportionnel a la taille de rendu", str(c_))
+    icons = [(Path(__file__).resolve().parent.parent / fs.ICON_DIR / f"{s}.png") for s in fs.VALUES]
+    check(all(i.is_file() for i in icons), "foudre styles: une vignette par style dans asset/foudre_styles", str([i.name for i in icons if not i.is_file()]))
+
+
 def check_foudre_render() -> None:
     print("Foudre : rendu du reseau (passe GL, intensite dans le shader de sommets, composition dans post.frag)")
     try:
@@ -17888,7 +18021,7 @@ def check_foudre_render() -> None:
     quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
     # fond noir (bg_master 0) : ce qui reste a l'image est la foudre seule ; rien ne bouge sans elle
     base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", bg_palette="classic", bg_master=0.0, bg_speed=0.0, bg_flip=0.0, bg_checker=0.0, bg_react=0.0,
-                bg_hue=0.0, fx_on=[0] * 5, holo_on=0.0, auto_master=0.0, strobe_auto=0.0, trans_time=0.0)
+                bg_hue=0.0, foudre_style="classic", fx_on=[0] * 5, holo_on=0.0, auto_master=0.0, strobe_auto=0.0, trans_time=0.0)
     clock: dict = {}
 
     def frame(rr, size, p, n=1):
@@ -18062,6 +18195,81 @@ def check_foudre_render() -> None:
     check(rr.bolt.empty and im.max() == 0, "foudre: la panique donnee en mode Strobe vide aussi le reseau (rien ne reapparait au retour)")
     rr, im, _, _ = drive(dict(fp, strobe_on=1.0, strobe_mode="manual", comp_trail=0.97), beats=lambda i: 0, frames=80)
     check(im.max() <= 231, "foudre: avec une trainee forte la lumiere ne tend jamais vers le blanc (plafond 0,9)", f"{im.max()}")
+    # ---- styles de la foudre (#399) : Bloom, Mandala, Veins, Wrap (Classic est verifie par tout ce qui precede)
+    def kick_all(rr_):
+        rr_.bolt.update(0.0, kicks=1, ceiling=1.0)
+        rr_.mandala.update(0.0, kicks=1, ceiling=1.0)
+
+    def styled(style, n=14, kicks=3, state=None, **extra):
+        rr_ = gl.Renderer(ctx, size, None)
+        pp_ = dict(dict(base, strobe_kind="foudre", foudre_style=style), **extra)
+        fbo_ = fbo_for(size)
+        st_ = state if state is not None else quiet
+        img_ = None
+        for k_ in range(kicks):
+            kick_all(rr_)
+            for _ in range(n):
+                t0_ = clock.get(id(rr_), 0.0)
+                rr_.draw(fbo_, size, st_, pp_, t0_)
+                clock[id(rr_)] = t0_ + 0.05
+            img_ = read_target(ctx, fbo_, size).astype(int)
+        return rr_, img_, pp_
+
+    new_styles = ("bloom", "mandala", "veins", "wrap")
+    shots = {s: styled(s)[1] for s in new_styles}
+    check(all(lit(im_) > 600 for im_ in shots.values()),
+          "foudre styles: chaque style allume l'image apres quelques kicks (plus de 600 pixels)", str({s: lit(im_) for s, im_ in shots.items()}))
+    pairs = [(a_, b_) for i_, a_ in enumerate(new_styles) for b_ in new_styles[i_ + 1:]]
+    check(all(abs(shots[a_] - shots[b_]).mean() > 1.0 for a_, b_ in pairs),
+          "foudre styles: les quatre nouveaux styles ne se ressemblent pas (ecart moyen entre deux styles de plus d'un niveau)",
+          str({f"{a_}/{b_}": round(float(abs(shots[a_] - shots[b_]).mean()), 2) for a_, b_ in pairs}))
+    classic_img = styled("classic")[1]
+    check(abs(classic_img - shots["bloom"]).mean() > 1.0, "foudre styles: Bloom se distingue de Classic")
+    check(all((im_.min(axis=2) > 250).mean() < 0.05 for im_ in shots.values()), "foudre styles: aucun style ne vire au flash plein ecran (moins de 5 % de pixels blancs)")
+    # ---- respiration : les basses gonflent la lumiere
+    loud_state = dict(quiet, bass=0.9, rms=0.6)
+    for s_ in new_styles:
+        calm = styled(s_, n=20, kicks=1)[1].sum()
+        boom = styled(s_, n=20, kicks=1, state=loud_state)[1].sum()
+        check(boom > 1.12 * calm, f"foudre {s_}: les basses fortes (respiration) donnent plus de lumiere que le silence", f"{calm} -> {boom}")
+    mute = styled("bloom", n=20, kicks=1, foudre_breath=0.0, state=loud_state)[1].sum()
+    full = styled("bloom", n=20, kicks=1, foudre_breath=1.0, state=loud_state)[1].sum()
+    check(full > 1.1 * mute, "foudre: le curseur Breath a 0 coupe la respiration (basses fortes sans effet), a 1 elle gonfle la lumiere", f"{mute} -> {full}")
+    # ---- debordement sur le fond : le curseur Spill eclaire et deforme ce qui est derriere
+    bgp = dict(bg_master=1.0, bg_palette="classic", bg_mode="pattern")
+    off = styled("bloom", n=14, kicks=2, foudre_spill=0.0, **bgp)[1]
+    on_ = styled("bloom", n=14, kicks=2, foudre_spill=1.0, **bgp)[1]
+    check(abs(on_ - off).mean() > 0.5, "foudre: le curseur Spill change l'image (la lumiere deborde sur le fond)", f"{abs(on_ - off).mean():.2f}")
+    # ---- psychedelique : 0 = une seule teinte, 1 = la teinte court le long des branches
+    def hue_spread(im_):
+        px = im_.reshape(-1, 3)
+        px = px[px.sum(axis=1) > 120].astype(float)
+        if len(px) < 50:
+            return 0.0
+        mx, mn = px.max(axis=1), px.min(axis=1)
+        h = np.arctan2(np.sqrt(3.0) * (px[:, 1] - px[:, 2]), 2 * px[:, 0] - px[:, 1] - px[:, 2])
+        sat = (mx - mn) / np.maximum(mx, 1.0)
+        h = h[sat > 0.25]
+        return float(h.std()) if len(h) > 50 else 0.0
+    flat = hue_spread(styled("bloom", n=14, kicks=3, foudre_psy=0.0)[1])
+    psy = hue_spread(styled("bloom", n=14, kicks=3, foudre_psy=1.0)[1])
+    check(psy > flat + 0.3, "foudre: le curseur Psychedelic fait varier la teinte le long des branches (plus de variete de teintes a 1 qu'a 0)", f"{flat:.2f} -> {psy:.2f}")
+    # ---- fond clair : le visuel reste lisible (le melange assombrit et la lueur ne disparait pas)
+    light = dict(bg_master=1.0, bg_palette="classic", bg_mode="pattern", bg_hue=0.0)
+    for s_ in new_styles:
+        rl_, il_, pl_ = styled(s_, n=14, kicks=3, **light)
+        rb_, ib_, _ = styled(s_, n=14, kicks=3, **dict(light, strobe_kind="strobe"))
+        check(abs(il_ - ib_).mean() > 0.8, f"foudre {s_}: sur un fond lumineux le visuel se voit encore (ecart moyen avec le fond seul)", f"{abs(il_ - ib_).mean():.2f}")
+    # ---- panique et autres modes : tous les styles s'effacent, rien ne s'affiche hors du mode Foudre
+    for s_ in new_styles:
+        rr_, _im, pp_ = styled(s_, n=10, kicks=3)
+        fbo_ = fbo_for(size)
+        rr_.draw(fbo_, size, quiet, dict(pp_, foudre_clear=1), clock[id(rr_)] + 0.05)
+        rr_.draw(fbo_, size, quiet, pp_, clock[id(rr_)] + 0.10)
+        after = read_target(ctx, fbo_, size).astype(int)
+        check(rr_.bolt.empty and rr_.mandala.empty and after.max() == 0, f"foudre {s_}: la panique efface le style (graphe, arbre et image)", f"{after.max()}")
+        rs_, _im2, _pp2 = styled(s_, n=10, kicks=3, strobe_kind="strobe")
+        check(abs(_im2 - ref).max() == 0, f"foudre {s_}: en mode Strobe rien n'est dessine")
 
 
 def check_bg_stochastic_tex() -> None:
@@ -21582,12 +21790,12 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure")
 
 
 SUITE = (
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
-    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
+    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",

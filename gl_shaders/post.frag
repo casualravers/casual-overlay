@@ -49,6 +49,9 @@ uniform float u_strobe_dark;    // seuil de luminosite : le strobe ne touche que
 uniform float u_foudre;       // foudre : intensite (0 = coupee, la texture n'est alors pas lue)
 uniform sampler2D u_foudre_tex;   // foudre : rubans additifs a demi-resolution, mipmaps construites (halo)
 uniform vec3 u_foudre_color;  // couleur du halo (le coeur est blanc)
+uniform float u_foudre_new;   // 1 = style de #399 (couleur par segment dans la texture, derriere le logo, lumiere et deformation du fond) ; 0 = Classic, compose comme avant
+uniform float u_foudre_glow;  // lueur de la respiration (1 = neutre)
+uniform float u_foudre_spill; // part de la lumiere et de la deformation qui agit sur le fond
 uniform float u_bg_level;     // master du fond : 0 = noir (logo seul), 1 = normal
 uniform float u_trans;          // transition de scene : progression 0 -> 1 (-1 = aucune)
 uniform float u_trans_kind;     // 0 = fondu enchaine, 1 = zoom avec aberration
@@ -714,6 +717,46 @@ vec3 hue_rotate(vec3 c, float a) {           // rotation autour de l'axe du gris
     return c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a));
 }
 
+// ---- Foudre, styles de #399 : la texture porte deja la couleur de chaque segment (teinte psychedelique) ; la lumiere agit sur le fond.
+float foudre_lum(vec2 uv, float lod) {
+    return dot(textureLod(u_foudre_tex, uv, lod).rgb, vec3(0.333));
+}
+vec2 foudre_disp(vec2 uv) {                                  // deformation du fond autour des branches : pente de la lueur, comme la lentille du halo
+    float e = 5.0 / u_res.y;
+    vec2 ex = vec2(e / (u_res.x / u_res.y), 0.0), ey = vec2(0.0, e);
+    vec2 g = vec2(foudre_lum(uv + ex, 3.0) - foudre_lum(uv - ex, 3.0), foudre_lum(uv + ey, 3.0) - foudre_lum(uv - ey, 3.0));
+    return -g * 0.045 * u_foudre_spill * u_foudre * vec2(1.0, u_res.x / u_res.y);
+}
+vec3 foudre_soft(vec2 uv, float lod) {                      // lecture adoucie d'un niveau de flou : 4 prises decalees cassent les carres des mipmaps
+    float d = exp2(lod) * 0.9 / u_res.y;
+    vec2 o = vec2(d / (u_res.x / u_res.y), d);
+    return 0.25 * (textureLod(u_foudre_tex, uv + o * vec2(1.0, 1.0), lod).rgb + textureLod(u_foudre_tex, uv + o * vec2(-1.0, 1.0), lod).rgb
+                 + textureLod(u_foudre_tex, uv + o * vec2(1.0, -1.0), lod).rgb + textureLod(u_foudre_tex, uv + o * vec2(-1.0, -1.0), lod).rgb);
+}
+vec3 foudre_ring(vec2 uv, float r_px) {                      // lueur large : 8 prises sur un cercle de r_px pixels, dans un niveau de flou doux (pas de carres : les gros mipmaps en montrent)
+    vec2 o = vec2(r_px / u_res.y / (u_res.x / u_res.y), r_px / u_res.y);
+    vec3 s = vec3(0.0);
+    for (int k = 0; k < 8; k++) {
+        float a = float(k) * 0.7853982;
+        s += textureLod(u_foudre_tex, uv + o * vec2(cos(a), sin(a)), 3.0).rgb;
+    }
+    return s * 0.125;
+}
+vec3 foudre_new(vec3 col) {
+    vec3 core = textureLod(u_foudre_tex, cuv, 0.0).rgb;
+    vec3 wide = 0.5 * (foudre_ring(cuv, 14.0) + foudre_ring(cuv, 34.0));
+    vec3 glow = (textureLod(u_foudre_tex, cuv, 2.0).rgb * 1.0 + foudre_soft(cuv, 3.0) * 1.4 + wide * 1.8) * u_foudre_glow;
+    vec3 raw = (core + glow) * u_foudre;
+    vec3 add = 1.0 - exp(-raw * 1.25);                                        // genou doux : jamais de blanc plein, la teinte reste
+    float bl = dot(col, vec3(0.299, 0.587, 0.114));
+    float on = clamp(dot(add, vec3(0.333)) * 1.6, 0.0, 1.0);                 // 0 loin des branches, 1 dessus
+    vec3 lit = col + wide * (3.0 * u_foudre_spill * u_foudre * u_foudre_glow);      // la lumiere deborde sur le fond (teintee comme les branches)
+    vec3 screen_ = 1.0 - (1.0 - lit) * (1.0 - min(add, vec3(0.98)));
+    float light_bg = smoothstep(0.55, 0.85, bl);                             // fond clair : un melange additif disparait, on assombrit et on teinte a la place
+    vec3 dark_ = lit * (1.0 - 0.6 * on) + clamp(add, 0.0, 1.0) * (0.55 * on);
+    return mix(screen_, dark_, light_bg);
+}
+
 void main() {
     cuv = drop_uv(comp_uv(v_uv, true));
     vec2 cuv_sym = cuv;
@@ -725,7 +768,9 @@ void main() {
         holo(cuv, disp, light, halo_cov);
     }
     // Fond et logo deformes chacun avec leurs reglages, puis logo pose par-dessus (alpha premultiplie).
+    if (u_foudre > 0.001 && u_foudre_new > 0.5 && u_foudre_spill > 0.001) disp += foudre_disp(cuv);       // foudre (#399) : le fond se deforme autour des branches
     vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
+    if (u_foudre > 0.001 && u_foudre_new > 0.5) col = foudre_new(col);                                       // foudre (#399) : derriere le logo
     if (u_layer_on > 0.5) {
         if (u_clogo > 0.5 && u_csym > 0.5) cuv = drop_uv(comp_uv(v_uv, false));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
         vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo);
@@ -742,7 +787,7 @@ void main() {
     if (u_trail > 0.001) {                                  // trainee : l'image precedente (finale) s'estompe de u_trail par image
         col = max(col, texture(u_prev, gl_FragCoord.xy / u_res).rgb * u_trail);
     }
-    if (u_foudre > 0.001) {                                 // foudre : coeur blanc + halo tire des mipmaps, ajout doux plafonne (jamais de blanc plein ecran)
+    if (u_foudre > 0.001 && u_foudre_new < 0.5) {            // foudre Classic : coeur blanc + halo tire des mipmaps, ajout doux plafonne (jamais de blanc plein ecran)
         vec3 core = textureLod(u_foudre_tex, cuv, 0.0).rgb;
         float halo = dot(textureLod(u_foudre_tex, cuv, 2.0).rgb, vec3(0.333)) * 2.0 + dot(textureLod(u_foudre_tex, cuv, 4.0).rgb, vec3(0.333)) * 4.0;
         vec3 add = min((core + u_foudre_color * halo) * u_foudre, vec3(0.9));

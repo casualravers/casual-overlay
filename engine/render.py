@@ -22,7 +22,11 @@ from core.pulse import cycle_seconds, swell as pulse_swell
 from core import strobe_auto as core_strobe
 from core.strobe_auto import StrobeBrain
 from core.automation import FX_EFFECTS
-from core.foudre import MAX_PULSES, MAX_SEGMENTS, W_TRUNK, Lightning, phase_ceiling
+from core import foudre_styles as fstyles
+from core.foudre import MAX_PULSES, MAX_SEGMENTS, W_TRUNK, Lightning, contour_roots, phase_ceiling
+from core.foudre_breath import NEUTRAL as BREATH_NEUTRAL
+from core.fractal import Mandala
+from core.foudre_breath import Breather
 from core.controls import STROBE_COOLDOWN_S, STROBE_FLASH_S, StrobeLimiter, _unit, build_flash_s, build_strobe_hz, effective_tempo, spectral_hue
 from core.params import DEFAULT_PARAMS, FX_NAMES
 from core import reaction
@@ -383,6 +387,7 @@ def logo_layout(width: int, height: int, aspect: float, scale: float, pos: tuple
     return cx, cy, hw, hh
 
 
+MAX_RIBBONS = 8192       # rubans de la foudre au plus (le graphe en a MAX_SEGMENTS ; le Mandala replique son arbre 12 fois)
 HOLO_DOWNSCALE = 4      # le champ du halo holographique est calcule a 1/4 de la resolution de l'ecran
 STO_FIELD_DOWNSCALE = 4  # le champ du stochastique aussi (#229) : il est lisse a l'echelle des points
 
@@ -530,11 +535,17 @@ class Renderer:
         self.holo_jfa_fbo: list = []
         self.holo_jfa_prog = self.holo_jfa_vao = None
         self.holo_legacy_prog = self.holo_legacy_vao = None     # halo d'origine (#291) : l'ancien champ par mipmaps, avant le jump flooding
+        self.breather = Breather()                  # respiration de la foudre avec la musique (#399, core/foudre_breath.py)
+        self.bar_pos = None                         # position musicale en temps (BarClock.b), posee par la boucle de rendu ; None sans
+        self.breath = BREATH_NEUTRAL
+        self.mandala = Mandala()                   # style Mandala de la foudre (#399, core/fractal.py)
         self.bolt = Lightning(1)                   # mode Foudre du strobe (core/foudre.py) : arbre de lumiere declenche par les kicks
         self._new_kicks, self._fired_seen = 0, 0   # kicks vus a cette image, eclairs du strobe deja traduits en decharges
         self._drop_seen = self._clear_seen = None  # compteurs foudre_drop / foudre_clear deja vus (None : pas encore lus)
         self.foudre_tex = self.foudre_fbo = self.foudre_prog = self.foudre_vao = None
-        self.foudre_vbo = ctx.buffer(reserve=MAX_SEGMENTS * 6 * 9 * 4)       # 6 sommets par segment, 9 flottants par sommet
+        self.foudre_veins_prog = self.foudre_veins_vao = None
+        self.foudre_center = (0.0, 0.0)            # centre du logo dans le repere de la foudre (Veins)
+        self.foudre_vbo = ctx.buffer(reserve=MAX_RIBBONS * 6 * 9 * 4)        # 6 sommets par segment, 9 flottants par sommet (Mandala : 12 copies de l'arbre, plus de segments que le graphe)
         self.reload_shaders()
 
     def set_logo(self, logo_rgba, path: str = "", kind: str = "image") -> None:
@@ -705,12 +716,15 @@ class Renderer:
             holo_jfa = make_program(self.ctx, vert, self._read("holo_jfa.frag"))
             holo_legacy = make_program(self.ctx, vert, self._read("holo_legacy.frag"))
             foudre = make_program(self.ctx, self._read("foudre.vert"), self._read("foudre.frag"))
+            foudre_veins = make_program(self.ctx, vert, self._read("foudre_veins.frag"))
             sto_field = make_program(self.ctx, vert, self._read("sto_field.frag"))
         except Exception as exc:
             raise ShaderError(str(exc)) from exc
         self.scene_prog, self.post_prog, self.holo_prog, self.foudre_prog = scene, post, holo, foudre
         self.sto_field_prog = sto_field                 # champ du stochastique (#229), une passe par image
         self.sto_field_vao = self.ctx.vertex_array(sto_field, [(self.vbo, "2f", "in_pos")])
+        self.foudre_veins_prog = foudre_veins                    # foudre, style Veins (#399) : veines procedurales plein ecran
+        self.foudre_veins_vao = self.ctx.vertex_array(foudre_veins, [(self.vbo, "2f", "in_pos")])
         self.foudre_vao = self.ctx.vertex_array(foudre, [(self.foudre_vbo, "2f 2f 1f 1f 1f 1f 1f", "in_ctr", "in_off", "in_across", "in_vig", "in_dist", "in_fine", "in_cov")])
         self.scene_vao = self.ctx.vertex_array(scene, [(self.vbo, "2f", "in_pos")])
         self.post_vao = self.ctx.vertex_array(post, [(self.vbo, "2f", "in_pos")])
@@ -974,20 +988,69 @@ class Renderer:
         user = min(max(float(p.get("strobe_dark", 0.15)), 0.05), 1.0)
         return min(user, self._strobe_auto_dark) if self._strobe_auto_now else user
 
-    def _draw_bolt(self, p: dict, size: tuple[int, int], bass: float, high: float, t: float) -> bool:
+    def _draw_veins(self, p: dict, size: tuple[int, int], bass: float, high: float, src) -> bool:
+        """Foudre, style Veins (#399) : un shader plein ecran a demi-resolution ecrit les veines dans la meme texture que les rubans (additif), puis ses mipmaps."""
+        if src.empty:
+            return False
+        prog = self.foudre_veins_prog
+        self._set(prog, "u_aspect", size[0] / max(size[1], 1))
+        self._set(prog, "u_time", float(src.now))
+        self._set(prog, "u_reveal", float(src.reveal) * float(self.breath.bright) ** 0.5)
+        self._set(prog, "u_bass", float(bass))
+        self._set(prog, "u_high", float(high))
+        self._set(prog, "u_psy", float(p["foudre_psy"]))
+        self._set(prog, "u_color", hex_to_rgb(str(p["foudre_color"])))
+        self._set(prog, "u_center", tuple(float(v) for v in self.foudre_center))
+        if "u_pulse" in prog:
+            waves = (src.pulses() + [(0.0, 0.0)] * MAX_PULSES)[:MAX_PULSES]
+            prog["u_pulse"].write(np.array(waves, dtype="f4").tobytes())
+        self.foudre_fbo.viewport = (0, 0) + tuple(self.foudre_tex.size)
+        self.foudre_fbo.use()
+        self.foudre_fbo.clear(0.0, 0.0, 0.0, 0.0)
+        self.ctx.enable(moderngl.BLEND)
+        self.ctx.blend_func = moderngl.ONE, moderngl.ONE
+        self.foudre_veins_vao.render(moderngl.TRIANGLE_STRIP)
+        self.ctx.disable(moderngl.BLEND)
+        self.foudre_tex.build_mipmaps()
+        return True
+
+    @staticmethod
+    def _fold_sectors(arr, fold: int, mirror: bool):
+        """Symetrie du Mandala : `arr` (n, 7) = (x0, y0, x1, y1, largeur, vigueur, distance) d'un secteur ; rend les `fold` rotations (et leurs miroirs) empilees."""
+        copies = []
+        for k in range(max(int(fold), 1)):
+            th = k * 2.0 * math.pi / max(int(fold), 1)
+            c, s = math.cos(th), math.sin(th)
+            for flip in ((1.0, -1.0) if mirror else (1.0,)):
+                out = arr.copy()
+                for i in (0, 2):
+                    x, y = arr[:, i] * flip, arr[:, i + 1]
+                    out[:, i], out[:, i + 1] = x * c - y * s, x * s + y * c
+                copies.append(out)
+        return np.concatenate(copies, axis=0)
+
+    def _draw_bolt(self, p: dict, size: tuple[int, int], bass: float, high: float, t: float, src=None) -> bool:
         """Foudre : ecrit le reseau (segments de `bolt.segments()`) en rubans additifs dans la texture demi-resolution, puis ses mipmaps (halo).
         L'intensite (vigueur, ondes, basses, aigus) est calculee par le shader de sommets : ici seulement la geometrie et ses attributs.
         Rend faux s'il n'y a rien a composer. Le framebuffer de sortie est a rebinder par l'appelant."""
-        segs = self.bolt.segments()
+        src = src if src is not None else self.bolt
+        if str(p["foudre_style"]) == "veins":
+            return self._draw_veins(p, size, bass, high, src)
+        segs = src.segments()
         if not segs:
             return False
-        arr = np.asarray(segs, dtype="f4")[:MAX_SEGMENTS]
+        arr = np.asarray(segs, dtype="f4")
+        if src is self.mandala:                                    # Mandala : un secteur de l'arbre, replique `fold` fois (tourne) avec son miroir
+            arr = self._fold_sectors(arr, src.fold, src.mirror)
+        arr = arr[:MAX_RIBBONS]
         n = len(arr)
         a, b = arr[:, 0:2], arr[:, 2:4]
         d = b - a
         tan = d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None]
         nrm = np.stack([-tan[:, 1], tan[:, 0]], axis=1)
-        half = np.maximum(arr[:, 4:5] * 0.5, 1.0 / max(self.foudre_tex.size[1], 1))        # au moins un texel de demi-largeur
+        style = str(p["foudre_style"])
+        wk = fstyles.width_k(style) * self.breath.width if not fstyles.is_classic(style) else 1.0       # epaisseur du style x respiration (Classic : 1, inchange)
+        half = np.maximum(arr[:, 4:5] * 0.5 * wk, 1.0 / max(self.foudre_tex.size[1], 1))        # au moins un texel de demi-largeur
         cov = np.clip(arr[:, 4:5] * 0.5 / half, 0.35, 1.0)                                  # couverture : un ruban elargi garde de l'intensite (plancher : les brindilles restent visibles)
         fine = 1.0 - np.minimum(1.0, arr[:, 4:5] / W_TRUNK)
         ctr = np.stack([a, a, b, a, b, b], axis=1)                                          # (n, 6, 2) : deux triangles par segment, bouts prolonges d'une demi-largeur
@@ -1002,8 +1065,12 @@ class Renderer:
         self._set(prog, "u_time", float(t))
         self._set(prog, "u_bass", float(bass))
         self._set(prog, "u_high", float(high))
+        classic = fstyles.is_classic(style)
+        self._set(prog, "u_psy", 0.0 if classic else float(p["foudre_psy"]))
+        self._set(prog, "u_bright", float(self.breath.bright) * fstyles.bright_k(style))
+        self._set(prog, "u_scale", float(self.breath.scale))
         if "u_pulse" in prog:
-            waves = (self.bolt.pulses() + [(0.0, 0.0)] * MAX_PULSES)[:MAX_PULSES]
+            waves = (src.pulses() + [(0.0, 0.0)] * MAX_PULSES)[:MAX_PULSES]
             prog["u_pulse"].write(np.array(waves, dtype="f4").tobytes())
         self.foudre_fbo.viewport = (0, 0) + tuple(self.foudre_tex.size)
         self.foudre_fbo.use()
@@ -1686,17 +1753,32 @@ class Renderer:
             self._drop_seen, self._clear_seen = drops, clears
         if clears != self._clear_seen:                # la panique vide la foudre dans les deux modes (sinon l'arbre reapparaitrait au retour en mode Foudre)
             self.bolt.clear()
+            self.mandala.clear()
         if p["strobe_kind"] == "foudre":
             fired = self.strobe_fired - self._fired_seen
             kicks = 0 if float(p["react_master"]) <= 0.001 else self._new_kicks + fired
             if drops != self._drop_seen:
                 self.bolt.drop()
+                self.mandala.drop()
             hold = float(p["strobe_on"]) >= 0.5 and p["strobe_mode"] == "manual"
+            style = str(p["foudre_style"])
             self.bolt.configure(width / max(height, 1), float(p["foudre_reach"]))
-            self.bolt.update(raw_dt, kicks, phase_ceiling(phase_name, build), hold, tempo, high)
-            bolt_on = self._draw_bolt(p, size, bass, high, t)
+            self.foudre_center = ((rect[0] - 0.5) * width / max(height, 1), 0.5 - rect[1]) if self.has_logo else (0.0, 0.0)
+            self.bolt.roots = contour_roots(rect[0], rect[1], rect[2], rect[3], width / max(height, 1)) if style == "wrap" and self.has_logo else None      # Wrap : les racines partent du contour du logo
+            ceil_ = phase_ceiling(phase_name, build)
+            if style in ("mandala", "veins"):                        # Mandala (son arbre) et Veins (sa machine d'energie) : le graphe s'eteint seul
+                self.mandala.configure(width / max(height, 1), float(p["foudre_reach"]))
+                self.mandala.update(raw_dt, kicks, ceil_, hold, tempo, high)
+                self.bolt.update(raw_dt, ceiling=0.0)
+            else:
+                self.bolt.update(raw_dt, kicks, ceil_, hold, tempo * fstyles.growth_k(style), high)
+                self.mandala.update(raw_dt, ceiling=0.0)
+            # Respiration (#399) : les nouveaux styles seulement ; Classic reste neutre (image pour image comme avant)
+            self.breath = BREATH_NEUTRAL if fstyles.is_classic(style) else self.breather.update(raw_dt, bass, self.bar_pos, state.get("since_beat"), float(p["foudre_breath"]))
+            bolt_on = self._draw_bolt(p, size, bass, high, t, self.mandala if style in ("mandala", "veins") else self.bolt)
         else:
             self.bolt.update(raw_dt, ceiling=0.0)     # hors mode Foudre : le reseau en cours s'eteint seul
+            self.mandala.update(raw_dt, ceiling=0.0)
         self._fired_seen, self._drop_seen, self._clear_seen = self.strobe_fired, drops, clears
 
         # Passe 2 : post-traitement de chaque couche avec ses effets, logo par-dessus, vers la cible.
@@ -1739,6 +1821,9 @@ class Renderer:
         self._set(pp, "u_strobe_dark", self._dark_threshold(p))
         self._set(pp, "u_foudre", _unit(p["foudre_amount"], 0.0, 1.5) if bolt_on else 0.0)
         self._set(pp, "u_foudre_tex", 7)
+        self._set(pp, "u_foudre_new", 0.0 if fstyles.is_classic(str(p["foudre_style"])) else 1.0)      # styles de #399 : composes derriere le logo, avec lumiere et deformation du fond
+        self._set(pp, "u_foudre_glow", float(self.breath.glow) * fstyles.glow_k(str(p["foudre_style"])))
+        self._set(pp, "u_foudre_spill", float(p["foudre_spill"]))
         self._set(pp, "u_foudre_color", hex_to_rgb(str(p["foudre_color"])))
         self._set(pp, "u_hue", math.radians(hue_deg) + float(dv.hue))
         self._set(pp, "u_bg_level", bg_level)
