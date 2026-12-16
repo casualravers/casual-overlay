@@ -12434,29 +12434,29 @@ def check_routage_gui() -> None:
         idx = [i for i in range(menu.index("end") + 1) if menu.type(i) == "radiobutton" and menu.entrycget(i, "label") == rt.menu_label("basses")]
         menu.invoke(idx[0])
         root.update_idletasks()
-        check(params["rt_bg_wobble"] == "basses" and tab_pill.cget("text") == "Basses" and pill.cget("text") == "Basses",
+        check(params["rt_bg_wobble"] == "basses" and tab_pill.cget("text") == "Bass" and pill.cget("text") == "Bass",
               "routage gui: choisir Basses par la pastille ecrit le reglage et met a jour la ligne de l'onglet", str((params["rt_bg_wobble"], tab_pill.cget("text"))))
         ui.vars("bg_wobble")[1].set(0.5)                       # le curseur de l'onglet
         root.update_idletasks()
-        check(pill.cget("text") == "Basses 50 %" and params["rg_bg_wobble"] == 0.5, "routage gui: le dosage de l'onglet se lit sur la pastille", pill.cget("text"))
+        check(pill.cget("text") == "Bass 50 %" and params["rg_bg_wobble"] == 0.5, "routage gui: le dosage de l'onglet se lit sur la pastille", pill.cget("text"))
         c.synced["rt_bg_wobble"].set("snare")                   # ce que fait l'application d'une scene (sync des variables liees)
         c.synced["rg_bg_wobble"].set(1.5)
         root.update_idletasks()
-        check(pill.cget("text") == "Caisse claire 150 %" and tab_pill.cget("text") == "Caisse claire 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
+        check(pill.cget("text") == "Snare 150 %" and tab_pill.cget("text") == "Snare 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
         check((pill.winfo_reqwidth(), tab_pill.winfo_reqwidth()) == w0, "routage gui: la pastille garde sa largeur quand son texte change (rien ne bouge)", str((w0, pill.winfo_reqwidth())))
         check(pill.cget("bg") == theme_overlay() and ui.rows["bg_chroma"]["pill"].cget("bg") != theme_overlay(), "routage gui: ligne reglee a l'accent, ligne par defaut neutre")
         resets = sorted((w for w in tab.grid_slaves() if w.winfo_class() == "Button" and w.cget("text") == "Reset all"),
                         key=lambda w: int(w.grid_info()["row"]))
         resets[0].invoke()                                         # le bouton de la zone Fond (le premier pose)
         root.update_idletasks()
-        check(len(resets) == 3 and rt.is_default(params) and pill.cget("text") == "Comme le fond", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
+        check(len(resets) == 3 and rt.is_default(params) and pill.cget("text") == "Like background", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
         ui.refresh()
         check(ui.rows["bg_chroma"]["label"].cget("fg") != ui.rows["bg_wobble"]["label"].cget("fg"), "routage gui: effet coupe = ligne grisee (aberration coupee)")
-        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Follows background" and ui.rows["lg_pulse"]["pill"].cget("text") == "Comme le logo",
+        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Follows background" and ui.rows["lg_pulse"]["pill"].cget("text") == "Like logo",
               "routage gui: logo lie, ses effets du shader disent « Suit le fond » (pas ses reactions)")
         params["fx_link"] = 0.0
         ui.refresh()
-        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Comme le logo", "routage gui: logo delie, ses effets ont leur propre ligne")
+        check(ui.rows["lg_wobble"]["pill"].cget("text") == "Like logo", "routage gui: logo delie, ses effets ont leur propre ligne")
         params["fx_link"] = 1.0
         status["routes_now"] = {"bg_glitch": ("aigus", 0.5)}
         ui.refresh()
