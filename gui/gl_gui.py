@@ -38,7 +38,6 @@ import threading
 import time
 import traceback
 import types
-import weakref
 import tkinter as tk
 from pathlib import Path
 from tkinter import colorchooser, ttk
@@ -93,24 +92,32 @@ class Zone:
     def __init__(self, parent, label_col: int = 0, ctrl_col: int = 1, first_row: int = 0):
         self.parent, self.label_col, self.ctrl_col = parent, label_col, ctrl_col
         self.row = first_row
-        _ZONES.add(self)
+        _ZONES.append(self)
 
     def next_row(self) -> int:
         self.row += 1
         return self.row - 1
 
 
-_ZONES: "weakref.WeakSet[Zone]" = weakref.WeakSet()       # #409 : toutes les zones, pour aligner leurs colonnes de controles page par page
+_ZONES: "list[Zone]" = []       # #409 : toutes les zones (liste forte : rien d'autre ne les garde en vie), pour aligner leurs colonnes de controles page par page
 
 
 def _page_of(widget):
-    """Le cadre de page d'une zone : l'ancetre direct d'un onglet (`TNotebook`) ou d'une zone defilante (`Canvas`)."""
+    """L'onglet (page d'un `TNotebook`) qui contient une zone, quel que soit le nombre de cadres et de zones defilantes entre les deux ; None hors d'un onglet."""
     w = widget
-    while True:
+    while w is not None:
         m = getattr(w, "master", None)
-        if m is None or m.winfo_class() in ("TNotebook", "Canvas"):
+        if m is not None and m.winfo_class() == "TNotebook":
             return w
         w = m
+    return None
+
+
+def _alive(widget) -> bool:
+    try:
+        return bool(widget.winfo_exists())
+    except tk.TclError:
+        return False
 
 
 def zone_ctrl_x(z: "Zone") -> int | None:
@@ -126,10 +133,14 @@ def zone_ctrl_x(z: "Zone") -> int | None:
 def zone_columns_report() -> dict:
     """Par page, l'abscisse ecran de la colonne des controles de chaque zone affichee : {page: [(zone, x), ...]} (le releve du test d'alignement, #409)."""
     pages: dict = {}
+    _ZONES[:] = [z for z in _ZONES if _alive(z.parent)]            # une fenetre reconstruite (bascule de mode) laisse des zones detruites : on les oublie
     for z in list(_ZONES):
+        page = _page_of(z.parent)
+        if page is None:
+            continue                                                    # seuls les onglets de l'overlay (pas les barres de presets)
         x = zone_ctrl_x(z)
         if x is not None:
-            pages.setdefault(str(_page_of(z.parent)), []).append((z, x))
+            pages.setdefault(str(page), []).append((z, x))
     return pages
 
 

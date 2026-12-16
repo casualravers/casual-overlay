@@ -1033,6 +1033,8 @@ def check_gui() -> None:
             # #409 : dans chaque onglet, la colonne des controles de toutes les zones commence a la meme abscisse (a 1 px pres)
             nb_ = c["notebook"]
             sel_ = nb_.index("current")
+            link_ = c["link_var"].get()
+            c["link_var"].set(0)                        # les deux blocs d'effets (fond et logo) sont affiches
             spread_ = []
             for i_ in range(nb_.index("end")):
                 nb_.select(i_)
@@ -1043,6 +1045,7 @@ def check_gui() -> None:
                     if len(xs_) > 1 and max(xs_) - min(xs_) > 1:
                         spread_.append((nb_.tab(i_, "text"), sorted(xs_)))
             nb_.select(sel_)
+            c["link_var"].set(link_)
             out["zone_spread"] = spread_
             out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
