@@ -43,6 +43,7 @@ from pathlib import Path
 from tkinter import colorchooser, ttk
 
 import audio2wave_gl as gl
+from core import automation as core_automation
 from core import faderscale as fader_math
 from core import response
 from engine import window as window_engine
@@ -1348,6 +1349,73 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 scale.bind_auto(automation.state[key]["enabled"], check.invoke, edit=lambda: automation.open_editor(key))
                 holder.grid_remove()           # #409 : plus de « ~ » ni de « ∿ » a cote du curseur : le rectangle de la valeur ouvre l'editeur (clic), un double-clic coupe l'automation
 
+    switch_borders: dict[str, skin.SwitchBorder] = {}
+
+    def add_switch_auto(check: tk.Checkbutton, key: str, var: tk.Variable) -> None:
+        """Automation d'une CASE A COCHER de rendu (#398, `SWITCH_KEYS`) : la courbe l'allume (>= 50 %) et l'eteint.
+        - clic droit : menu (creer / modifier / couper / reprendre / retirer) ; creer ouvre l'editeur de courbe, avec un creneau de depart ;
+        - un clic (ou espace) sur une case pilotee COUPE l'automation (la courbe est gardee) : la main et l'automation ne se battent jamais ;
+        - une bordure d'1 px a 1 px de la case clignote tant que l'automation est active (`skin.SwitchBorder`, couleur de la zone)."""
+        label, lo, hi = gl.AUTOMATION_SPECS[key][:3]
+        holder = tk.Frame(check.master)                  # jamais pose dans une grille : il ne porte que l'etat de l'automation (la case « ~ » masquee)
+        automation.register(holder, key, label, lo, hi)
+        auto_vars[key] = var
+        enabled = automation.state[key]["enabled"]
+        border = skin.SwitchBorder(check, zone_color(check))
+        switch_borders[key] = border
+        used = [bool(enabled.get())]                     # une automation deja creee (meme coupee) se REPREND ; sinon on la cree
+
+        def on_enabled(*_a) -> None:
+            used[0] = used[0] or bool(enabled.get())
+            border.set_active(bool(enabled.get()))
+
+        enabled.trace_add("write", on_enabled)
+        border.set_active(bool(enabled.get()))
+        check._switch_auto_key = key
+        check.bind("<Map>", lambda _e: border.refresh(), add="+")
+
+        def cut(_event=None) -> None:
+            if enabled.get():
+                enabled.set(False)
+                sync_automation_now()                    # le moteur doit voir la coupure AVANT que le clic ne change la case
+
+        check.bind("<Button-1>", cut, add="+")
+        check.bind("<space>", cut, add="+")
+
+        def create() -> None:
+            enabled.set(True)
+            sync_automation_now()
+            automation.open_editor(key)
+
+        def toggle() -> None:
+            enabled.set(not enabled.get())
+            sync_automation_now()
+
+        def remove() -> None:
+            default = gl.default_automation()[key]
+            automation.apply({key: {"enabled": False, "points": list(default["points"]), "period": default["period"], "v": default["v"]}})
+            enabled.set(False)
+            used[0] = False
+            sync_automation_now()
+
+        def popup(event) -> str:
+            menu = tk.Menu(check, tearoff=0)
+            pristine = list(automation.state[key]["points"]) == list(gl.default_automation()[key]["points"]) and not used[0]
+            if enabled.get():
+                menu.add_command(label="Edit automation...", command=lambda: automation.open_editor(key))
+                menu.add_command(label="Cut automation", command=toggle)
+            else:
+                menu.add_command(label="Create automation..." if pristine else "Edit automation...", command=create if pristine else lambda: automation.open_editor(key))
+                if not pristine:
+                    menu.add_command(label="Resume automation", command=toggle)
+            if enabled.get() or not pristine:
+                menu.add_separator()
+                menu.add_command(label="Remove automation", command=remove)
+            menu.tk_popup(event.x_root, event.y_root)
+            return "break"
+
+        check.bind("<Button-3>", popup, add="+")
+
     def compact_scale(parent, lo: float, hi: float, step: float, var: tk.Variable, length: int = 120, curve: float = 1.0, default: float | None = None) -> tk.Frame:
         """Curseur dont la valeur s'affiche A COTE (et non au-dessus): une ligne fait ~22 px de moins,
         ce qui garde la fenetre sous la hauteur d'un ecran 1080 p meme avec le bloc motif ouvert.
@@ -1499,6 +1567,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     overlay_store, overlay_var, preset_msg = overlay_presets["book"], overlay_presets["var"], overlay_presets["msg"]
     overlay_menu, save_name_var = overlay_presets["menu"], overlay_presets["save_var"]
     gui_fond_ctl = gui_fond.install(types.SimpleNamespace(
+        add_switch_auto=add_switch_auto,
         ROW_PADX=ROW_PADX,
         ROW_PADY=ROW_PADY,
         Tooltip=Tooltip,
@@ -1607,6 +1676,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
 
     # ---- colonne B : LOGO
     gui_logo_ctl = gui_logo.install(types.SimpleNamespace(
+        add_switch_auto=add_switch_auto,
         routing=routing_ui,
         ROW_PADX=ROW_PADX,
         ROW_PADY=ROW_PADY,
@@ -2664,7 +2734,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                     try:
                         value = round(float(gl.get_param(params, key)), 3)
                         if follow_gate.changed(key, value):
-                            var.set(value)
+                            var.set((1 if value >= 0.5 else 0) if key in core_automation.SWITCH_KEYS else value)      # une case (#398) ne prend que 0 ou 1
                     except (tk.TclError, ValueError):
                         pass
 

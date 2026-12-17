@@ -30,6 +30,7 @@ def install(c):
     a2w = c.a2w
     add_label = c.add_label
     add_section_title = c.add_section_title
+    add_switch_auto = c.add_switch_auto
     add_separator = c.add_separator
     add_slider = c.add_slider
     bind_param = c.bind_param
@@ -273,7 +274,8 @@ def install(c):
         row.grid(row=tz.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
         check = tk.Checkbutton(row, text=label, variable=var)
         check.pack(side="left")
-        Tooltip(check, tip)
+        Tooltip(check, tip + " Clic droit : creer une automation (la bordure clignote quand elle est active ; un clic sur la case la coupe).")
+        add_switch_auto(check, key, var)                    # automation de la case (#398)
         for args in sliders:
             param_slider(tz, *args)
         return var
@@ -307,7 +309,8 @@ def install(c):
     clear_check = tk.Checkbutton(clear_row, text="Lettres transparentes (bords seuls)", variable=clear_var)
     clear_check.pack(side="left")
     Tooltip(clear_check, "Avec le remplissage : l'interieur des lettres est transparent (on garde le bord) et la colonisation les remplit. "
-                         "Decochee : les lettres restent pleines et la colonisation les assombrit.")
+                         "Decochee : les lettres restent pleines et la colonisation les assombrit. Clic droit : creer une automation (la bordure clignote quand elle est active ; un clic sur la case la coupe).")
+    add_switch_auto(clear_check, "text_fill_clear", clear_var)
     # ---- source video (logo anime)
     r = vz.next_row()
     add_label(vz, "Fichier", r, "Video ou GIF lu en boucle. Pour un logo detoure: WebM VP9 avec alpha, "
