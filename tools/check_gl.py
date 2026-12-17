@@ -1687,6 +1687,7 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
@@ -9527,6 +9528,10 @@ def gui_expand_steps(c, s, out) -> None:
     rb["Strobe"].invoke()
     root.update()
     in_strobe = (params["strobe_kind"] == "strobe", st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    lv = ui.get("folds") or {}
+    out["x_live_folds"] = (sorted(k for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning"))) == sorted(["Build and Drop", "Strobe", ui_name("fx.lightning")]),
+                           lv.get("Build and Drop", {}).get("open"), bool(lv.get(ui_name("fx.lightning") if params["strobe_kind"] == "foudre" else "Strobe", {}).get("open")),
+                           all(lv[k]["body"].winfo_manager() == "grid" for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning")) and lv[k]["open"]))
     out["x_foudre_ui"] = in_foudre + values + in_strobe + (rb["Strobe"].winfo_rooty() < ui["strobe"].winfo_rooty(), ui["strobe"].cget("text").startswith("Strobe"))
     ui["foudre_color"].set("#3a7bff")
     ui["tabs"][0].select(0)
@@ -11150,7 +11155,8 @@ def gui_look_steps(c, s, out) -> None:
     res["tabs"] = (names.count("Look"), "Shape" in names, "Color" in names)
     tabs.select(names.index("Look"))
     root.update()
-    folds = ui.get("folds") or {}
+    live_folds = ("Build and Drop", "Strobe", ui_name("fx.lightning"))                    # sections de l'onglet Live (#454) : meme registre, autre onglet
+    folds = {k: v for k, v in (ui.get("folds") or {}).items() if k not in live_folds}
     res["titles"] = sorted(folds)
     res["defaults"] = {k: v["open"] for k, v in folds.items()}
     if not folds:

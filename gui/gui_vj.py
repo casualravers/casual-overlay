@@ -171,6 +171,12 @@ def install(c):
     def sync_kind() -> None:
         """Mode Foudre : ses reglages sont actifs et « Sombre » est grise ; mode Strobe : l'inverse (jamais retires : la mise en page ne bouge pas)."""
         foudre = params.get("strobe_kind") == "foudre"
+        sec = vj_ui.get("folds", {}).get(ui_name("fx.lightning") if foudre else "Strobe")
+        if sec is not None and not sec["open"]:                  # #454 : choisir un mode ouvre sa section
+            try:
+                sec["head"].invoke()
+            except tk.TclError:
+                pass
         for key, on in (("foudre_widgets", foudre), ("strobe_widgets", not foudre)):
             for w in vj_ui.get(key, []):
                 try:
@@ -765,105 +771,135 @@ def install(c):
 
         # ---- Live : strobe, verrou, montee / drop
         def fill_1(f) -> None:
+            """Trois sections repliables (#454), regroupees par fonction : Build and Drop, Strobe, Lightning. La section du mode actif est ouverte ; Lightning est grisee
+            (jamais retiree : rien ne se decale) quand le mode est Strobe."""
             params["strobe_mode"] = "manual"              # plus de choix de mode : le bouton fait un eclair, « Strobe auto » decide seul
-            radios(f, "strobe_kind", (("Strobe", "strobe"), (ui_name("fx.lightning"), "foudre")), row=0, span=6, on_change=lambda: sync_kind(),
-                   tip="Ce que fait le strobe : des eclairs blancs (Strobe) ou un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie "
-                       "d'un kick a l'autre et s'eteint sans kick (Foudre). Le bouton, Strobe auto, la Montee et le Drop suivent le mode choisi.")
-            sb = button(f, strobe_text(), row=1, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))
-            vj_ui["strobe"] = sb
-            sb.bind("<ButtonPress-1>", lambda e: (gl.strobe_press(params), sb.configure(text=strobe_text())), add="+")
-            sb.bind("<ButtonRelease-1>", lambda e: (gl.strobe_release(params), sb.configure(text=strobe_text())), add="+")
-            Tooltip(sb, "Strobe : eclair blanc court a la demande, tant que c'est maintenu. Touche S dans la fenetre de rendu.")
-            toggle(f, "strobe_auto", "Strobe auto", "Le strobe decide seul quand eclairer, sans aucun reglage : jamais en silence, en ambiance ni en cassure ; "
-                                                    "un accent discret de temps en temps en groove (sur le « 1 » si la grille est connue, sinon sur une frappe des "
-                                                    "aigus) ; une cadence qui accelere pendant une montee ; un gros eclair au drop ; un eclair a chaque kick au pic. "
-                                                    "La montee et le drop partent aussi tout seuls (montee quand l'energie monte ou que les basses disparaissent, gros eclair au drop). "
-                                                    "Le limiteur de securite (10 eclairs par seconde, rafales de 8 s) reste applique.",
-                   row=1, column=3, columnspan=3, sticky="w", padx=6, pady=(3, 0))
-            slider(f, (3, 0), "build_time", "Duree", 2, 60, 1, 1.0, " s", 16, "Duree de la montee, en secondes : reactivite, strobe (de 0,5 a 16 Hz, lent au depart) et teinte montent sur cette duree, puis restent au maximum jusqu'au drop (bouton Drop, 2e appui sur Montee, ou drop detecte en mode Montee / drop auto).")
-            bb = button(f, build_text(), start_build, row=2, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))
-            vj_ui["build"] = bb
-            Tooltip(bb, "Montee : en quelques secondes, la reactivite, le strobe (de 0,5 a 16 Hz, lent au depart) et la teinte (jusqu'a +120 degres) montent progressivement. "
-                        "Un deuxieme appui (ou Drop) relache d'un coup : impact du Drop et retour aux reglages normaux.")
-            drop = button(f, "Drop", do_drop, row=2, column=3, sticky="w", padx=6, pady=(3, 0))
-            Tooltip(drop, "Drop : un impact qui change a chaque fois (onde de choc geante, coup de zoom, fracture, negatif ou implosion, jamais deux fois "
-                          "le meme de suite) + une rafale d'effets d'environ 1,5 s. Marche aussi sans montee en cours ; relache la montee s'il y en a une. "
-                          "Mode Foudre : pas de flash blanc, grande decharge a la place.")
-            slider(f, (6, 0), "drop_amount", "Drop", 0, 150, 5, 100.0, "%", 100,
-                   "Force de l'impact du Drop (0 % = aucun effet, 100 % = normal, jusqu'a 150 %). Double-clic sur le nom : retour a 100 %.")
-            sinfo = tk.Label(f, text="strobe auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
-            dark = slider(f, (4, 0), "strobe_dark", ui_name("fx.dark"), 5, 100, 5, 15.0, "%", 100,
-                          "Les eclairs ne blanchissent que les parties SOMBRES de l'image : seuil de luminosite (100 % = toute l'image, plus bas = seulement ce qui est plus "
-                          "sombre que ce seuil, les parties claires ne bougent pas). S'applique a tous les eclairs : le bouton, ceux de la montee et le strobe auto "
-                          "(dont l'accent discret de groove est deja limite a 50 %). Defaut 15 %. Double-clic sur le nom : retour a 15 %. Sans objet en mode Foudre.")
-            reach = slider(f, (3, 3), "foudre_reach", "Portee", 40, 150, 5, 100.0, "%", 100,
-                           "Foudre : jusqu'ou vont les branches (100 % = jusqu'au bord de l'image).")
-            amount = slider(f, (4, 3), "foudre_amount", "Intensite", 0, 150, 5, 100.0, "%", 70,
-                            "Foudre : intensite de la lumiere (le plafond reste sous le blanc plein ecran).")
-            crow = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
-            crow.grid(row=5, column=0, columnspan=6, sticky="w", padx=6, pady=(3, 0))
-            cname = tk.Label(crow, text="Couleur", width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
-            cname.pack(side="left")
-            cvar = tk.StringVar(value=str(params.get("foudre_color", "#3a7bff")))
-            vj_ui["foudre_color"] = cvar
-            def pick_color() -> None:
-                chosen = colorchooser.askcolor(color=params["foudre_color"], title="Couleur de la foudre")
-                if chosen and chosen[1]:
-                    cvar.set(chosen[1])
+            lightning_title = ui_name("fx.lightning")
 
-            swatch = skin.ColorChip(crow, cvar.get(), pick_color)         # pastille ronde (#422) : un clic ouvre le selecteur
-            swatch.pack(side="left")
-            Tooltip(swatch, "Couleur du halo de la foudre (le coeur est toujours blanc).")
-            centry = tk.Entry(crow, textvariable=cvar, width=8, font=("Segoe UI", 9))
-            centry.pack(side="left", padx=(6, 0))
+            def fill_build(b) -> None:
+                rowb = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
+                rowb.grid(row=0, column=0, columnspan=6, sticky="w")
+                bb = button(rowb, build_text(), start_build, row=0, column=0, sticky="w", padx=6, pady=(3, 0))
+                vj_ui["build"] = bb
+                Tooltip(bb, "Montee : en quelques secondes, la reactivite, le strobe (de 0,5 a 16 Hz, lent au depart) et la teinte (jusqu'a +120 degres) montent progressivement. "
+                            "Un deuxieme appui (ou Drop) relache d'un coup : impact du Drop et retour aux reglages normaux.")
+            
+                drop = button(rowb, "Drop", do_drop, row=0, column=1, sticky="w", padx=6, pady=(3, 0))
+                Tooltip(drop, "Drop : un impact qui change a chaque fois (onde de choc geante, coup de zoom, fracture, negatif ou implosion, jamais deux fois "
+                              "le meme de suite) + une rafale d'effets d'environ 1,5 s. Marche aussi sans montee en cours ; relache la montee s'il y en a une. "
+                              "Mode Foudre : pas de flash blanc, grande decharge a la place.")
+            
+                slider(b, (1, 0), "build_time", "Duree", 2, 60, 1, 1.0, " s", 16, "Duree de la montee, en secondes : reactivite, strobe (de 0,5 a 16 Hz, lent au depart) et teinte montent sur cette duree, puis restent au maximum jusqu'au drop (bouton Drop, 2e appui sur Montee, ou drop detecte en mode Montee / drop auto).")
+            
+                slider(b, (2, 0), "drop_amount", "Drop", 0, 150, 5, 100.0, "%", 100,
+                       "Force de l'impact du Drop (0 % = aucun effet, 100 % = normal, jusqu'a 150 %). Double-clic sur le nom : retour a 100 %.")
+            
 
-            def color_written(*_a) -> None:
-                text = cvar.get().strip().lstrip("#")
-                if len(text) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in text):             # seule une valeur complete est poussee
-                    params["foudre_color"] = "#" + text.lower()
-                    swatch.configure(bg=params["foudre_color"])
+            def fill_strobe(b) -> None:
+                radios(b, "strobe_kind", (("Strobe", "strobe"), (ui_name("fx.lightning"), "foudre")), row=0, span=6, on_change=lambda: sync_kind(),
+                       tip="Ce que fait le strobe : des eclairs blancs (Strobe) ou un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie "
+                           "d'un kick a l'autre et s'eteint sans kick (Foudre). Le bouton, Strobe auto, la Montee et le Drop suivent le mode choisi.")
+            
+                rowa = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
+                rowa.grid(row=1, column=0, columnspan=6, sticky="w")
+                sb = button(rowa, strobe_text(), row=0, column=0, sticky="w", padx=6, pady=(3, 0))
+                vj_ui["strobe"] = sb
+                sb.bind("<ButtonPress-1>", lambda e: (gl.strobe_press(params), sb.configure(text=strobe_text())), add="+")
+                sb.bind("<ButtonRelease-1>", lambda e: (gl.strobe_release(params), sb.configure(text=strobe_text())), add="+")
+                Tooltip(sb, "Strobe : eclair blanc court a la demande, tant que c'est maintenu. Touche S dans la fenetre de rendu.")
+            
+                toggle(rowa, "strobe_auto", "Strobe auto", "Le strobe decide seul quand eclairer, sans aucun reglage : jamais en silence, en ambiance ni en cassure ; "
+                                                        "un accent discret de temps en temps en groove (sur le « 1 » si la grille est connue, sinon sur une frappe des "
+                                                        "aigus) ; une cadence qui accelere pendant une montee ; un gros eclair au drop ; un eclair a chaque kick au pic. "
+                                                        "La montee et le drop partent aussi tout seuls (montee quand l'energie monte ou que les basses disparaissent, gros eclair au drop). "
+                                                        "Le limiteur de securite (10 eclairs par seconde, rafales de 8 s) reste applique.",
+                       row=0, column=1, sticky="w", padx=6, pady=(3, 0))
+            
+                dark = slider(b, (2, 0), "strobe_dark", ui_name("fx.dark"), 5, 100, 5, 15.0, "%", 100,
+                              "Les eclairs ne blanchissent que les parties SOMBRES de l'image : seuil de luminosite (100 % = toute l'image, plus bas = seulement ce qui est plus "
+                              "sombre que ce seuil, les parties claires ne bougent pas). S'applique a tous les eclairs : le bouton, ceux de la montee et le strobe auto "
+                              "(dont l'accent discret de groove est deja limite a 50 %). Defaut 15 %. Double-clic sur le nom : retour a 15 %. Sans objet en mode Foudre.")
+            
+                sinfo = tk.Label(b, text="strobe auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
+            
+                sinfo.grid(row=3, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
+                vj_ui["strobe_info"] = sinfo
+                Tooltip(sinfo, "Strobe auto : la raison de son dernier eclair (accent de groove, kick au pic, drop, montee...). Mode Foudre : profondeur et charge de l'arbre.")
+            
+                vj_ui["strobe_widgets"] = [*dark]
 
-            cvar.trace_add("write", color_written)
-            # ---- Style de la foudre (#399) : liste avec une vignette par style (comme la liste « Champ » du stochastique), puis psychedelique, respiration, lumiere sur le fond
-            srow = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
-            srow.grid(row=8, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
-            sname = tk.Label(srow, text="Style", width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
-            sname.pack(side="left")
-            svar = tk.StringVar(value=str(params.get("foudre_style", foudre_styles.DEFAULT)))
-            vars_["foudre_style"] = svar
-            icons_ = {v: _foudre_icon(srow, v) for v in foudre_styles.VALUES}
-            with_icons = all(icons_.values())
-            smb = tk.Menubutton(srow, relief="flat", borderwidth=0, highlightthickness=0, anchor="w", compound="left", padx=6, pady=2, indicatoron=0, cursor="hand2",
-                                bg=a2w.GUI_BG, fg=a2w.GUI_FG, activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG,
-                                width=FOUDRE_MENU_PX if with_icons else FOUDRE_MENU_CHARS)
-            smb._noskin = True                                  # dessinee ici (le skin en ferait un champ de liste sans image)
-            smenu = tk.Menu(smb, tearoff=0)
-            for value, lab, _i, _d in foudre_styles.STYLES:
-                extra = {"image": icons_[value], "compound": "left"} if with_icons else {}
-                smenu.add_radiobutton(label=f"  {lab}", value=value, variable=svar, **extra)
-            smb.configure(menu=smenu)
+            def fill_lightning(b) -> None:
+                reach = slider(b, (2, 0), "foudre_reach", "Portee", 40, 150, 5, 100.0, "%", 100,
+                               "Foudre : jusqu'ou vont les branches (100 % = jusqu'au bord de l'image).")
+                amount = slider(b, (3, 0), "foudre_amount", "Intensite", 0, 150, 5, 100.0, "%", 70,
+                                "Foudre : intensite de la lumiere (le plafond reste sous le blanc plein ecran).")
+                crow = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
+                crow.grid(row=1, column=0, columnspan=6, sticky="w", padx=6, pady=(3, 0))
+                cname = tk.Label(crow, text="Couleur", width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
+                cname.pack(side="left")
+                cvar = tk.StringVar(value=str(params.get("foudre_color", "#3a7bff")))
+                vj_ui["foudre_color"] = cvar
+                def pick_color() -> None:
+                    chosen = colorchooser.askcolor(color=params["foudre_color"], title="Couleur de la foudre")
+                    if chosen and chosen[1]:
+                        cvar.set(chosen[1])
 
-            def style_shown(*_a) -> None:
-                value = svar.get()
-                params["foudre_style"] = value if value in foudre_styles.VALUES else foudre_styles.DEFAULT
-                smb.configure(text=f"  {foudre_styles.label(value)}  \u25be", image=(icons_.get(value) or "") if with_icons else "")
-            svar.trace_add("write", style_shown)
-            style_shown()
-            smb.pack(side="left", padx=4)
-            smb._tip_text = "Style de la foudre : " + " ; ".join(f"{lab} = {desc}" for _v, lab, _i, desc in foudre_styles.STYLES) + "."
-            Tooltip(smb, smb._tip_text)
-            vj_ui["foudre_style_menu"] = smb                    # sonde des tests
-            psy = slider(f, (9, 0), "foudre_psy", "Psychedelic", 0, 100, 5, 100.0, "%", 80,
-                         "Foudre : 0 % = la couleur unique, 100 % = teinte qui court le long des branches (sans effet sur Classic).")
-            breath = slider(f, (9, 3), "foudre_breath", "Breath", 0, 200, 5, 100.0, "%", 100,
-                            "Foudre : respiration avec la musique. Les basses gonflent l'epaisseur, la lueur et la taille ; un pouls par temps et un grand souffle par phrase ; 0 % = aucune (sans effet sur Classic).")
-            spill = slider(f, (10, 0), "foudre_spill", "Spill", 0, 100, 5, 100.0, "%", 60,
-                           "Foudre : part de la lumiere et de la deformation qui agit sur le fond (sans effet sur Classic).")
-            sinfo.grid(row=7, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
-            vj_ui["strobe_info"] = sinfo
-            Tooltip(sinfo, "Strobe auto : la raison de son dernier eclair (accent de groove, kick au pic, drop, montee...). Mode Foudre : profondeur et charge de l'arbre.")
-            vj_ui["foudre_widgets"] = [*reach, *amount, cname, swatch, centry, smb, *psy, *breath, *spill]
-            vj_ui["strobe_widgets"] = [*dark]
+                swatch = skin.ColorChip(crow, cvar.get(), pick_color)         # pastille ronde (#422) : un clic ouvre le selecteur
+                swatch.pack(side="left")
+                Tooltip(swatch, "Couleur du halo de la foudre (le coeur est toujours blanc).")
+                centry = tk.Entry(crow, textvariable=cvar, width=8, font=("Segoe UI", 9))
+                centry.pack(side="left", padx=(6, 0))
+
+                def color_written(*_a) -> None:
+                    text = cvar.get().strip().lstrip("#")
+                    if len(text) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in text):             # seule une valeur complete est poussee
+                        params["foudre_color"] = "#" + text.lower()
+                        swatch.configure(bg=params["foudre_color"])
+
+                cvar.trace_add("write", color_written)
+                # ---- Style de la foudre (#399) : liste avec une vignette par style (comme la liste « Champ » du stochastique), puis psychedelique, respiration, lumiere sur le fond
+                srow = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
+                srow.grid(row=0, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
+                sname = tk.Label(srow, text="Style", width=9, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)
+                sname.pack(side="left")
+                svar = tk.StringVar(value=str(params.get("foudre_style", foudre_styles.DEFAULT)))
+                vars_["foudre_style"] = svar
+                icons_ = {v: _foudre_icon(srow, v) for v in foudre_styles.VALUES}
+                with_icons = all(icons_.values())
+                smb = tk.Menubutton(srow, relief="flat", borderwidth=0, highlightthickness=0, anchor="w", compound="left", padx=6, pady=2, indicatoron=0, cursor="hand2",
+                                    bg=a2w.GUI_BG, fg=a2w.GUI_FG, activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG,
+                                    width=FOUDRE_MENU_PX if with_icons else FOUDRE_MENU_CHARS)
+                smb._noskin = True                                  # dessinee ici (le skin en ferait un champ de liste sans image)
+                smenu = tk.Menu(smb, tearoff=0)
+                for value, lab, _i, _d in foudre_styles.STYLES:
+                    extra = {"image": icons_[value], "compound": "left"} if with_icons else {}
+                    smenu.add_radiobutton(label=f"  {lab}", value=value, variable=svar, **extra)
+                smb.configure(menu=smenu)
+
+                def style_shown(*_a) -> None:
+                    value = svar.get()
+                    params["foudre_style"] = value if value in foudre_styles.VALUES else foudre_styles.DEFAULT
+                    smb.configure(text=f"  {foudre_styles.label(value)}  \u25be", image=(icons_.get(value) or "") if with_icons else "")
+                svar.trace_add("write", style_shown)
+                style_shown()
+                smb.pack(side="left", padx=4)
+                smb._tip_text = "Style de la foudre : " + " ; ".join(f"{lab} = {desc}" for _v, lab, _i, desc in foudre_styles.STYLES) + "."
+                Tooltip(smb, smb._tip_text)
+                vj_ui["foudre_style_menu"] = smb                    # sonde des tests
+                psy = slider(b, (4, 0), "foudre_psy", "Psychedelic", 0, 100, 5, 100.0, "%", 80,
+                             "Foudre : 0 % = la couleur unique, 100 % = teinte qui court le long des branches (sans effet sur Classic).")
+                breath = slider(b, (5, 0), "foudre_breath", "Breath", 0, 200, 5, 100.0, "%", 100,
+                                "Foudre : respiration avec la musique. Les basses gonflent l'epaisseur, la lueur et la taille ; un pouls par temps et un grand souffle par phrase ; 0 % = aucune (sans effet sur Classic).")
+                spill = slider(b, (6, 0), "foudre_spill", "Spill", 0, 100, 5, 100.0, "%", 60,
+                               "Foudre : part de la lumiere et de la deformation qui agit sur le fond (sans effet sur Classic).")
+            
+                vj_ui["foudre_widgets"] = [*reach, *amount, cname, swatch, centry, smb, *psy, *breath, *spill]
+
+            fold(f, 0, "Build and Drop", fill_build, active=lambda: changed("build_time", "drop_amount"), opened=True, top=True)
+            fold(f, 2, "Strobe", fill_strobe, active=lambda: changed("strobe_kind", "strobe_auto", "strobe_dark"), opened=params.get("strobe_kind") != "foudre", top=True)
+            fold(f, 4, lightning_title, fill_lightning,
+                 active=lambda: changed("foudre_reach", "foudre_amount", "foudre_color", "foudre_style", "foudre_psy", "foudre_breath", "foudre_spill"),
+                 opened=params.get("strobe_kind") == "foudre", top=True)
             sync_kind()
 
         new_tab("Live", fill_1)
