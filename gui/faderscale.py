@@ -171,7 +171,7 @@ class FaderScale(tk.Canvas):
             self.itemconfigure(ids["tint"], fill=fs.blend(T.FAINT if dis else accent, T.FADER_SLOT, T.FADER_TINT_SLOT / (2 if dis else 1)))
             self.itemconfigure(ids["line"], fill=T.FG if self._drag and not dis else col)
             if "text" in ids:
-                self.itemconfigure(ids["text"], text=self.readout_text(), fill=col)
+                self.itemconfigure(ids["text"], text=self.readout_text(), fill=T.FAINT if dis else T.FG)         # #423 : valeur blanche (grise si le curseur est desactive)
             if self._default is None:
                 self.itemconfigure(ids["tick"], state="hidden")
             else:

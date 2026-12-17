@@ -1062,6 +1062,13 @@ def check_gui() -> None:
             nb_.select(sel_)
             c["link_var"].set(link_)
             out["zone_spread"] = spread_
+            import skin as skin_
+            sl_ = [w for w in walk(root) if isinstance(w, skin_.SliderLabel)]
+            long_ = skin_.SliderLabel(root, "Un libelle de curseur beaucoup trop long pour sa colonne")
+            root.update_idletasks()
+            out["slider_labels"] = (len(sl_), sorted({w.winfo_reqwidth() for w in sl_}), long_.truncated, long_.cget("text"), long_.cget("text") != long_.winfo_toplevel().tk.call(str(long_), "cget", "-text"),
+                                    long_.winfo_reqwidth() == sl_[0].winfo_reqwidth() if sl_ else None)
+            long_.destroy()
             out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.winfo_manager() != "" and w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
 
@@ -2201,6 +2208,11 @@ def check_gui() -> None:
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
     check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay et dans la colonne LIVE, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
+    sl_out = out.get("slider_labels") or (0, [], None, "", None, None)
+    check(sl_out[0] >= 60 and len(sl_out[1]) == 1 and sl_out[5] is True,
+          "libelles de curseurs (#423) : un seul composant (SliderLabel), tous de la meme largeur fixe", str(sl_out[:2]) + str(sl_out[5]))
+    check(sl_out[2] is True and sl_out[3] == "Un libelle de curseur beaucoup trop long pour sa colonne" and sl_out[4] is True,
+          "libelles de curseurs (#423) : un texte trop long est coupe a l'affichage, cget(\"text\") le rend en entier", str(sl_out[2:5]))
     shown_ = out.get("curve_buttons_shown") or []
     check(isinstance(shown_, list) and shown_ == [],
           "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409)", str(shown_))
@@ -22655,6 +22667,14 @@ def check_faderscale_gui() -> None:
         check(not sc.led_on() and sc.get() == before, "FaderScale: le voyant suit la variable de l'automation", "")
         sc.set(30)
         check(sc.winfo_reqwidth() == w0 and sc.winfo_reqheight() == h0, "FaderScale: la taille ne change pas quand la valeur ou le voyant change", f"{sc.winfo_reqwidth()}x{sc.winfo_reqheight()}")
+        # #423 : la valeur de l'afficheur est blanche (grise quand le curseur est desactive)
+        import theme as T423
+        sc.set(62)
+        white_on = sc.itemcget(sc._ids["text"], "fill")
+        sc.configure(state="disabled")
+        white_off = sc.itemcget(sc._ids["text"], "fill")
+        sc.configure(state="normal")
+        check(white_on == T423.FG and white_off == T423.FAINT, "FaderScale: la valeur de l'afficheur est blanche, grise quand le curseur est desactive (#423)", f"{white_on} {white_off}")
         # #409 : etirement, teinte de la rainure, plus de contour de focus
         import skin as skn
         import theme as T
