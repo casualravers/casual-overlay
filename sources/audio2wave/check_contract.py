@@ -66,6 +66,8 @@ check(hasattr(live.AutomationManager, "value_hook") and live.AutomationManager.E
       "AutomationManager.value_hook + EXTRA_KEYS + hooked_value (casual-overlay, #349)")
 check(hasattr(live.AutomationManager, "default_open_editor") and hasattr(snap, "CURVE_EDITOR_HOOK"),
       "fenetre de courbe remplacable : AutomationManager.default_open_editor(manager, attr), snap.CURVE_EDITOR_HOOK(root, state, attr)")
+check(hasattr(common, "AUTOMATION_ROW_HOOK") and starts_with(common.automation_row_created, ["row", "check", "edit_btn", "enabled_var", "edit"]),
+      "rangee « ~ / ∿ » remplacable : common.AUTOMATION_ROW_HOOK(row, check, edit_btn, enabled_var, edit) (casual-overlay, #409)")
 for method in ("register", "tick", "capture", "apply", "open_editor"):
     check(callable(getattr(live.AutomationManager, method, None)), f"AutomationManager.{method}")
 check(starts_with(live.AutomationManager.register, ["self", "holder", "attr", "label", "lo", "hi"]),
