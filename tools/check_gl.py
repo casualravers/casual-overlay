@@ -14209,13 +14209,14 @@ def check_automation() -> None:
     engine, p = gl.AutomationEngine(), fresh()
     for key in specs:
         p["_automation"][key]["enabled"] = True
+    from core.automation import SWITCH_KEYS as switch_keys
     worst, prev, inside = 0.0, {}, True
     for i in range(36000):
         engine.step(p, 10.0 + i / 60.0)
         for key, spec in specs.items():
             v = gl.get_param(p, key)
             inside &= spec[1] - 1e-9 <= v <= spec[2] + 1e-9
-            if key in prev:
+            if key in prev and key not in switch_keys:           # une case (#398) passe de 0 a 1 d'un coup : c'est son role
                 worst = max(worst, abs(v - prev[key]) / (spec[2] - spec[1]))
             prev[key] = v
     check(inside, "10 min de simulation: toutes les valeurs restent dans leur plage")
