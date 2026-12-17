@@ -200,3 +200,19 @@ OLD_NAMES: dict[str, str] = {old: key for key, _new, olds in RENAMED for old in 
 def label(key: str) -> str:
     """Nom affiche de `key` ; une cle inconnue leve KeyError (le test la trouve avant l'utilisateur)."""
     return LABELS[key]
+
+
+def ellipsize(text: str, max_px: int, measure) -> str:
+    """Texte tenant dans `max_px` : tel quel s'il tient, sinon le plus long debut qui, suivi de « ... » (ASCII), tient encore (#423). `measure(texte)` rend la
+    largeur en pixels (en GUI : `tkinter.font.Font.measure`) ; l'espace laisse avant « ... » est retire (« Renfort... »). Largeur trop petite pour « ... » : « ... »."""
+    text = str(text)
+    if measure(text) <= max_px:
+        return text
+    lo, hi = 0, len(text)                      # plus grand prefixe dont prefixe + « ... » tient (la mesure croit avec le prefixe)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if measure(text[:mid] + "...") <= max_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo].rstrip() + "..."
