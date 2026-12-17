@@ -1062,6 +1062,13 @@ def check_gui() -> None:
             nb_.select(sel_)
             c["link_var"].set(link_)
             out["zone_spread"] = spread_
+            import skin as skin_
+            sl_ = [w for w in walk(root) if isinstance(w, skin_.SliderLabel)]
+            long_ = skin_.SliderLabel(root, "Un libelle de curseur beaucoup trop long pour sa colonne")
+            root.update_idletasks()
+            out["slider_labels"] = (len(sl_), sorted({w.winfo_reqwidth() for w in sl_}), long_.truncated, long_.cget("text"), long_.cget("text") != long_.winfo_toplevel().tk.call(str(long_), "cget", "-text"),
+                                    long_.winfo_reqwidth() == sl_[0].winfo_reqwidth() if sl_ else None)
+            long_.destroy()
             out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.winfo_manager() != "" and w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
 
@@ -2201,6 +2208,11 @@ def check_gui() -> None:
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
     check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay et dans la colonne LIVE, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
+    sl_out = out.get("slider_labels") or (0, [], None, "", None, None)
+    check(sl_out[0] >= 60 and len(sl_out[1]) == 1 and sl_out[5] is True,
+          "libelles de curseurs (#423) : un seul composant (SliderLabel), tous de la meme largeur fixe", str(sl_out[:2]) + str(sl_out[5]))
+    check(sl_out[2] is True and sl_out[3] == "Un libelle de curseur beaucoup trop long pour sa colonne" and sl_out[4] is True,
+          "libelles de curseurs (#423) : un texte trop long est coupe a l'affichage, cget(\"text\") le rend en entier", str(sl_out[2:5]))
     shown_ = out.get("curve_buttons_shown") or []
     check(isinstance(shown_, list) and shown_ == [],
           "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409)", str(shown_))
@@ -22224,7 +22236,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_xfx_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure")
 
 
 SUITE = (
@@ -22239,7 +22251,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_faderscale_gui", "check_xfx_pure", "check_xfx_rendu",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_xfx_rendu",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -22655,6 +22667,14 @@ def check_faderscale_gui() -> None:
         check(not sc.led_on() and sc.get() == before, "FaderScale: le voyant suit la variable de l'automation", "")
         sc.set(30)
         check(sc.winfo_reqwidth() == w0 and sc.winfo_reqheight() == h0, "FaderScale: la taille ne change pas quand la valeur ou le voyant change", f"{sc.winfo_reqwidth()}x{sc.winfo_reqheight()}")
+        # #423 : la valeur de l'afficheur est blanche (grise quand le curseur est desactive)
+        import theme as T423
+        sc.set(62)
+        white_on = sc.itemcget(sc._ids["text"], "fill")
+        sc.configure(state="disabled")
+        white_off = sc.itemcget(sc._ids["text"], "fill")
+        sc.configure(state="normal")
+        check(white_on == T423.FG and white_off == T423.FAINT, "FaderScale: la valeur de l'afficheur est blanche, grise quand le curseur est desactive (#423)", f"{white_on} {white_off}")
         # #409 : etirement, teinte de la rainure, plus de contour de focus
         import skin as skn
         import theme as T
@@ -22848,6 +22868,25 @@ def check_faderscale_pure() -> None:
     check(fs.blend("rouge", "#102030", 0.5) == "#102030" and fs.blend("#abc", "#102030", 1.0) == "#aabbcc" and fs.blend("#FF0000", "#000000", 1.0) == "#ff0000"
           and fs.blend("#ff0000", "oups", 0.5) == "#800000" and fs.blend("#ff0000", "#000000", float("nan")) == "#000000",
           "teinte : couleur illisible = le fond (noir si le fond l'est aussi), #rgb accepte, majuscules rendues en minuscules, ratio NaN = 0", "")
+
+
+def check_ellipsize_pure() -> None:
+    """Libelles de curseurs (#423, pur) : `ellipsize` coupe un texte trop long avec « ... », sans jamais depasser la largeur."""
+    print("-- libelles de curseurs : coupe du texte (core/labels.py)")
+    from core import labels as lb
+    mono = len                                        # une chasse fixe : 1 caractere = 1 px
+    wide = lambda s: sum(3 if c in "MW" else 1 for c in s)       # chasse variable : M et W valent 3
+    check(lb.ellipsize("Hue", 10, mono) == "Hue" and lb.ellipsize("Renfort fins de cycle", 21, mono) == "Renfort fins de cycle" and lb.ellipsize("", 5, mono) == "",
+          "libelle: un texte qui tient reste intact (largeur exacte comprise), vide = vide", "")
+    out = lb.ellipsize("Renfort fins de cycle", 12, mono)
+    check(out == "Renfort f..." and mono(out) <= 12 and out.endswith("..."), "libelle: un texte trop long est coupe et finit par « ... », sans depasser la largeur", repr(out))
+    check(lb.ellipsize("abcdefghij", 9, mono) == "abcdef..." and lb.ellipsize("abcdefghij", 10, mono) == "abcdefghij", "libelle: un caractere de trop suffit a couper", repr(lb.ellipsize("abcdefghij", 9, mono)))
+    check(all(lb.ellipsize("MWMWMWMW abc", w, wide) != "" and wide(lb.ellipsize("MWMWMWMW abc", w, wide)) <= max(w, wide("...")) for w in range(0, 40)),
+          "libelle: avec une chasse variable la mesure ne depasse jamais la largeur", "")
+    check(lb.ellipsize("Hue", 2, mono) == "..." and lb.ellipsize("Hue", 0, mono) == "..." and lb.ellipsize("Hue", -5, mono) == "...",
+          "libelle: largeur trop petite pour « ... » = « ... » (jamais de texte vide pour un libelle plein)", "")
+    check(lb.ellipsize("Renfort fins", 11, mono) == "Renfort..." and lb.ellipsize("Gradient angle", 11, mono) == "Gradient...",
+          "libelle: l'espace avant « ... » est retire (« Renfort... » et non « Renfort ... »)", repr(lb.ellipsize("Renfort fins", 11, mono)))
 
 
 def check_gate_levels_pure() -> None:

@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw, ImageTk
 
 import icons
 import theme as T
+from core.labels import ellipsize
 
 SS = 4                                  # sur-echantillonnage du dessin
 PRIMARY = {"Sauvegarder", "Enregistrer", "▶ Projeter"}      # textes des boutons a l'accent (les autres sont neutres)
@@ -191,6 +192,50 @@ def photo(w: tk.Misc, img: Image.Image) -> ImageTk.PhotoImage:
 
 
 # ------------------------------------------------------------------------------- habillage d'un widget
+SLIDER_LABEL_CHARS = 22         # #423 : largeur fixe (en caracteres) des libelles de curseurs ; le plus long actuel (« Renfort fins de cycle ») en fait 21
+
+
+class SliderLabel(tk.Label):
+    """#423 : le seul libelle de curseur. Largeur fixe (`SLIDER_LABEL_CHARS`), texte a gauche ; un texte plus long est coupe a l'affichage (`core.labels.ellipsize`, « ... ») mais
+    `cget("text")` rend toujours le texte COMPLET (les grisages de `gui_gates` et les tests retrouvent une ligne par son libelle). `truncated` dit si l'affichage est coupe."""
+
+    def __init__(self, master, text: str = "", **kw) -> None:
+        kw.setdefault("anchor", "w")
+        super().__init__(master, width=SLIDER_LABEL_CHARS, **kw)
+        self._full = ""
+        self.truncated = False
+        self.configure(text=text)
+
+    def _fit(self) -> None:
+        try:
+            font = super().cget("font")
+
+            def measure(s: str) -> int:
+                return int(self.tk.call("font", "measure", font, s))
+
+            shown = ellipsize(self._full, measure("0" * SLIDER_LABEL_CHARS), measure)
+            self.truncated = shown != self._full
+            super().configure(text=shown)
+        except tk.TclError:
+            pass
+
+    def configure(self, cnf=None, **kw):
+        if cnf:
+            kw = {**cnf, **kw}
+        if "text" in kw:
+            self._full = str(kw.pop("text"))
+        res = super().configure(**kw) if kw else None
+        self._fit()
+        return res
+
+    config = configure
+
+    def cget(self, key: str):
+        return self._full if key == "text" else super().cget(key)
+
+    __getitem__ = cget
+
+
 def accent_for(w: tk.Misc) -> str:
     """Accent de la partie ou se trouve le widget : le premier ancetre marque par `zone()`, sinon turquoise (LIVE)."""
     node = w

@@ -1377,7 +1377,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     def add_slider(z: Zone, label: str, lo: float, hi: float, step: float, var: tk.Variable,
                    tooltip: str | None = None, length: int = 120, auto_key: str | None = None, curve: float = 1.0, default: float | None = None) -> tk.Scale:
         r = z.next_row()
-        add_label(z, label, r, tooltip)
+        lab = skin.SliderLabel(z.parent, label)                               # #423 : le seul libelle de curseur (largeur fixe, texte long coupe)
+        lab.grid(row=r, column=z.label_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        if lab.truncated or tooltip:
+            Tooltip(lab, (f"{label}\n{tooltip}" if tooltip else label) if lab.truncated else tooltip)
         holder = compact_scale(z.parent, lo, hi, step, var, length, curve, default)
         scale = holder.scale
         holder.grid(row=r, column=z.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
