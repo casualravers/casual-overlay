@@ -452,6 +452,7 @@ class ColorChip(tk.Canvas):
     couleur de la pastille et `cget("bg")` la rend ; une couleur vide (`""`) dessine un anneau creux (aucune couleur). Taille fixe : changer de couleur ne decale rien."""
 
     SIZE = 20
+    BORDER = 2          # epaisseur de la bordure (#452) : DANS la taille de la pastille (l'ovale est trace a 2 px du bord du canevas), rien ne bouge
 
     def __init__(self, parent: tk.Misc, color: str = "", command=None, size: int = SIZE) -> None:
         try:
@@ -460,18 +461,18 @@ class ColorChip(tk.Canvas):
             host = T.PANEL
         super().__init__(parent, width=size + 2, height=size + 2, bg=host, highlightthickness=0, bd=0, cursor="hand2")
         self._color, self._command, self._size, self._hover = "", command, size, False
-        self._disc = self.create_oval(2, 2, size, size, width=1)
+        self._disc = self.create_oval(2, 2, size, size, width=self.BORDER)
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
         self.bind("<ButtonRelease-1>", self._clicked)
         self.set_color(color)
 
     def _paint(self) -> None:
-        ring = T.MUTED if self._hover else T.FAINT
+        ring = T.FG if self._hover else T.MUTED                 # bordure de 2 px, la meme sur TOUTES les pastilles (#452) : visible meme sur un fond proche de la couleur ; plus claire au survol
         if self._color:
-            tk.Canvas.itemconfigure(self, self._disc, fill=self._color, outline=ring if self._hover else T.mix(self._color, T.FG, 0.35))
+            tk.Canvas.itemconfigure(self, self._disc, fill=self._color, outline=ring, disabledfill=T.mix(self._color, T.PANEL, 0.6), disabledoutline=T.FAINT)
         else:
-            tk.Canvas.itemconfigure(self, self._disc, fill="", outline=ring, dash=(2, 2))
+            tk.Canvas.itemconfigure(self, self._disc, fill="", outline=ring, dash=(2, 2), disabledoutline=T.FAINT)
 
     def _set_hover(self, on: bool) -> None:
         self._hover = on
