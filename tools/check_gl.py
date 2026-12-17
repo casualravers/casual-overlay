@@ -1101,6 +1101,18 @@ def check_gui() -> None:
                              params["fx_link"], c["bg_var"].get())
             bp["load"]("default")
             out["b_default"] = (params["bg_mode"], params["bg_palette"], params["holo_intensity"], c["bg_var"].get())
+            # #451 : une scene sans preset ne garde pas le nom du precedent (« No preset », ni « modifie »)
+            op["select"]("neon")
+            bp["select"]("neon")
+            out["preset_shown"] = (op["var"].get(), bp["var"].get())
+            op["select_none"]()
+            bp["select_none"]()
+            out["no_preset"] = (op["var"].get(), bp["var"].get(), op["modified"].get(), bp["modified"].get())
+            params["bg_hue"] = 0.77
+            op["check"]()
+            out["no_preset_edit"] = (op["modified"].get(), op["var"].get())
+            bp["load"]("default")
+            op["load"]("default")
             op["load"]("default")
             out["p_default"] = (params["bg_mode"], params["fx_link"], params["holo_intensity"], params["fx_on"])
             out["p_default_widgets"] = (c["bg_var"].get(), c["link_var"].get(), c["holo_var"].get())
@@ -1484,6 +1496,9 @@ def check_gui() -> None:
           "preset de fond: change le motif et le widget, sans toucher au logo ni aux effets", str(bn))
     check(out.get("b_default") == ("live", "damier", 1.5, "live"), "preset de fond 'default': fond d'origine, halo intact",
           str(out.get("b_default")))
+    check(out.get("preset_shown") == ("neon", "neon") and out.get("no_preset") == ("No preset", "No preset", "", "") and out.get("no_preset_edit") == ("", "No preset"),
+          "scene sans preset (#451): les deux barres affichent « No preset » (plus le nom du precedent, plus de « modifie », meme si on touche un reglage ensuite)",
+          f"{out.get('preset_shown')} {out.get('no_preset')} {out.get('no_preset_edit')}")
     d = out.get("p_default", ())
     check(d == ("live", 1.0, 1.0, [1, 1, 1, 1, 1]) and out.get("p_default_widgets") == ("live", 1, int(gl.DEFAULT_PARAMS["holo_on"] >= 0.5)),
           "preset overlay 'default': retour aux reglages d'origine du logo et des effets, widgets compris", str(d))

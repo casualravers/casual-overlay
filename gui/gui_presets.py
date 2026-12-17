@@ -11,6 +11,9 @@ import tkinter as tk
 import types
 
 import audio2wave_gl as gl
+from core.labels import label as ui_name
+
+NO_PRESET = ui_name("ui.no_preset")          # etat affiche quand la scene chargee n'a pas de preset (#451) : jamais le nom du precedent
 
 
 def install(c):
@@ -92,13 +95,17 @@ def install(c):
                     add(menu, n)
             if select is not None:
                 name_var.set(select)
-            elif name_var.get() not in names:
+            elif name_var.get() not in names and name_var.get() != NO_PRESET:
                 name_var.set("default")
             show_state()
 
         def show_state() -> None:
             name = name_var.get()
             fav_btn.configure(text="\u2605" if name in book.favorites() else "\u2606")
+            try:                                                   # « No preset » en texte attenue : ce n'est pas un vrai preset (#451)
+                menu_widget.configure(fg=a2w.GUI_MUTED_FG if name == NO_PRESET else a2w.GUI_FG)
+            except tk.TclError:
+                pass
 
         def toggle_fav() -> None:
             name = name_var.get()
@@ -125,6 +132,13 @@ def install(c):
             """Affiche `name` dans le menu sans rien charger (une scene a pose ses propres valeurs) ; « modifie » dit s'il s'en ecarte."""
             name_var.set(name)
             base["snap"] = baseline(name)
+            show_state()
+            check_modified()
+
+        def select_none() -> None:
+            """La scene chargee n'a pas de preset (#451) : le menu le dit (« No preset »), plus de nom de l'ancien preset, plus de « modifie »."""
+            name_var.set(NO_PRESET)
+            base["snap"] = None
             show_state()
             check_modified()
 
@@ -256,7 +270,7 @@ def install(c):
         ui_every("presets-modifie-" + title, 600, check_modified, 600)
         return {"var": name_var, "msg": msg, "menu": menu_widget, "book": book, "load": load_preset,
                 "update": update_preset, "delete": delete_preset, "save": save_preset, "save_var": save_name_var,
-                "refresh": refresh_menu, "select": select_preset, "fav": toggle_fav, "fav_btn": fav_btn, "filter": filter_var,
+                "refresh": refresh_menu, "select": select_preset, "select_none": select_none, "fav": toggle_fav, "fav_btn": fav_btn, "filter": filter_var,
                 "modified": mod_var, "revert": revert_btn, "check": check_modified, "rename": rename_preset}
 
     return types.SimpleNamespace(make_preset_bar=make_preset_bar)

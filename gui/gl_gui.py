@@ -1916,7 +1916,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             overrides = capture_live_overrides()
             if overrides is None:
                 note = " (reglages du panneau audio2wave non retenus)"
-        shown = {"overlay": overlay_var.get(), "fond": bg_presets["var"].get()}
+        shown = {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}      # « No preset » n'est pas un nom (#451)
         scene = scenes.capture_scene(name, params, s.mode, overrides, presets=shown)
         if float(params.get("scene_auto_folder", 1.0)) >= 0.5 and scene_book.get(scene["name"]) is None:
             scene["name"] = scenes.auto_name(scene["name"], scene)       # nouvelle scene sans dossier : rangee par type de fond (#241) ; une mise a jour ne bouge pas
@@ -2204,6 +2204,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             name = wanted.get(key)
             if name and name in bar["book"].names():
                 bar["select"](name)
+            else:
+                bar["select_none"]()                # #451 : une scene sans preset (ou dont le preset n'existe plus) ne garde pas le nom du precedent
 
     def brain_scene(name: str) -> None:
         """Visualizer du cerveau (#192) : la scene posee, et qui l'a posee (le VJ ou la main). Jamais d'exception."""

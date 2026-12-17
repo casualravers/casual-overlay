@@ -72,6 +72,7 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("ui.background", "Background", ("Fond",)),
     ("ui.background_caps", "BACKGROUND", ("FOND",)),
     ("ui.generated_bg", "Generative", ("Generatif",)),
+    ("ui.no_preset", "No preset", ("Aucun preset",)),
     ("ui.auto_phases", "Auto phases", ("Phases auto",)),
     # fonds generes (les valeurs enregistrees `labyrinthe` / `stochastique` ne changent pas)
     ("bg.coral", "Coral", ("Labyrinthe",)),
