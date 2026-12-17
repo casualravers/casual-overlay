@@ -1911,6 +1911,8 @@ def check_gui() -> None:
           "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
+    check(len(l4.get("presets_h", ())) == 2 and abs(l4["presets_h"][0] - l4["presets_h"][1]) <= 2 and max(l4["presets_h"]) <= 110,
+          "barres de presets (#448) : le fond et l'overlay ont la meme hauteur, reduite (145 px avant, au plus 110 px)", str(l4.get("presets_h")))
     check(l4.get("tab_inset") == (True, True),
           "barre d'onglets de l'overlay (#449) : la barre et ses traits sont retraits de 6 px de chaque cote, comme le contenu des onglets, et ont la meme largeur", str(l4.get("tab_inset")))
     check(l4.get("titles", (False,))[:4] == (True, True, True, True),
@@ -11430,6 +11432,9 @@ def gui_lot441_steps(c, s, out) -> None:
                             bar.winfo_rootx() == edges[0].winfo_rootx() and bar.winfo_width() == edges[0].winfo_width())
     else:
         res["tab_lines"] = ("manque", len(edges), tab_lab is None)
+    # ---- #448 : les deux barres de presets (overlay et fond) ont la meme hauteur, nettement reduite
+    pump()
+    res["presets_h"] = (c["overlay_presets"]["box"].winfo_reqheight(), c["bg_presets"]["box"].winfo_reqheight())
     # ---- #441 / #443 : dans chaque onglet de l'overlay (sauf la table du Routage), tous les curseurs ont la meme largeur (ils remplissent leur colonne,
     # aucun ne prend la moitie) et les pastilles de routage sont dans UNE colonne, juste apres le curseur ; la fenetre ne grandit pas
     from core import routing as _rt

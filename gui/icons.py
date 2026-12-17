@@ -160,7 +160,7 @@ TEXT_ICONS = {
     # actions
     "sauvegarder": "save", "sauvegarder sous": "save", "enregistrer": "save", "sauver": "save", "sauver reglages": "save", "garder ce tirage...": "save",
     "mettre a jour": "refresh", "actualiser": "refresh", "rescanner": "refresh", "recharger shaders": "code",
-    "supprimer": "trash", "restaurer": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
+    "supprimer": "trash", "restaurer": "undo", "revenir": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
     "centrer": "crosshair", "diagnostic": "check", "plein ecran": "fullscreen", "barres debug": "bars",
     "demarrer la projection": "monitor", "arreter la projection": "monitor", "panic": "alert", "dupliquer la derniere": "copy",
     "tirer maintenant": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "build-up": "up", "renommer": "edit", "retirer": "minus", "auto phases": "wave", "charger": "download",
