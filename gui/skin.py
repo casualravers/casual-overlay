@@ -16,6 +16,7 @@ Regles d'habillage :
 """
 from __future__ import annotations
 
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -203,6 +204,7 @@ def accent_for(w: tk.Misc) -> str:
 
 SCROLL_STYLE = "Casual.Vertical.TScrollbar"
 SCROLL_WIDTH = 10
+SCROLL_HIDE_MS = 900                                  # #425 : delai avant que l'ascenseur ne s'efface, souris sortie de sa colonne
 SCROLL_STYLE_H = "Casual.Horizontal.TScrollbar"
 FIELD_MIN_TEXT = 110                                  # px : largeur minimale du texte d'une liste (un preset de plus ne la fait pas grandir pour si peu)
 FIELD_MAX_TEXT = 360                                 # px : un nom de preset tres long n'elargit pas les listes a l'infini
@@ -303,12 +305,160 @@ def scrollbar(parent: tk.Misc, command=None, orient: str = "vertical") -> ttk.Sc
         style.configure(SCROLL_STYLE_H, **style.configure(SCROLL_STYLE))
         style.map(SCROLL_STYLE_H, **{k: style.map(SCROLL_STYLE, k) for k in ("background", "lightcolor", "darkcolor")})
     horizontal = orient == "horizontal"
-    return ttk.Scrollbar(parent, orient=orient, style=SCROLL_STYLE_H if horizontal else SCROLL_STYLE, command=command)
+    bar = ttk.Scrollbar(parent, orient=orient, style=SCROLL_STYLE_H if horizontal else SCROLL_STYLE, command=command)
+    if not horizontal:
+        autohide(bar)
+    return bar
+
+
+SCROLL_BARS: list = []                                # ascenseurs verticaux qui s'effacent au repos (#425)
+_AUTOHIDE_TICK_MS = 100
+
+
+def is_scroll_style(name: str) -> bool:
+    """Vrai pour le style visible d'un ascenseur comme pour son style au repos (#425)."""
+    name = str(name)
+    return name == SCROLL_STYLE or (name.startswith("Casual.Hidden") and name.endswith(".Vertical.TScrollbar"))
+
+
+def _hidden_style(root, bg: str) -> str:
+    """Style d'un ascenseur au repos (#425) : rail et poignee de la couleur du fond de son conteneur, donc invisibles ; meme gabarit que `SCROLL_STYLE` (rien ne se decale)."""
+    name = f"Casual.Hidden{bg.lstrip('#')}.Vertical.TScrollbar"
+    done = root.__dict__.setdefault("_skin_hidden_styles", set())
+    if name not in done:
+        done.add(name)
+        style = ttk.Style(root)
+        style.layout(name, [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+            ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+        style.configure(name, troughcolor=bg, background=bg, bordercolor=bg, lightcolor=bg, darkcolor=bg, relief="flat",
+                        borderwidth=0, arrowsize=SCROLL_WIDTH, gripcount=0)
+    return name
+
+
+def _under(widget, host) -> bool:
+    node = widget
+    while node is not None:
+        if node is host:
+            return True
+        node = getattr(node, "master", None)
+    return False
+
+
+def autohide(bar: ttk.Scrollbar) -> None:
+    """L'ascenseur ne se montre que quand la souris est dans sa colonne (ou l'a quittee depuis moins de `SCROLL_HIDE_MS`) : au repos il est de la couleur du fond,
+    sans rien decaler (sa place reste reservee). Evite l'empilement de barres verticales au milieu de la fenetre (#425). Un seul minuteur par fenetre."""
+    root = bar._root()
+    host = bar.master
+    try:
+        bg = _norm(host, host.cget("bg"))
+    except tk.TclError:
+        bg = T.BG
+    hidden = _hidden_style(root, bg)
+    bar.configure(style=hidden)
+    bar._autohide = {"host": host, "hidden": hidden, "on": False, "last": -1e9}
+    SCROLL_BARS.append(bar)
+    if not getattr(root, "_skin_autohide_loop", False):
+        root._skin_autohide_loop = True
+        _autohide_tick(root)
+
+
+def autohide_update(bar, inside: bool, now: float) -> None:
+    """Montre ou efface un ascenseur selon la position de la souris (separe du minuteur : testable)."""
+    st = bar._autohide
+    if inside:
+        st["last"] = now
+    want = inside or (now - st["last"]) * 1000.0 < SCROLL_HIDE_MS
+    if want != st["on"]:
+        st["on"] = want
+        bar.configure(style=SCROLL_STYLE if want else st["hidden"])
+
+
+def _autohide_tick(root) -> None:
+    try:
+        x, y = root.winfo_pointerxy()
+        pointed = root.winfo_containing(x, y)
+    except (tk.TclError, KeyError):
+        pointed = None
+    now = time.monotonic()
+    for bar in list(SCROLL_BARS):
+        try:
+            if bar._root() is not root:
+                continue
+            if not bar.winfo_exists():
+                SCROLL_BARS.remove(bar)
+                continue
+            autohide_update(bar, pointed is not None and _under(pointed, bar._autohide["host"]), now)
+        except tk.TclError:
+            if bar in SCROLL_BARS:
+                SCROLL_BARS.remove(bar)
+    try:
+        root.after(_AUTOHIDE_TICK_MS, lambda: _autohide_tick(root))
+    except tk.TclError:
+        pass
 
 
 def zone(widget: tk.Misc, accent: str) -> None:
     """Marque un conteneur : ses radios, cases et boutons d'accent prennent cette couleur."""
     widget._skin_accent = accent
+
+
+class ColorChip(tk.Canvas):
+    """Pastille ronde d'une couleur (#422) : un clic ouvre le selecteur (`command`). Remplace le grand rectangle de couleur : meme interface que lui, `configure(bg=...)` change la
+    couleur de la pastille et `cget("bg")` la rend ; une couleur vide (`""`) dessine un anneau creux (aucune couleur). Taille fixe : changer de couleur ne decale rien."""
+
+    SIZE = 20
+
+    def __init__(self, parent: tk.Misc, color: str = "", command=None, size: int = SIZE) -> None:
+        try:
+            host = _norm(parent, parent.cget("bg"))
+        except tk.TclError:
+            host = T.PANEL
+        super().__init__(parent, width=size + 2, height=size + 2, bg=host, highlightthickness=0, bd=0, cursor="hand2")
+        self._color, self._command, self._size, self._hover = "", command, size, False
+        self._disc = self.create_oval(2, 2, size, size, width=1)
+        self.bind("<Enter>", lambda _e: self._set_hover(True))
+        self.bind("<Leave>", lambda _e: self._set_hover(False))
+        self.bind("<ButtonRelease-1>", self._clicked)
+        self.set_color(color)
+
+    def _paint(self) -> None:
+        ring = T.MUTED if self._hover else T.FAINT
+        if self._color:
+            tk.Canvas.itemconfigure(self, self._disc, fill=self._color, outline=ring if self._hover else T.mix(self._color, T.FG, 0.35))
+        else:
+            tk.Canvas.itemconfigure(self, self._disc, fill="", outline=ring, dash=(2, 2))
+
+    def _set_hover(self, on: bool) -> None:
+        self._hover = on
+        self._paint()
+
+    def _clicked(self, e) -> None:
+        if self._command is not None and 0 <= e.x <= self._size + 2 and 0 <= e.y <= self._size + 2:
+            self._command()
+
+    def set_color(self, color: str) -> None:
+        self._color = str(color or "")
+        self._paint()
+
+    def configure(self, cnf=None, **kw):
+        opts = dict(cnf) if isinstance(cnf, dict) else {}
+        opts.update(kw)
+        for name in ("bg", "background"):
+            if name in opts:
+                self.set_color(opts.pop(name))
+        if "command" in opts:
+            self._command = opts.pop("command")
+        return tk.Canvas.configure(self, **opts) if opts else None
+
+    config = configure
+
+    def cget(self, key):
+        if key in ("bg", "background"):
+            return self._color
+        return tk.Canvas.cget(self, key)
+
+    __getitem__ = cget
+
 
 
 _orig = {}      # classe -> (configure, cget)
@@ -502,8 +652,67 @@ def _render_button(w: tk.Misc) -> None:
                     width=natural[0] if stretch else 0, height=natural[1] if stretch else 0)
 
 
+def _pill_image(width: int, height: int, fill: str, fg: str, icon: str | None, text: str, pf) -> Image.Image:
+    """Bouton segmente (#421) : forme arrondie + icone facultative + libelle, dessines ensemble ; marge transparente autour (deux boutons voisins ne se touchent pas)."""
+    key = ("pill", width, height, fill, fg, icon, text, id(pf))
+    if key not in _pil_cache:
+        base = round_rect_image(width, height, fill, T.RADIUS, margin=BTN_MARGIN).copy()
+        d = ImageDraw.Draw(base)
+        text_w = d.textlength(text, font=pf) if text else 0
+        content = (ICON_PX + GAP if icon else 0) + text_w
+        x0 = BTN_MARGIN[0] + (width - content) / 2
+        cy = BTN_MARGIN[1] + height / 2
+        if icon:
+            ico = icons.image(icon, ICON_PX, fg)
+            base.paste(ico, (round(x0), round(cy - ICON_PX / 2)), ico)
+            x0 += ICON_PX + GAP
+        if text:
+            d.text((x0, cy), text, font=pf, fill=_rgb(fg) + (255,), anchor="lm")
+        _pil_cache[key] = base
+    return _pil_cache[key]
+
+
+PILL_PADX = 11                         # marge interne gauche / droite d'un bouton segmente (px)
+
+
+def _render_pill(w: tk.Misc) -> bool:
+    """Radio en bouton segmente (#421), comme les boutons de la barre VJ : le choix actif est plein, a l'accent de la partie, les autres sont sombres. Les deux
+    images ont la MEME taille (changer de choix ne decale rien). Rend False si le libelle ne s'y prete pas (plusieurs lignes, police introuvable) : l'ancien anneau sert alors."""
+    sk = w._sk
+    text = str(_orig_cget(w, "text"))
+    font = sk["font_obj"]
+    pf = _pil_font(font, w)
+    if pf is None or "\n" in text:
+        return False
+    dis = str(_orig_cget(w, "state")) == "disabled"
+    hover = bool(sk.get("hover")) and not dis
+    accent = accent_for(w)
+    icon = icons.for_text(text) if " ".join(text.split()).lower() in ICON_TOGGLES else None
+    key = (dis, accent, icon, hover, text)
+    if sk.get("key") == key:
+        return True
+    sk["key"] = key
+    parent = sk["parent"]
+    text_w = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(text, font=pf) if text else 0
+    width = int(text_w + (ICON_PX + GAP if icon else 0) + 2 * PILL_PADX + 0.999)
+    height = max(15, font.metrics("linespace"))      # compact : meme encombrement qu'un ancien radio (19 px avec la marge), les fenetres a hauteur comptee ne grandissent pas
+    if dis:
+        off_fill, off_fg = T.mix(T.CARD, parent, 0.55), T.FAINT
+        on_fill, on_fg = T.mix(accent, parent, 0.6), T.mix(T.ON_ACCENT, parent, 0.4)
+    else:
+        off_fill, off_fg = (T.HOVER if hover else T.CARD), T.FG
+        on_fill, on_fg = (T.lighten(accent, 0.12) if hover else accent), T.ON_ACCENT
+    img_off = photo(w, _pill_image(width, height, off_fill, off_fg, icon, text, pf))
+    img_on = photo(w, _pill_image(width, height, on_fill, on_fg, icon, text, pf))
+    sk["imgs"] = (img_off, img_on)
+    _orig_configure(w, image=img_off, selectimage=img_on, compound="none", disabledforeground=T.FAINT, activeforeground=accent if not dis else T.FAINT)
+    return True
+
+
 def _render_toggle(w: tk.Misc) -> None:
     sk = w._sk
+    if sk["kind"] == "radio" and _render_pill(w):
+        return
     dis = str(_orig_cget(w, "state")) == "disabled"
     make = radio_image if sk["kind"] == "radio" else check_image
     accent = accent_for(w)
@@ -641,6 +850,9 @@ def _make_configure(cls):
             return base(self, **opts) if opts else None
         else:
             redo = "state" in opts or "text" in opts or "font" in opts
+            if "font" in opts and sk["kind"] == "radio":
+                base(self, font=opts.pop("font"))
+                sk["font_obj"] = _font_of(self)
         redo = redo or "state" in opts
         result = base(self, **opts) if opts else None
         if redo:
@@ -743,6 +955,10 @@ def skin_widget(w: tk.Misc) -> bool:
         _orig_configure(w, indicatoron=0, compound="left", borderwidth=0, highlightthickness=0, relief="flat",
                         overrelief="flat", offrelief="flat", selectcolor=parent, activebackground=parent, padx=4, pady=0,
                         anchor="w", cursor="hand2")
+        if kind == "radio":                                  # bouton segmente (#421) : survol repeint, police mesuree pour dessiner le libelle
+            w._sk["font_obj"] = _font_of(w)
+            w.bind("<Enter>", lambda e, w=w: _on(w, hover=True), add="+")
+            w.bind("<Leave>", lambda e, w=w: _on(w, hover=False), add="+")
         _render_toggle(w)
         return True
     if cls == "Menubutton":
@@ -791,7 +1007,7 @@ def skin_notebook(nb: ttk.Notebook) -> None:
     paint()
     nb.bind("<<NotebookTabChanged>>", paint, add="+")
 
-def tab_bar(nb: ttk.Notebook) -> tk.Frame:
+def tab_bar(nb: ttk.Notebook, accent: str | None = None) -> tk.Frame:
     """Barre d'onglets de `nb` sur TOUTE la largeur (#280) : les onglets natifs du ttk.Notebook ne s'etirent pas (chacun a la largeur de son texte) ;
     on les cache (style sans disposition) et on pose au-dessus une rangee d'etiquettes de largeur egale (`uniform`), qui choisissent la page par
     `nb.select`. Avantage sur une marge calculee : la barre n'impose aucune largeur au panneau (pas de boucle de mise en page). Les icones et
@@ -801,7 +1017,7 @@ def tab_bar(nb: ttk.Notebook) -> tk.Frame:
     nb.configure(style="Bar.TNotebook")
     bar = tk.Frame(nb.master, bg=T.BG)
     bar.pack(before=nb, fill="x", padx=nb.pack_info().get("padx", 0))
-    accent = accent_for(nb)
+    accent = accent or accent_for(nb)             # l'onglet choisi prend l'accent de la partie (violet pour l'overlay, #420)
     labels: list = []
 
     def select(i: int) -> None:

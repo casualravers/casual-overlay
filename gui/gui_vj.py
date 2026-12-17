@@ -814,10 +814,16 @@ def install(c):
             cname.pack(side="left")
             cvar = tk.StringVar(value=str(params.get("foudre_color", "#3a7bff")))
             vj_ui["foudre_color"] = cvar
-            swatch = tk.Label(crow, width=3, bg=cvar.get())
-            centry = tk.Entry(crow, textvariable=cvar, width=8)
-            centry.pack(side="left")
-            swatch.pack(side="left", padx=(8, 0))
+            def pick_color() -> None:
+                chosen = colorchooser.askcolor(color=params["foudre_color"], title="Couleur de la foudre")
+                if chosen and chosen[1]:
+                    cvar.set(chosen[1])
+
+            swatch = skin.ColorChip(crow, cvar.get(), pick_color)         # pastille ronde (#422) : un clic ouvre le selecteur
+            swatch.pack(side="left")
+            Tooltip(swatch, "Couleur du halo de la foudre (le coeur est toujours blanc).")
+            centry = tk.Entry(crow, textvariable=cvar, width=8, font=("Segoe UI", 9))
+            centry.pack(side="left", padx=(6, 0))
 
             def color_written(*_a) -> None:
                 text = cvar.get().strip().lstrip("#")
@@ -826,15 +832,6 @@ def install(c):
                     swatch.configure(bg=params["foudre_color"])
 
             cvar.trace_add("write", color_written)
-
-            def pick_color() -> None:
-                chosen = colorchooser.askcolor(color=params["foudre_color"], title="Couleur de la foudre")
-                if chosen and chosen[1]:
-                    cvar.set(chosen[1])
-
-            cpick = tk.Button(crow, text="...", command=pick_color, padx=6)
-            cpick.pack(side="left", padx=(6, 0))
-            Tooltip(cpick, "Couleur du halo de la foudre (le coeur est toujours blanc).")
             # ---- Style de la foudre (#399) : liste avec une vignette par style (comme la liste « Champ » du stochastique), puis psychedelique, respiration, lumiere sur le fond
             srow = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
             srow.grid(row=8, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
@@ -873,7 +870,7 @@ def install(c):
             sinfo.grid(row=7, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
             vj_ui["strobe_info"] = sinfo
             Tooltip(sinfo, "Strobe auto : la raison de son dernier eclair (accent de groove, kick au pic, drop, montee...). Mode Foudre : profondeur et charge de l'arbre.")
-            vj_ui["foudre_widgets"] = [*reach, *amount, cname, centry, cpick, smb, *psy, *breath, *spill]
+            vj_ui["foudre_widgets"] = [*reach, *amount, cname, swatch, centry, smb, *psy, *breath, *spill]
             vj_ui["strobe_widgets"] = [*dark]
             sync_kind()
 

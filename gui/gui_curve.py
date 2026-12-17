@@ -30,7 +30,7 @@ from core.barclock import gate_value
 from core.labels import label as ui_name
 
 BARS_CHOICES = (("1/4", 0.25), ("1/2", 0.5), ("1", 1.0), ("2", 2.0), ("4", 4.0), ("8", 8.0), ("16", 16.0), ("32", 32.0))   # longueurs de tour proposees (#266)
-GATE_LAST_TEXT = dict(zip(GATE_LASTS, ("last beat", "last bar", "last 2 bars", "last 4 bars")))
+GATE_LAST_TEXT = dict(zip(GATE_LASTS, ("last beat", "last 2 beats", "last bar", "last 2 bars", "last 4 bars")))
 GESTURE_TEXT = {
     "sec": "Une courbe qui tourne en N secondes, sans lien avec la musique. Pour une derive lente.",
     "bars": "Un tour = N mesures, cale sur le « 1 » de la grille et qui suit le BPM. Pour une pulsation ou une montee.",
@@ -344,7 +344,7 @@ class CurveWindow:
         self.hot = None
 
     def set_phrase(self, phrase: int) -> None:
-        """Longueur de la phrase (Phrase hit) : 4, 8 ou 16 mesures ; une partie haute devenue trop longue est ramenee a la plus grande valide."""
+        """Longueur de la phrase (Phrase hit) : 2, 4, 8 ou 16 mesures ; une partie haute devenue trop longue est ramenee a la plus grande valide."""
         phrase = int(phrase)
         if phrase not in GATE_PHRASES:
             return
@@ -358,7 +358,7 @@ class CurveWindow:
         self.sync_ui()
 
     def set_hit(self, last: float) -> None:
-        """Partie haute du creneau : 1 temps, 1 / 2 / 4 mesures ; une valeur >= la phrase est ramenee a la plus grande valide."""
+        """Partie haute du creneau : 1 ou 2 temps, 1 / 2 / 4 mesures ; une valeur >= la phrase est ramenee a la plus grande valide."""
         phrase = int(self.memo["phrase"])
         valid = [v for v in GATE_LASTS if v < phrase]
         last = float(last)
@@ -383,7 +383,9 @@ class CurveWindow:
     # ---- construction
     def _build(self) -> None:
         state, live, bg = self.state, self.live, T.PANEL
+        t_start = time.perf_counter()
         self.win = win = tk.Toplevel(self.root)
+        win.withdraw()                      # #427 : la fenetre se construit CACHEE (widgets, habillage, hauteurs figees) et ne s'affiche que finie : plus de fenetre vide ni de widgets qui arrivent un par un
         win.title(f"Courbe : {state['label']}")
         win.resizable(False, False)
         win.configure(bg=bg)
@@ -487,6 +489,10 @@ class CurveWindow:
         self._freeze_stacks()
         self.sync_ui()
         self._tick()
+        win.update_idletasks()               # mise en page complete avant l'affichage : le premier rendu visible est le bon
+        self.shown_early = bool(win.winfo_viewable())      # doit rester False (verifie par un test) : la fenetre n'a pas ete montree avant d'etre prete
+        win.deiconify()
+        self.build_ms = (time.perf_counter() - t_start) * 1000.0
         win.lift()
         win.attributes("-topmost", True)
         win.after(300, lambda: win.attributes("-topmost", False) if win.winfo_exists() else None)
