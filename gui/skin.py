@@ -1052,16 +1052,22 @@ def skin_notebook(nb: ttk.Notebook) -> None:
     paint()
     nb.bind("<<NotebookTabChanged>>", paint, add="+")
 
-def tab_bar(nb: ttk.Notebook, accent: str | None = None) -> tk.Frame:
+def tab_bar(nb: ttk.Notebook, accent: str | None = None, lines: bool = False) -> tk.Frame:
     """Barre d'onglets de `nb` sur TOUTE la largeur (#280) : les onglets natifs du ttk.Notebook ne s'etirent pas (chacun a la largeur de son texte) ;
     on les cache (style sans disposition) et on pose au-dessus une rangee d'etiquettes de largeur egale (`uniform`), qui choisissent la page par
     `nb.select`. Avantage sur une marge calculee : la barre n'impose aucune largeur au panneau (pas de boucle de mise en page). Les icones et
-    l'accent suivent `skin_notebook` ; la barre se met a jour toute seule quand des pages sont ajoutees ou qu'une autre est choisie."""
+    l'accent suivent `skin_notebook` ; la barre se met a jour toute seule quand des pages sont ajoutees ou qu'une autre est choisie.
+    `lines` (#442) : deux traits neutres de 1 px, un au-dessus et un en dessous de la barre (son fond est celui des boutons : sans eux, on
+    ne distingue plus la barre de son voisinage) ; hauteur fixe, rien ne bouge d'un onglet a l'autre."""
     style = ttk.Style(nb)
     style.layout("Bar.TNotebook.Tab", [])
     nb.configure(style="Bar.TNotebook")
     bar = tk.Frame(nb.master, bg=T.BG)
     bar.pack(before=nb, fill="x", padx=nb.pack_info().get("padx", 0))
+    if lines:
+        for edge, where in ((tk.Frame(nb.master, bg=T.SEPARATOR, height=1), {"before": bar}), (tk.Frame(nb.master, bg=T.SEPARATOR, height=1), {"before": nb})):
+            edge.pack(fill="x", padx=nb.pack_info().get("padx", 0), **where)
+            edge._tab_bar_line = True
     accent = accent or accent_for(nb)             # l'onglet choisi prend l'accent de la partie (violet pour l'overlay, #420)
     labels: list = []
 

@@ -1890,6 +1890,8 @@ def check_gui() -> None:
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
     l4 = out.get("lot441_gui") or {}
+    check(l4.get("tab_lines") == (True, True, True),
+          "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
     check(l4.get("titles", (False,))[:4] == (True, True, True, True),
           "titres de section (#445) : bleus du cote LIVE (fond, sync audio, affichage), violets dans la colonne OVERLAY, jamais l'inverse", str(l4.get("titles")))
     lt = out.get("lot420_gui") or {}
@@ -11210,7 +11212,7 @@ def gui_lot420_steps(c, s, out) -> None:
     ov.select(0)
     pump()
     # ---- #424 : separateur LIVE | OVERLAY neutre, fin
-    seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR]
+    seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR and not getattr(w, "_tab_bar_line", False)]
     res["separator"] = (len(seps), [int(w.cget("width")) for w in seps], _th.SEPARATOR not in (OVERLAY_COLOR, _th.LIVE, _th.OVERLAY))
     # ---- #425 : ascenseurs invisibles au repos, visibles quand la souris est dans leur colonne, rien ne se decale
     bars = [w for w in gg_walk(root) if w.winfo_class() == "TScrollbar" and _skin.is_scroll_style(str(w.cget("style")))]
@@ -11365,6 +11367,21 @@ def gui_lot441_steps(c, s, out) -> None:
             if fg == _gg.OVERLAY_COLOR.lower():
                 live_bad.append(str(w.cget("text")))
     res["titles"] = (not live_bad, not over_bad, live_n >= 4, over_n >= 4, live_bad[:4], over_bad[:4])
+    # ---- #442 : deux traits fins neutres autour de la barre d'onglets de l'overlay, la barre ne bouge pas d'un onglet a l'autre
+    edges = sorted((w for w in gg_walk(root) if getattr(w, "_tab_bar_line", False)), key=lambda w: w.winfo_rooty())
+    tab_lab = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Effets" and str(w.cget("cursor")) == "hand2"), None)
+    if len(edges) == 2 and tab_lab is not None:
+        bar = tab_lab.master
+        nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
+        y_bar = bar.winfo_rooty()
+        for i in (1, 2, 0):
+            nbk.select(i)
+            pump()
+        res["tab_lines"] = (all(e.winfo_height() == 1 and str(e.cget("bg")).lower() == _th.SEPARATOR.lower() for e in edges),
+                            edges[0].winfo_rooty() + 1 == y_bar and edges[1].winfo_rooty() == y_bar + bar.winfo_height(),
+                            bar.winfo_rooty() == y_bar and all(e.winfo_ismapped() for e in edges))
+    else:
+        res["tab_lines"] = ("manque", len(edges), tab_lab is None)
     out["lot441_gui"] = res
 
 

@@ -1224,7 +1224,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
               foreground=[("selected", OVERLAY_COLOR), ("active", a2w.GUI_FG)])
     notebook = ttk.Notebook(right)
     notebook.pack(fill="both", expand=True, pady=(6, 0))
-    skin.tab_bar(notebook, accent=OVERLAY_COLOR)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
+    skin.tab_bar(notebook, accent=OVERLAY_COLOR, lines=True)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
 
     def new_tab(title: str) -> tk.Frame:
         frame = tk.Frame(notebook)
