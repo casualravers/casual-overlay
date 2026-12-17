@@ -12,6 +12,7 @@ from pathlib import Path
 
 from core import cell_styles
 from core import melt_styles
+from core import xfx as xfx_core
 from core import sessionlog
 from core import symetrie
 from core import doodles
@@ -433,6 +434,8 @@ class Renderer:
         self._strobe_last, self._strobe_beats, self._strobe_seen = -10.0, 0, 0     # strobe : dernier eclair, kicks vus, appuis vus
         self._strobe_kicks = 0                                                      # strobe leger : kicks comptes depuis l'armement
         self.strobe_limiter = StrobeLimiter()
+        self.xfx = xfx_core.Engine()                  # effets complementaires (#429 a #432) : ressort, saccades, anneaux, eclair du kick
+        self._xfx_hits = 0
         self.strobe_brain = StrobeBrain()                                           # strobe auto : decide seul quand eclairer
         self._strobe_hits, self._strobe_auto_now, self._strobe_auto_dark = 0, False, 1.0
         self._strobe_len = STROBE_FLASH_S                                           # duree du dernier eclair (plus courte pour ceux de la montee a cadence elevee)
@@ -1323,6 +1326,35 @@ class Renderer:
         if name in prog:   # un uniform inutilise est elimine par le compilateur
             prog[name].value = value
 
+    def _xfx_frame(self, pp, p: dict, state: dict, dt: float, rect, bass) -> None:
+        """Effets complementaires (#429 a #432) : fait avancer leurs machines a etats puis copie leur sortie dans les uniforms de post.frag. Rien d'actif : un seul uniform a 0."""
+        now = time.monotonic()
+        hits_total = int(state.get("hits", 0))
+        new_hits, self._xfx_hits = max(hits_total - self._xfx_hits, 0), hits_total
+        pos = self.bar_pos
+        beat = int(math.floor(pos)) if pos is not None else None
+        max_hz, max_s = float(p["strobe_max_hz"]), float(p["strobe_max_s"])
+        f = self.xfx.update(p, dt, now, kicks=int(self._new_kicks), hits=new_hits, bass=float(bass), beat=beat,
+                            logo_xy=(float(rect[0]), float(1.0 - rect[1])) if self.has_logo else (0.5, 0.5),
+                            allow_flash=lambda t_: self.strobe_limiter.allow(t_, max_hz, max_s))
+        self._set(pp, "u_x_on", f.on)
+        if f.on < 0.5:
+            return
+        self._set(pp, "u_x_rc", (*f.rchroma, 0.0, 0.0))
+        self._set(pp, "u_x_trail", (*f.trail, 0.0, 0.0))
+        self._set(pp, "u_x_kinv", f.kinv)
+        self._set(pp, "u_x_shock_w", (f.shock_w, 0.0, 0.0, 0.0))
+        self._set(pp, "u_x_n", (*f.n, 0.0, 0.0))
+        self._set(pp, "u_x_slice", (*f.slice, 0.0))
+        self._set(pp, "u_x_vhs", (*f.vhs, 0.0))
+        self._set(pp, "u_x_hold", (*f.hold, 0.0, 0.0))
+        self._set(pp, "u_x_jelly", (*f.jelly, 0.0, 0.0))
+        self._set(pp, "u_x_twist", (*f.twist, 0.0))
+        self._set(pp, "u_x_shear", (*f.shear, 0.0))
+        for name, rows in (("u_x_shock", f.shock), ("u_x_drop", f.drops)):
+            if name in pp:
+                pp[name].write(np.array([[float(x) for x in row] for row in rows], dtype="f4").tobytes())
+
     def draw(self, target, size: tuple[int, int], state: dict, params: dict, t: float) -> None:
         width, height = size
         p = {**DEFAULT_PARAMS, **params}       # un dict partiel (tests) reste valide
@@ -1817,6 +1849,7 @@ class Renderer:
                 pp[uname].write(np.array([[float(x) for x in v] for v in vecs], dtype="f4").tobytes())
         flash = max(0.0, 1.0 - (time.monotonic() - self.flash_t) / 0.55)
         self._set(pp, "u_flash", max(flash * flash, dv.flash))
+        self._xfx_frame(pp, p, state, raw_dt, rect, bass)
         self._set(pp, "u_drop_uv", (float(dv.zoom), float(dv.shake[0]), float(dv.shake[1]), float(dv.implode)))
         self._set(pp, "u_drop_fx", (float(dv.slices), float(dv.invert), float(dv.seed), 0.0))
         self._set(pp, "u_strobe", strobe_v)
@@ -1892,7 +1925,7 @@ class Renderer:
         tlen = max(float(p["trans_time"]), 0.0)
         tracking = tlen > 0.001                                      # transition active : l'image finale passe par une texture (on garde la precedente)
         had_prev = self._prev_ok
-        if trail > 0.001 or tracking:
+        if trail > 0.001 or tracking or xfx_core.needs_prev(p):
             # Trainee : on ecrit l'image dans l'une de deux textures hors ecran (l'ecran est multi-echantillonne : on ne peut pas le lire
             # en texture), on lit l'autre (l'image d'avant), puis on recopie l'image finale sur la cible et on echange.
             read_i = 1 - self._fb_i

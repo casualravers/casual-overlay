@@ -60,6 +60,22 @@ uniform float u_flash;        // transition du VJ : 1 -> 0 en ~0,5 s (flash blan
 uniform vec4  u_drop_uv;      // Drop (core/drop.py) : zoom (> 0 grossit), secousse x, y (uv), aspiration (> 0 vers le centre, < 0 expulsion)
 uniform vec4  u_drop_fx;      // Drop : tranches decalees 0..1, negatif 0..1, graine des tranches, -
 
+// Effets complementaires (#429 a #432, core/xfx.py) : onze effets sur TOUTE l'image composee. u_x_on = 0 : rien n'est calcule, l'image est identique a celle d'avant.
+uniform float u_x_on;
+uniform vec4  u_x_rc;         // chroma radial : x = intensite, y = courbe
+uniform vec4  u_x_trail;      // traine RGB : x = quantite, y = persistance (part de l'image precedente gardee)
+uniform vec4  u_x_kinv;       // kick invert / poster : x = enveloppe 0..1, y = mode (0 inverse, 1 posterise), z = niveaux, w = dosage
+uniform vec4  u_x_shock[4];   // shockwave : x, y (uv), rayon (hauteurs d'ecran), force
+uniform vec4  u_x_shock_w;    // x = epaisseur
+uniform vec4  u_x_n;          // x = nombre d'anneaux de shockwave actifs, y = nombre de gouttes actives (les boucles s'arretent la : rien n'est lu pour les autres)
+uniform vec4  u_x_drop[8];    // gouttes : x, y (uv), age 0..1, force
+uniform vec4  u_x_slice;      // slice shift : x = amplitude, y = nombre de tranches, z = graine
+uniform vec4  u_x_vhs;        // VHS : x = lignes, y = bruit, z = tremblement
+uniform vec4  u_x_hold;       // stutter : x = 1 -> l'image precedente reste affichee
+uniform vec4  u_x_jelly;      // jelly : x = deplacement du ressort (deja multiplie par la force), y = temps
+uniform vec4  u_x_twist;      // twist : x = angle max (rad), y = rayon, z = rotation continue (rad)
+uniform vec4  u_x_shear;      // shear wave : x = amplitude, y = ondulations, z = phase (rad)
+
 // Intensite effective de chaque effet (interrupteur x intensite x intensite globale), une fois par
 // couche : x = wobble, y = ripple, z = aberration chromatique, w = glitch. Avec des reglages identiques
 // et un centre commun, le resultat est celui d'un post-traitement unique sur l'image composee.
@@ -167,6 +183,11 @@ vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 a
     // logo en a pour le halo): rien n'est flou.
     float beat_e = max(au[3].z, u_nz_beat * u_nz_fx.z);
     vec2 off = (uv - center) * 0.022 * beat_e * fx.z;
+    if (u_x_rc.x > 0.001) {                  // chroma radial (#429) : l'ecart des canaux grandit du centre vers les bords (lineaire a carre selon la courbe)
+        vec2 cc = uv - 0.5;
+        float rr = length(cc * vec2(aspect, 1.0));
+        off += cc * mix(rr, rr * rr, u_x_rc.y) * 0.045 * u_x_rc.x;
+    }
     vec4 sr = textureLod(tex, uv + off + disp * 1.35, 0.0);
     vec4 sg = textureLod(tex, uv + disp, 0.0);
     vec4 sb = textureLod(tex, uv - off + disp * 0.65, 0.0);
@@ -712,6 +733,62 @@ vec2 drop_uv(vec2 p) {                       // Drop : coup de zoom, secousse, a
     return clamp(p, 0.0, 1.0);
 }
 
+// Deformations des effets complementaires (#430 a #432), appliquees aux coordonnees de TOUTE l'image apres la composition et le drop. Replie en miroir : jamais de bord etire.
+vec2 fx_uv(vec2 p) {
+    if (u_x_on < 0.5) return p;
+    float aspect = u_res.x / u_res.y;
+    vec2 asp = vec2(aspect, 1.0);
+    if (u_x_shear.x > 0.0005) {                                   // vague de cisaillement : les lignes se decalent en vague
+        p.x += u_x_shear.x * 0.1 * sin(p.y * u_x_shear.y * 6.2831853 + u_x_shear.z);
+    }
+    if (abs(u_x_jelly.x) > 0.0005) {                              // gelatine : ecrasement elastique autour du centre + ondulation des lignes, au rythme du ressort
+        float s = u_x_jelly.x;
+        vec2 q = p - 0.5;
+        q.x *= 1.0 - s * 0.6;
+        q.y *= 1.0 + s * 0.6;
+        q.x += s * 0.12 * sin(q.y * 7.0 + u_x_jelly.y);
+        p = q + 0.5;
+    }
+    if (u_x_twist.x > 0.0005) {                                   // torsion : rotation d'autant plus forte qu'on est pres du centre ; trois lobes tournent (periodique : l'image ne s'enroule jamais)
+        vec2 q = (p - 0.5) * asp;
+        float k = 1.0 - smoothstep(0.0, max(u_x_twist.y, 0.05), length(q));
+        float lobes = 1.0 + 0.5 * sin(3.0 * atan(q.y, q.x) + u_x_twist.z);
+        q = rot2(q, u_x_twist.x * k * k * lobes);
+        p = q / asp + 0.5;
+    }
+    for (int i = 0; i < 4; i++) {                                 // shockwave : jusqu'a 4 anneaux qui s'elargissent
+        if (float(i) >= u_x_n.x) break;
+        vec4 r = u_x_shock[i];
+        if (r.w > 0.001) {
+            vec2 d = (p - r.xy) * asp;
+            float dist = length(d);
+            float w = (dist - r.z) / (0.07 * max(u_x_shock_w.x, 0.05));
+            p += (d / max(dist, 1e-4)) / asp * exp(-w * w) * 0.04 * r.w;
+        }
+    }
+    for (int i = 0; i < 8; i++) {                                 // gouttes : cercles concentriques qui s'estompent
+        if (float(i) >= u_x_n.y) break;
+        vec4 dr = u_x_drop[i];
+        if (dr.w > 0.001) {
+            vec2 d = (p - dr.xy) * asp;
+            float dist = length(d);
+            float env = exp(-dist * 3.5) * (1.0 - dr.z) * smoothstep(0.0, 0.04, dist);
+            p += (d / max(dist, 1e-4)) / asp * sin(dist * 38.0 - dr.z * 16.0) * env * 0.03 * dr.w;
+        }
+    }
+    if (u_x_slice.x > 0.001) {                                    // tranches decalees : la graine change tous les N temps
+        float band = floor(p.y * u_x_slice.y);
+        float h = hash(vec2(band, u_x_slice.z));
+        if (h > 0.5) p.x += (hash(vec2(band + 7.0, u_x_slice.z)) - 0.5) * 0.3 * u_x_slice.x;
+    }
+    if (u_x_vhs.z > 0.001) {                                      // tremblement de tracking : quelques bandes se decalent, qui changent plusieurs fois par seconde
+        float tq = floor(u_time * 12.0);
+        float on = step(0.82, hash(vec2(floor(p.y * 14.0), tq)));
+        p.x += on * (hash(vec2(floor(p.y * 220.0), tq + 3.0)) - 0.5) * 0.04 * u_x_vhs.z + 0.0015 * u_x_vhs.z * sin(p.y * 400.0 + u_time * 9.0);
+    }
+    return frame_mirror(p);
+}
+
 vec3 hue_rotate(vec3 c, float a) {           // rotation autour de l'axe du gris (1,1,1)
     vec3 k = vec3(0.57735027);
     return c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a));
@@ -758,7 +835,7 @@ vec3 foudre_new(vec3 col) {
 }
 
 void main() {
-    cuv = drop_uv(comp_uv(v_uv, true));
+    cuv = fx_uv(drop_uv(comp_uv(v_uv, true)));
     vec2 cuv_sym = cuv;
     // Halo holographique: deformation du fond + lumiere (jamais sur le logo: pose dessus, intact).
     vec2 disp = vec2(0.0);
@@ -772,7 +849,7 @@ void main() {
     vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
     if (u_foudre > 0.001 && u_foudre_new > 0.5) col = foudre_new(col);                                       // foudre (#399) : derriere le logo
     if (u_layer_on > 0.5) {
-        if (u_clogo > 0.5 && u_csym > 0.5) cuv = drop_uv(comp_uv(v_uv, false));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
+        if (u_clogo > 0.5 && u_csym > 0.5) cuv = fx_uv(drop_uv(comp_uv(v_uv, false)));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
         vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo);
         cuv = cuv_sym;
         col = lg.rgb + col * (1.0 - lg.a);
@@ -786,6 +863,27 @@ void main() {
     }
     if (u_trail > 0.001) {                                  // trainee : l'image precedente (finale) s'estompe de u_trail par image
         col = max(col, texture(u_prev, gl_FragCoord.xy / u_res).rgb * u_trail);
+    }
+    if (u_x_on > 0.5) {                                     // effets complementaires de couleur (#429, #431)
+        vec2 suv = gl_FragCoord.xy / u_res;
+        if (u_x_trail.x > 0.001) {                          // traine RGB : le rouge et le bleu restent derriere l'image (recursif : un retard de quelques images)
+            vec3 pr = texture(u_prev, suv).rgb;
+            col.r = mix(col.r, max(col.r, pr.r * u_x_trail.y), u_x_trail.x);
+            col.b = mix(col.b, max(col.b, pr.b * u_x_trail.y), u_x_trail.x);
+        }
+        if (u_x_vhs.x > 0.001) {                            // lignes de balayage
+            float period = max(u_res.y / 270.0, 2.0);
+            col *= 1.0 - u_x_vhs.x * 0.4 * (0.5 + 0.5 * sin(gl_FragCoord.y * 6.2831853 / period));
+        }
+        if (u_x_vhs.y > 0.001) {                            // neige de bande
+            col += (hash(gl_FragCoord.xy + floor(u_time * 30.0) * 17.0) - 0.5) * 0.3 * u_x_vhs.y;
+        }
+        if (u_x_kinv.x > 0.001) {                           // kick invert / poster : un coup, retombee douce
+            float e = u_x_kinv.x * u_x_kinv.w;
+            vec3 alt = u_x_kinv.y > 0.5 ? floor(clamp(col, 0.0, 1.0) * u_x_kinv.z + 0.5) / max(u_x_kinv.z, 1.0) : 1.0 - col;
+            col = mix(col, alt, e);
+        }
+        if (u_x_hold.x > 0.5) col = texture(u_prev, suv).rgb;    // saccade : l'image precedente reste affichee
     }
     if (u_foudre > 0.001 && u_foudre_new < 0.5) {            // foudre Classic : coeur blanc + halo tire des mipmaps, ajout doux plafonne (jamais de blanc plein ecran)
         vec3 core = textureLod(u_foudre_tex, cuv, 0.0).rgb;

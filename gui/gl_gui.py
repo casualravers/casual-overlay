@@ -53,6 +53,7 @@ import gui_fond
 import gui_effects
 import gui_routing
 import gui_logo
+import gui_xfx
 import gui_bar
 import gui_palette
 import gui_presets
@@ -1169,7 +1170,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 live_status["text"] = msg            # affiche dans la ligne de statut d'audio2wave
 
     # ------------------------------------------------------ 3. nos panneaux, a droite
-    separator = tk.Frame(page, bg=OVERLAY_COLOR, width=3)       # frontiere LIVE | OVERLAY (mise en page cote a cote)
+    separator = tk.Frame(page, bg=theme.SEPARATOR, width=2)     # frontiere LIVE | OVERLAY (mise en page cote a cote) : un trait neutre et fin (#424)
     # Partie OVERLAY: les presets restent toujours visibles en haut, le reste est range en ONGLETS (Effets,
     # Logo, Aura...). Une seule colonne de reglages a la fois: la fenetre fait environ la moitie de la
     # hauteur qu'avec des colonnes empilees (qui depassait la hauteur d'un ecran des qu'un bloc s'ouvrait).
@@ -1210,6 +1211,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
               foreground=[("selected", OVERLAY_COLOR), ("active", a2w.GUI_FG)])
     notebook = ttk.Notebook(right)
     notebook.pack(fill="both", expand=True, pady=(6, 0))
+    skin.tab_bar(notebook, accent=OVERLAY_COLOR)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
 
     def new_tab(title: str) -> tk.Frame:
         frame = tk.Frame(notebook)
@@ -1224,6 +1226,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     tab_aura, tab_melt = new_tab(ui_name("fx.logo_aura")), new_tab(ui_name("fx.acid_melt"))
     tab_cell, tab_noise = new_tab(ui_name("fx.cells")), new_tab("Noise")
     tab_routing = new_tab(ui_name("tab.routing"))                # routage audio par effet (#198) : tout ce qui reagit au son, ligne par ligne
+    tab_xfx = new_tab("Extra FX")                                # effets complementaires (#429 a #432) : onze effets sur l'image composee
     # « Affichage et analyse » (entree d'analyse, plein ecran, diagnostic, mesures...) est un reglage de la projection, pas de l'overlay :
     # onglet « Affichage » de l'espace de controle global du Mode VJ. Le contenu est construit ici (parent persistant : la barre) puis
     # pose dans l'onglet a sa premiere selection (`pack(in_=...)`, comme le panneau lui-meme).
@@ -1420,9 +1423,16 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             frame.pack(side="left", padx=(0, 10))
         var = tk.StringVar(value=params[key])
         synced[key] = var
-        swatch = tk.Label(frame, width=3, bg=params[key])
-        tk.Entry(frame, textvariable=var, width=8 if into is None else 7).pack(side="left")
-        swatch.pack(side="left", padx=(8, 0))
+
+        def pick() -> None:
+            chosen = colorchooser.askcolor(color=params[key], title=label)
+            if chosen and chosen[1]:
+                var.set(chosen[1])
+
+        swatch = skin.ColorChip(frame, params[key], pick)           # pastille ronde (#422) : un clic ouvre le selecteur ; la valeur hex reste modifiable a cote
+        swatch.pack(side="left")
+        Tooltip(swatch, "Choisir une couleur")
+        tk.Entry(frame, textvariable=var, width=8 if into is None else 7, font=theme.FONT_SMALL).pack(side="left", padx=(6, 0))
 
         def on_write(*_a) -> None:
             text = var.get().strip().lstrip("#")
@@ -1432,15 +1442,6 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 swatch.config(bg=params[key])
 
         var.trace_add("write", on_write)
-
-        def pick() -> None:
-            chosen = colorchooser.askcolor(color=params[key], title=label)
-            if chosen and chosen[1]:
-                var.set(chosen[1])
-
-        pick_button = tk.Button(frame, text="...", command=pick, padx=6)
-        pick_button.pack(side="left", padx=(6, 0))
-        Tooltip(pick_button, "Choisir une couleur")
         return var
 
     # ---- PRESETS : deux jeux decorreles (overlay = logo + effets, fond = source + motif), meme interface.
@@ -1563,6 +1564,17 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     tk.Label(tab_noise, text="Indicateur : ce que le noise envoie aux effets coches.", fg=a2w.GUI_MUTED_FG,
              anchor="w").grid(row=zone_noise.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX)
     routing_ui.build_tab(tab_routing, Zone(tab_routing), add_separator, compact_scale, ROW_PADX, ROW_PADY)
+    gui_xfx_ctl = gui_xfx.install(types.SimpleNamespace(
+        ROW_PADX=ROW_PADX,
+        ROW_PADY=ROW_PADY,
+        Tooltip=Tooltip,
+        add_section_title=add_section_title,
+        bind_param=bind_param,
+        param_radio=param_radio,
+        param_slider=param_slider,
+        params=params,
+        tab=tab_xfx,
+        zone=Zone(tab_xfx)))
 
     # ---- colonne B : LOGO
     gui_logo_ctl = gui_logo.install(types.SimpleNamespace(
@@ -1672,7 +1684,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     text_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(text_box, lb, panels=False)]
     gates.add(text_rows("Sweep duration", "Periode", "Letter fade"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
     gates.add(text_rows("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Front line", "Scintillement", "Reset"), lambda: gui_logo_ctl.fill_var.get() == 1)
-    for var in (holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var):
+    for xvar, xbox in gui_xfx_ctl.blocks.values():                      # un effet complementaire coupe : ses reglages sont grises (#429 a #432)
+        gates.add([xbox], lambda v=xvar: v.get() == 1)
+    for var in (holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
+                *(v for v, _b in gui_xfx_ctl.blocks.values())):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()
 
