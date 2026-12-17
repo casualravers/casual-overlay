@@ -77,7 +77,9 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("bg.coral", "Coral", ("Labyrinthe",)),
     ("bg.noise_field", "Noise field", ("Stochastique",)),
     ("bg.rainbow", "Rainbow", ("Arc-en-ciel",)),
-    ("bg.test_bench", "Test bench", ("Banc de test",)),
+    ("bg.test_bench", "Fixed checker (80 px)", ("Damier fixe 80 px",)),
+    ("bg.checker", "Checker", ("Damier",)),
+    ("bg.checker_style", "Checker style", ("Style du damier",)),
     # courbes d'automation du Noise field (#338) : nom de l'editeur de courbe
     ("auto.nf_size", "Noise field: dot size", ("Stochastique : taille des points",)),
     ("auto.nf_regular", "Noise field: regularity", ("Stochastique : regularite",)),

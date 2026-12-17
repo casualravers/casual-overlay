@@ -118,15 +118,17 @@ def install(c):
     pz = Zone(pattern_box)
     add_section_title(pz, ui_name("ui.generated_bg"))
     palette_var = param_radio(pz, "Palette", "bg_palette",
-                              ((ui_name("bg.rainbow"), "classic"), ("Duo", "duo"), (ui_name("bg.test_bench"), "test"), (ui_name("bg.noise_field"), "stochastique"),
-                               (ui_name("bg.coral"), "labyrinthe")),
-                              tooltip="Arc-en-ciel: le visuel d'origine (canaux R/V/B qui defilent). "
-                                      "Duo: degrade lisse entre deux couleurs. "
-                                      "Banc de test: copie EXACTE du motif de test (carreaux de 80 px, 30 images/s) ; "
-                                      "les autres reglages du motif ne s'y appliquent pas. "
+                              ((ui_name("bg.checker"), "damier"), (ui_name("bg.noise_field"), "stochastique"), (ui_name("bg.coral"), "labyrinthe")),
+                              tooltip="Damier: degrades et carreaux, en trois styles (liste « Checker style » dessous). "
                                       "Stochastique: des points (couleur 1) sur un fond (couleur 2) dont la densite dessine un champ qui bouge. "
                                       "Labyrinthe: une reaction-diffusion (motif de Turing) : taches qui se repoussent et se soudent en "
                                       "lignes sinueuses, en trois couches colorees decalees ; elle vit et se reorganise en continu.")
+    style_var = param_radio(pz, ui_name("bg.checker_style"), "bg_checker_style",
+                            ((ui_name("bg.rainbow"), "rainbow"), ("Duo", "duo"), (ui_name("bg.test_bench"), "fixed")),
+                            tooltip="Arc-en-ciel: le visuel d'origine (canaux R/V/B qui defilent). "
+                                    "Duo: degrade lisse entre deux couleurs. "
+                                    "Damier fixe: copie EXACTE du motif de test (carreaux de 80 px, 30 images/s) ; "
+                                    "les autres reglages du motif ne s'y appliquent pas.")
     r = pz.next_row()
     add_label(pz, "Colors 1 / 2", r, "Les deux couleurs du degrade de la palette Duo.")
     pair = tk.Frame(pattern_box)

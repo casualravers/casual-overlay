@@ -264,8 +264,10 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_mode", "live", choices=("live", "pattern", "video"), scope="bg", keep=True, doc="Source du fond."),
     _p("bg_video", "", scope="bg", doc="Fichier video / animation du fond video ('' = aucun)."),
     _p("bg_video_fit", "cover", choices=("cover", "stretch"), scope="bg", doc="cover = remplit en recadrant, stretch = etire."),
-    _p("bg_palette", "classic", choices=("classic", "duo", "test", "stochastique", "labyrinthe"), scope="bg",
-       doc="Palette du motif genere (stochastique = points dont la densite dessine un champ qui bouge ; labyrinthe = reaction-diffusion)."),
+    _p("bg_palette", "damier", choices=("damier", "stochastique", "labyrinthe"), scope="bg",
+       doc="Palette du motif genere (damier = degrades et damiers, style `bg_checker_style` ; stochastique = Noise field : points dont la densite dessine un champ qui bouge ; labyrinthe = Coral : reaction-diffusion)."),
+    _p("bg_checker_style", "rainbow", choices=("rainbow", "duo", "fixed"), scope="bg",
+       doc="Palette damier (#460) : rainbow = arc-en-ciel d'origine, duo = degrade entre deux couleurs, fixed = damier fixe de 80 px (copie du flux de test, sans reglage)."),
     _p("bg_color1", "#3a1cff", scope="bg", doc="Palette duo : couleur 1."),
     _p("bg_color2", "#14f0d8", scope="bg", doc="Palette duo : couleur 2."),
     _p("bg_angle", 0.0, 0.0, 360.0, scope="bg", doc="Direction du degrade duo, en degres."),
@@ -425,3 +427,29 @@ def validate(key: str, value):
     if _number(value):
         return True, _clamp(p, float(value))
     return False, None
+
+
+# --- Palette du fond genere (#460) : « Damier » regroupe Rainbow, Duo et le damier fixe -------------------------------------------------------------
+# Avant : bg_palette = classic / duo / test / stochastique / labyrinthe. Maintenant : damier / stochastique / labyrinthe, et `bg_checker_style` choisit la variante du damier.
+LEGACY_BG_PALETTES = {"classic": "rainbow", "duo": "duo", "test": "fixed"}        # ancienne palette -> style du damier
+CHECKER_TO_VARIANT = {"rainbow": "classic", "duo": "duo", "fixed": "test"}        # style du damier -> nom a l'ancienne (shader, grisages, dossiers de scene)
+
+
+def migrate_bg_palette(values: dict) -> dict:
+    """Copie de `values` ou une ancienne palette (classic / duo / test) devient `damier` + son style (`bg_checker_style`). Rien d'autre ne change."""
+    pal = values.get("bg_palette")
+    if pal not in LEGACY_BG_PALETTES:
+        return values
+    out = dict(values)
+    out["bg_palette"] = "damier"
+    out["bg_checker_style"] = LEGACY_BG_PALETTES[pal]
+    return out
+
+
+def bg_variant(values: dict) -> str:
+    """Nom « a l'ancienne » de la palette (classic / duo / test / stochastique / labyrinthe), qu'`values` soit ancien ou nouveau : ce que lisent le shader
+    (`u_bg_palette`), les grisages de la GUI et le dossier automatique d'une scene. Une palette inconnue est rendue telle quelle."""
+    pal = values.get("bg_palette")
+    if pal == "damier":
+        return CHECKER_TO_VARIANT.get(values.get("bg_checker_style"), "classic")
+    return pal

@@ -70,6 +70,7 @@ import gui_colors
 import gui_gates
 from core import controls as core_controls
 from core import halo_types
+from core import params_schema
 from core import params as core_params
 from core import explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
@@ -1681,12 +1682,15 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(gui_gates.rows_after(tab_melt, melt_row), lambda: melt_var.get() == 1)
     gates.add(gui_gates.rows_after(tab_cell, cell_row), lambda: cell_var.get() == 1)
     palette_var = synced["bg_palette"]
+    checker_style_var = synced["bg_checker_style"]
+    variant = lambda: params_schema.bg_variant({"bg_palette": palette_var.get(), "bg_checker_style": checker_style_var.get()})      # classic / duo / test / stochastique / labyrinthe (#460)
     pal_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(pattern_box, lb, panels=False)]
     sto_field_var = synced["bg_sto_field"]
-    gates.add(pal_rows("Colors 1 / 2"), lambda: palette_var.get() in ("duo", "stochastique"))
+    gates.add(pal_rows(ui_name("bg.checker_style")), lambda: palette_var.get() == "damier")            # la liste de style n'existe que pour le damier (#460)
+    gates.add(pal_rows("Colors 1 / 2"), lambda: variant() in ("duo", "stochastique"))
     sto_tex_var, sto_sync_var = synced["bg_sto_tex"], synced["bg_sto_tex_sync"]
     gates.add(pal_rows("Gradient angle"),             # stochastique : direction des vagues et du degrade (le bruit seul n'en a pas ; le front du pavage a la sienne, #249)
-              lambda: palette_var.get() == "duo" or (palette_var.get() == "stochastique" and sto_field_var.get() != "noise"))
+              lambda: variant() == "duo" or (palette_var.get() == "stochastique" and sto_field_var.get() != "noise"))
     sto_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(sto_box, lb, panels=False)]     # lignes du bloc stochastique (sa propre grille)
     gates.add(sto_rows(ui_name("nf.tex_fineness"), ui_name("nf.tex_contrast")), lambda: sto_tex_var.get() != "none")        # texture de la tache (#220)
     gates.add(sto_rows(ui_name("nf.wave_interval")), lambda: sto_tex_var.get() == "tiling" and not sto_sync_var.get())
@@ -1697,8 +1701,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(sto_rows(ui_name("nf.front_direction")), lambda: sto_tex_var.get() == "tiling" and (sto_front_var.get() == "straight" or front_side()))
     gates.add(sto_rows(ui_name("nf.front_curve")), lambda: sto_tex_var.get() == "tiling" and front_side())
     gates.add(sto_rows(ui_name("nf.front_roughness"), ui_name("nf.front_origin")), lambda: sto_tex_var.get() == "tiling" and sto_front_var.get() == "organic")
-    gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: palette_var.get() != "test")
-    gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: palette_var.get() in ("classic", "duo"))
+    gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: variant() != "test")
+    gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: variant() in ("classic", "duo"))
     rd_sym_var = synced["bg_rd_sym"]
     # cherche dans rd_box : dans pattern_box, la ligne de Branches serait rd_box entier (tout le bloc grise, symetrie comprise)
     gates.add(gui_gates.row_of_label(rd_box, "Branches", panels=False), lambda: rd_sym_var.get() == "rot")

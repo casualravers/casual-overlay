@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from core import cell_styles
+from core import params_schema
 from core import melt_styles
 from core import xfx as xfx_core
 from core import sessionlog
@@ -1634,7 +1635,7 @@ class Renderer:
         flips = self._bg_flip_t + (float(state.get("beats", 0)) if kicks_on else 0.0)
         self._set(sp, "u_bg_mode", 1.0 if p["bg_mode"] == "pattern" else 0.0)
         self._bg_clock += dt                       # horloge reelle: la palette "test" tourne a 30 images/s fixes
-        self._set(sp, "u_bg_palette", {"duo": 1.0, "test": 2.0, "stochastique": 3.0, "labyrinthe": 4.0}.get(p["bg_palette"], 0.0))
+        self._set(sp, "u_bg_palette", {"duo": 1.0, "test": 2.0, "stochastique": 3.0, "labyrinthe": 4.0}.get(params_schema.bg_variant(p), 0.0))      # damier : son style choisit 0 / 1 / 2 (#460)
         self._set(sp, "u_sto", (float(p["bg_sto_size"]), float(p["bg_sto_regular"]), float(p["bg_sto_vary"]), float(p["bg_sto_density"])))
         self._set(sp, "u_sto2", ({"waves": 1.0, "gradient": 2.0}.get(p["bg_sto_field"], 0.0), float(p["bg_sto_invert"]),
                                  float(p["bg_sto_rainbow"]), self._sto_flick))

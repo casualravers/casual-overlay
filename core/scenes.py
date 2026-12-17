@@ -22,6 +22,7 @@ from pathlib import Path
 from core import automation as auto
 from core import controls
 from core import params as prm
+from core import params_schema
 from core import randomizer
 from core.labels import label as ui_name
 
@@ -715,7 +716,7 @@ def fond_folder(scene: dict) -> str:
     bg = scene.get("bg")
     if bg == "pattern":
         fond = scene.get("fond")
-        palette = fond.get("bg_palette") if isinstance(fond, dict) else None
+        palette = params_schema.bg_variant(fond) if isinstance(fond, dict) else None      # #460 : « damier » + style -> classic / duo / test, comme avant
         return PALETTE_FOLDERS.get(palette, palette) if palette in FOND_PALETTES else BACKGROUND_FOLDER
     if bg == "video":
         return "video"

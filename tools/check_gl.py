@@ -1473,16 +1473,16 @@ def check_gui() -> None:
           "chargement: la fenetre se construit transparente (mappee) sous l'ecran de chargement, puis il disparait et elle est visible",
           f"{out.get('boot_first')} {out.get('boot_after')}")
     p = out.get("p_neon", ())
-    check(p == ("live", "classic", 1.5, 0.0, "#ff3df2", 1, 0.11),
+    check(p == ("live", "classic", 1.5, 0.0, "#ff3df2", 1, 0.11),      # le fond n'est pas touche : sa valeur de depart (posee brute par le test) reste
           "preset overlay integre charge (logo, effets, halo) SANS toucher au fond", str(p))
     w = out.get("p_widgets", ())
     check(w[:4] == ("live", 0, 1, "#ff3df2") and w[4] == "grid" if len(w) == 5 else False,
           "preset overlay: les widgets suivent (lier, effets du logo, couleur), le fond reste celui d'avant", str(w))
     check(out.get("p_sens") == 2.2, "preset overlay: la sensibilite du kick (micro) n'est pas touchee")
     bn = out.get("b_neon", ())
-    check(bn == ("pattern", "duo", 1.5, "#ff3df2", 0.0, "pattern"),
+    check(bn == ("pattern", "damier", 1.5, "#ff3df2", 0.0, "pattern"),
           "preset de fond: change le motif et le widget, sans toucher au logo ni aux effets", str(bn))
-    check(out.get("b_default") == ("live", "classic", 1.5, "live"), "preset de fond 'default': fond d'origine, halo intact",
+    check(out.get("b_default") == ("live", "damier", 1.5, "live"), "preset de fond 'default': fond d'origine, halo intact",
           str(out.get("b_default")))
     d = out.get("p_default", ())
     check(d == ("live", 1.0, 1.0, [1, 1, 1, 1, 1]) and out.get("p_default_widgets") == ("live", 1, int(gl.DEFAULT_PARAMS["holo_on"] >= 0.5)),
@@ -8763,7 +8763,7 @@ def check_scenes() -> None:
           "scene a fond genere: motif retenu, pas de mode audio2wave, overlay sans fond")
     cur["_automation"] = gl.default_automation()
     v = sc.scene_values(scene, cur)
-    check(v["bg_mode"] == "pattern" and v["bg_hue"] == 0.42 and v["bg_palette"] == "duo" and v["holo_intensity"] == 1.3
+    check(v["bg_mode"] == "pattern" and v["bg_hue"] == 0.42 and gl.params_schema.bg_variant(v) == "duo" and v["holo_intensity"] == 1.3
           and v["text_content"] == "SCENE" and v["sensitivity"] == 2.2,
           "valeurs d'une scene a fond genere: motif + overlay, sensibilite du micro gardee", str((v["bg_mode"], v["bg_hue"])))
     check(v["_automation"]["bg_hue"]["enabled"] is False and v["_automation"]["logo_x"]["enabled"] is True,
@@ -11244,7 +11244,7 @@ def gui_lot420_steps(c, s, out) -> None:
     duo = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Duo"), None)
     if duo is not None:
         group = [w for w in duo.master.winfo_children() if w.winfo_class() == "Radiobutton"]
-        orig = params["bg_palette"]
+        orig = params["bg_checker_style"]            # #460 : « Duo » est un style du damier (liste « Checker style »)
         req0 = [w.winfo_reqwidth() for w in group]
         off, on = duo._sk["imgs"]
         group[0].invoke()
@@ -11255,7 +11255,7 @@ def gui_lot420_steps(c, s, out) -> None:
         dis_key = duo._sk["key"][0]
         duo.configure(state="normal")
         next(w for w in group if w.cget("value") == orig).invoke()
-        res["radios"] = (len(group) >= 4, off.width() == on.width() and off.height() == on.height(), str(duo.cget("selectimage")) != "", req0 == req1, dis_key is True,
+        res["radios"] = (len(group) >= 3, off.width() == on.width() and off.height() == on.height(), str(duo.cget("selectimage")) != "", req0 == req1, dis_key is True,
                          str(duo.cget("indicatoron")) in ("0", "False"))
     # ---- #422 : pastilles de couleur rondes (un clic ouvre le selecteur, la couleur se relit par cget("bg"))
     chips = [w for w in gg_walk(root) if isinstance(w, _skin.ColorChip)]
@@ -15263,8 +15263,8 @@ def check_randomizer() -> None:
     # plages
     rng = rnd_mod.Random(7)
     ok_bg = all(0 <= v["bg_hue"] <= 1 and 0 <= v["bg_angle"] <= 180 and 0.4 <= v["bg_speed"] <= 1.8 and 50 <= v["bg_tile"] <= 150
-                and 0.06 <= v["bg_checker"] <= 0.32 and v["bg_palette"] in ("classic", "duo", "stochastique", "labyrinthe")
-                and (v["bg_palette"] not in ("duo", "stochastique") or (v["bg_color1"].startswith("#") and len(v["bg_color2"]) == 7))
+                and 0.06 <= v["bg_checker"] <= 0.32 and gl.params_schema.bg_variant(v) in ("classic", "duo", "stochastique", "labyrinthe")
+                and (gl.params_schema.bg_variant(v) not in ("duo", "stochastique") or (v["bg_color1"].startswith("#") and len(v["bg_color2"]) == 7))
                 for v in (rz.random_background_params(rng) for _ in range(300)))
     check(ok_bg, "fond aleatoire: valeurs dans les plages des curseurs, jamais la palette banc de test")
     vals = [rz.random_background_params(rnd_mod.Random(s)) for s in range(300)]
@@ -15280,10 +15280,10 @@ def check_randomizer() -> None:
     # sous-patterns du fond genere (#408) : cases des palettes et des champs du noise field
     only = [rz.random_background_params(rnd_mod.Random(s), ["duo", "labyrinthe"], ["veins"]) for s in range(200)]
     only_sto = [rz.random_background_params(rnd_mod.Random(s), ["stochastique"], ["veins", "marble"]) for s in range(80)]
-    check({v["bg_palette"] for v in only} == {"duo", "labyrinthe"}
+    check({gl.params_schema.bg_variant(v) for v in only} == {"duo", "labyrinthe"}
           and {v["bg_sto_field"] for v in only_sto} <= {"veins", "marble"} and len({v["bg_sto_field"] for v in only_sto}) == 2,
           "fond aleatoire (#408): une palette ou un champ decoche n'est jamais tire, les autres le sont",
-          f"{ {v['bg_palette'] for v in only} } {len(only_sto)}")
+          f"{ {gl.params_schema.bg_variant(v) for v in only} } {len(only_sto)}")
     check(all(rz.random_background_params(rnd_mod.Random(s)) == rz.random_background_params(rnd_mod.Random(s), rz.BG_PALETTES, tuple(rz.sto_fields.VALUES))
               for s in range(40)),
           "fond aleatoire (#408): tout coche = les tirages d'avant (memes valeurs pour une meme graine)")
@@ -15292,7 +15292,7 @@ def check_randomizer() -> None:
           and rz.clean_settings({"bg_palettes": ["duo", "x"]})["bg_palettes"] == ["duo"] and rz.clean_settings(None)["bg_palettes"] == list(rz.BG_PALETTES),
           "Full Randomizer (#408): palettes et champs coches valides ; une liste vide ou inconnue = tout permis (au moins une case coche)")
     only_cfg = {"bg_sources": ["params"], "modes": [], "bg_palettes": ["classic"]}
-    drawn = [rz.draw_scene(rnd_mod.Random(s), only_cfg, rz.Context())[0]["fond"]["bg_palette"] for s in range(30)]
+    drawn = [gl.params_schema.bg_variant(rz.draw_scene(rnd_mod.Random(s), only_cfg, rz.Context())[0]["fond"]) for s in range(30)]
     check(set(drawn) == {"classic"}, "Full Randomizer (#408): draw_scene respecte les palettes cochees", str(set(drawn)))
     lb = [v for v in vals if v["bg_palette"] == "labyrinthe"]
     hexes = lambda v: [v[k] for k in ("bg_rd_color1", "bg_rd_color2", "bg_rd_color3", "bg_rd_ground")]
@@ -17363,7 +17363,7 @@ def check_params_schema() -> None:
           f"{out['strobe_max_hz']} {out['tempo']}")
     check(out["comp_sym"] == 0 and out["logo_source"] == "image" and out["fx_link"] == 1.0 and "inconnue" not in out,
           "validation: mauvais type, enum inconnu, booleen et cle inconnue ignores")
-    check(out["bg_palette"] == "duo" and out["text_align"] == "left", "validation: une valeur d'enum valide est gardee")
+    check(gl.params_schema.bg_variant(out) == "duo" and out["text_align"] == "left", "validation: une valeur d'enum valide est gardee (ancienne palette duo = damier + style duo, #460)")
     check(out["fx_on"] == [1, 0, 0, 0, 0] and out["fx_int"] == [2.0, 0.0, 0.0, 0.0, 0.0],
           "validation: listes bornees element par element, longueur controlee", f"{out['fx_on']} {out['fx_int']}")
     check(gl.coerce_params({"fx_on": [1, 1]})["fx_on"] == [1, 1, 1, 1, 1], "validation: liste de mauvaise longueur ignoree")
@@ -22368,7 +22368,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_fond_damier_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure")
 
 
 SUITE = (
@@ -22383,7 +22383,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_xfx_rendu",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_fond_damier_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_xfx_rendu",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -23132,6 +23132,37 @@ def check_routage_automap_pure() -> None:
     check(len(set(fixed.values())) >= rt.AUTOMAP_MIN_SOURCES and all(v in rt.AUTOMAP_SOURCES for v in fixed.values()) and 0 < len(changed) <= 4,
           "Auto map : une carte toute sur la meme source est corrigee par quelques lignes seulement", f"{set(fixed.values())} {changed}")
     check(rt.AUTOMAP_UNDO_MAX == 10, "Auto map : dix tirages d'historique", "")
+
+
+def check_fond_damier_pure() -> None:
+    """Palette « Damier » (#460, pur) : classic / duo / test deviennent damier + style ; stochastique et labyrinthe inchanges ; meme variante qu'avant partout."""
+    print("-- fond genere : palette Damier (pur)")
+    from core import params, params_schema as ps, randomizer, scenes
+    check(params.DEFAULT_PARAMS["bg_palette"] == "damier" and params.DEFAULT_PARAMS["bg_checker_style"] == "rainbow"
+          and ps.bg_variant(params.DEFAULT_PARAMS) == "classic", "damier: defaut = damier + rainbow = l'ancien defaut classic")
+    ok = True
+    for old, (pal, style) in {"classic": ("damier", "rainbow"), "duo": ("damier", "duo"), "test": ("damier", "fixed"),
+                              "stochastique": ("stochastique", "rainbow"), "labyrinthe": ("labyrinthe", "rainbow")}.items():
+        got = params.coerce_params({"bg_palette": old})
+        ok = ok and got["bg_palette"] == pal and got["bg_checker_style"] == style and ps.bg_variant(got) == old
+    check(ok, "damier: une scene ou un preset d'avant (classic / duo / test / stochastique / labyrinthe) se relit en nouvelle palette, avec la meme variante")
+    saved = {"bg_palette": "duo", "bg_hue": 0.3}
+    params.coerce_params(saved)
+    check(saved == {"bg_palette": "duo", "bg_hue": 0.3}, "damier: la migration ne touche pas le dictionnaire de l'appelant")
+    check(ps.bg_variant({"bg_palette": "duo"}) == "duo" and ps.bg_variant({"bg_palette": "damier", "bg_checker_style": "fixed"}) == "test"
+          and ps.bg_variant({"bg_palette": "damier", "bg_checker_style": "?"}) == "classic" and ps.bg_variant({"bg_palette": "x"}) == "x",
+          "damier: bg_variant lit l'ancien comme le nouveau format ; style inconnu = rainbow ; palette inconnue rendue telle quelle")
+    check(params.coerce_params({"bg_palette": "damier", "bg_checker_style": "fixed"})["bg_checker_style"] == "fixed"
+          and params.coerce_params({"bg_checker_style": "n'importe quoi"})["bg_checker_style"] == "rainbow",
+          "damier: style valide garde, style invalide = defaut")
+    folders = {old: scenes.fond_folder({"bg": "pattern", "fond": {"bg_palette": old}}) for old in ("classic", "duo", "test", "stochastique", "labyrinthe")}
+    new = {(p, s): scenes.fond_folder({"bg": "pattern", "fond": {"bg_palette": p, "bg_checker_style": s}}) for p, s in
+           (("damier", "rainbow"), ("damier", "duo"), ("damier", "fixed"))}
+    check(new[("damier", "rainbow")] == folders["classic"] and new[("damier", "duo")] == folders["duo"] and new[("damier", "fixed")] == folders["test"],
+          "damier: le dossier automatique d'une scene est le meme qu'avant pour chaque style", str((folders, new)))
+    import random as _r
+    drawn = {randomizer.random_background_params(_r.Random(s))["bg_palette"] for s in range(60)}
+    check(drawn <= {"damier", "stochastique", "labyrinthe"} and "damier" in drawn, "damier: le tirage aleatoire rend les nouvelles palettes (jamais classic / duo / test)", str(drawn))
 
 
 def check_routage_complet_pure() -> None:
