@@ -35,7 +35,7 @@ def _sto_icon(w: tk.Misc, value: str):
 
 def install(c):
     """Installe ce bloc dans la fenetre construite par `gl_gui.build_window` ; `c` donne les noms de la fenetre dont il depend."""
-    from gl_gui import MODE_BANNERS, OVERLAY_COLOR, Zone, style_band          # import tardif : gl_gui importe ce module
+    from gl_gui import MODE_BANNERS, Zone, style_band          # import tardif : gl_gui importe ce module
     ROW_PADX = c.ROW_PADX
     ROW_PADY = c.ROW_PADY
     Tooltip = c.Tooltip
@@ -96,7 +96,7 @@ def install(c):
     r = zone_f.next_row()
     bg_title = tk.Label(tab_fond, text=ui_name("ui.background_caps"))
     bg_title.grid(row=r, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    style_band(bg_title, a2w, color=OVERLAY_COLOR)
+    style_band(bg_title, a2w)
     Tooltip(bg_title, "Audio2wave = le visuel du mode choisi dessous (Live, Snap ou Ridge). Fond genere = degrades et damier "
                       "calcules par la carte graphique. Video = un fichier video brut lu en boucle plein cadre. Touche B : "
                       "passe de l'un a l'autre. Un seul des trois est affiche a la fois.")

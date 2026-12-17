@@ -1389,6 +1389,7 @@ def check_gui() -> None:
                     gui_symtypes_steps(c, s, out)
                     gui_masters_auto_steps(c, s, out)
                     gui_lot420_steps(c, s, out)
+                    gui_lot441_steps(c, s, out)
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
@@ -1888,6 +1889,9 @@ def check_gui() -> None:
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
+    l4 = out.get("lot441_gui") or {}
+    check(l4.get("titles", (False,))[:4] == (True, True, True, True),
+          "titres de section (#445) : bleus du cote LIVE (fond, sync audio, affichage), violets dans la colonne OVERLAY, jamais l'inverse", str(l4.get("titles")))
     lt = out.get("lot420_gui") or {}
     check(lt.get("found") and lt.get("tab_bar") == (True, True, True) and lt.get("tab_bar_fixed"),
           "barre d'onglets de l'overlay (#420) : huit onglets de largeur egale, le choisi se colore en violet et rien ne bouge d'un onglet a l'autre", str(lt.get("tab_bar")))
@@ -11321,6 +11325,47 @@ def gui_lot420_steps(c, s, out) -> None:
     ov.select(0)
     pump()
     out["lot420_gui"] = res
+
+
+def gui_lot441_steps(c, s, out) -> None:
+    """Interface du lot #441 a #445 : curseurs qui remplissent leur colonne (#441), traits de la barre d'onglets (#442), colonne de routage (#443),
+    section « Sortie » retiree (#444), titres de section a la couleur de leur zone (#445)."""
+    import theme as _th
+    import gl_gui as _gg
+    root = c["root"]
+    res: dict = {}
+
+    def pump(n: int = 6) -> None:
+        for _ in range(n):
+            root.update()
+            time.sleep(0.02)
+
+    pump()
+    # ---- #445 : un titre de section (petit titre a repere) du cote LIVE est bleu, celui de la colonne OVERLAY violet ou a la couleur d'une
+    # partie (fond / logo, T.PART_*), jamais l'inverse
+    right = _gg._RIGHT[0]
+    live_bad, over_bad, live_n, over_n = [], [], 0, 0
+    kicker = str(root.tk.call("font", "actual", _th.FONT_KICKER))
+    for w in gg_walk(root):
+        if w.winfo_class() != "Label" or str(root.tk.call("font", "actual", w.cget("font"))) != kicker:
+            continue
+        node, inside = w, False
+        while node is not None:
+            if node is right:
+                inside = True
+                break
+            node = getattr(node, "master", None)
+        fg = str(w.cget("fg")).lower()
+        if inside:
+            over_n += 1
+            if fg == _th.LIVE.lower():
+                over_bad.append(str(w.cget("text")))
+        else:
+            live_n += 1
+            if fg == _gg.OVERLAY_COLOR.lower():
+                live_bad.append(str(w.cget("text")))
+    res["titles"] = (not live_bad, not over_bad, live_n >= 4, over_n >= 4, live_bad[:4], over_bad[:4])
+    out["lot441_gui"] = res
 
 
 def gg_walk(widget):
