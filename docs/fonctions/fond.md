@@ -26,7 +26,7 @@ est decalee, les boucles suivantes repartent de 0) ; `LogoVideo.stop` appelle `P
 moins de 0,5 s de la fin = du debut ; oublie depuis 1 h (`EXPIRE_S`) = du debut ; 64 fichiers retenus au plus ; duree inconnue (ffprobe absent, image animee) = position brute. Cle = chemin : deux decodeurs du meme fichier en meme temps se partagent l'entree (cas rare). Pas de reglage ni de voyant
 (rien n'est decide automatiquement : le media reprend simplement). Limite : `-ss` tombe sur l'image cle precedente (quelques dixiemes de seconde d'ecart sur un mp4 long), et le temps de lancement de ffmpeg (~0,3 s) n'est pas compte. `check_gl.py` : `check_playback` (pure, dans `PURES`).
 
-### Fond genere (`--background pattern`, touche B)
+### Fond genere (`--background pattern`, touche B) ; affiche « Generative » dans l'interface (#459 : `ui.generated_bg`, icone `generative` dans `gui/icons.py` et `skin.ICON_TOGGLES`)
 
 Second mode de fond, a cote du spectre ffmpeg (`bg_mode` = `live` | `pattern` | `video`) : le motif
 du banc de test (degrades qui defilent + damier qui bascule), calcule **dans `scene.frag`**

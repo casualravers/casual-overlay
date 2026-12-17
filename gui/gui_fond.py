@@ -97,7 +97,7 @@ def install(c):
     bg_title = tk.Label(tab_fond, text=ui_name("ui.background_caps"))
     bg_title.grid(row=r, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     style_band(bg_title, a2w)
-    Tooltip(bg_title, "Audio2wave = le visuel du mode choisi dessous (Live, Snap ou Ridge). Fond genere = degrades et damier "
+    Tooltip(bg_title, "Audio2wave = le visuel du mode choisi dessous (Live, Snap ou Ridge). Generative = degrades et damier "
                       "calcules par la carte graphique. Video = un fichier video brut lu en boucle plein cadre. Touche B : "
                       "passe de l'un a l'autre. Un seul des trois est affiche a la fois.")
     bg_frame = tk.Frame(tab_fond)
@@ -376,7 +376,7 @@ def install(c):
         elif bg_state["mode"] == "video":
             bgvid_box.pack(fill="x", after=bg_preset_bar)
         canvas.yview_moveto(0)
-        banner_live.config(text={"pattern": "LIVE  -  fond genere (casual-overlay)",
+        banner_live.config(text={"pattern": "LIVE  -  generative (casual-overlay)",
                                  "video": "LIVE  -  fond video (casual-overlay)"}.get(bg_state["mode"], MODE_BANNERS[mode_ref["v"]]))
         fit()
 
