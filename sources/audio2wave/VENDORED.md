@@ -18,6 +18,11 @@ rapporter ou refaire une synchronisation avec le depot d'origine.
 
 ## Modifications locales
 
+- `common.py` (`AUTOMATION_ROW_HOOK`, `automation_row_created`), `audio2wave_live.py` (`AutomationManager.register`, import), `audio2wave_snap.py` (`add_slider`, import), `check_contract.py` (une ligne) :
+  un programme hote est prevenu quand un curseur automatable cree sa rangee « ~ » / « ∿ » (Live, Ridge et Sphere par `AutomationManager.register`, Snap par `add_slider`) et peut la remplacer.
+  casual-overlay la cache et passe par l'afficheur de son curseur (clic = editeur de courbe, double-clic = automation coupee), comme dans ses propres onglets (#409). Sans crochet,
+  rien ne change (la rangee reste visible). Raison : meme interface de curseur partout ; a rapporter dans le depot d'origine.
+
 - `audio2wave_live.py` (`hooked_value`, `AutomationManager.value_hook` / `EXTRA_KEYS`, `tick`, `capture`, `apply`), `audio2wave_snap.py` (`automate_tick`, `capture_automation`,
   `apply_automation`, import de `AutomationManager` / `hooked_value`), `check_contract.py` (une ligne) : un programme hote peut moduler la valeur d'une courbe d'automation
   avec l'audio ou la declencher sur un evenement (crochet de classe `value_hook(manager, attr, state, now) -> fraction | None`) ; `capture` / `apply` gardent les cles `mod` et `trigger`

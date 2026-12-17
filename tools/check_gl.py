@@ -371,6 +371,8 @@ def check_gui() -> None:
         root = c["root"]
         stage = out["stage"]
         texts = [w.cget("text") for w in walk(root) if w.winfo_class() in ("Label", "Button")]
+        # #409 : plus de « ~ » ni de « ∿ » visibles a cote des curseurs du panneau d'audio2wave (la rangee est retiree, l'afficheur du curseur la remplace)
+        out.setdefault("panel_rows", {})[stage] = [w.master.winfo_manager() for w in walk(c["live_host"]) if w.winfo_class() == "Button" and w.cget("text") == "∿" and w.master.winfo_manager() != ""]
         if stage in ("snap", "ridge"):
             out[stage] = dict(mode=s.mode, src=s.pysrc.name if s.pysrc else None, suspended=manager.suspended,
                               banner=any(t.startswith(stage.upper()) for t in texts),
@@ -514,9 +516,10 @@ def check_gui() -> None:
             root.update_idletasks()
             out["curve_ui"] = (len(pos_frames), got_pos, round(float(sv["holo_dust"].get()), 4), float(sv["holo_warp"].get()),
                                sum(1 for w in walk(root) if w.winfo_class() == "Scale" and float(w.cget("to")) == 0.5))
+            import skin as skin_sb
             out["scrollbars"] = (sum(1 for w in walk(root) if w.winfo_class() == "Scrollbar"),
                                  sum(1 for w in walk(root) if w.winfo_class() == "TScrollbar"
-                                     and str(w.cget("style")) == "Casual.Vertical.TScrollbar"))
+                                     and skin_sb.is_scroll_style(str(w.cget("style")))))  # au repos : style cache (#425)
             menus = [w for w in walk(root) if w.winfo_class() == "Menu"]
             out["menus"] = (len(menus), sum(1 for m in menus if _contrast(*(
                 "#%02x%02x%02x" % tuple(v >> 8 for v in root.winfo_rgb(str(m.cget(k)))) for k in ("activebackground", "activeforeground"))) < 3.0))
@@ -1059,7 +1062,7 @@ def check_gui() -> None:
             nb_.select(sel_)
             c["link_var"].set(link_)
             out["zone_spread"] = spread_
-            out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
+            out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.winfo_manager() != "" and w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
 
         def step4e():
@@ -1378,6 +1381,7 @@ def check_gui() -> None:
                     gui_gpu_steps(c, s, out)
                     gui_symtypes_steps(c, s, out)
                     gui_masters_auto_steps(c, s, out)
+                    gui_lot420_steps(c, s, out)
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
@@ -1877,6 +1881,22 @@ def check_gui() -> None:
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
+    lt = out.get("lot420_gui") or {}
+    check(lt.get("found") and lt.get("tab_bar") == (True, True, True) and lt.get("tab_bar_fixed"),
+          "barre d'onglets de l'overlay (#420) : huit onglets de largeur egale, le choisi se colore en violet et rien ne bouge d'un onglet a l'autre", str(lt.get("tab_bar")))
+    sep = lt.get("separator") or (0, [], False)
+    check(sep[0] >= 1 and all(w == 2 for w in sep[1]) and sep[2], "separateur LIVE | OVERLAY (#424) : neutre (ni turquoise ni violet) et fin (2 px)", str(sep))
+    check(lt.get("scrollbars") == (True, True, True, True, True, True),
+          "ascenseurs (#425) : invisibles au repos, visibles quand la souris est dans leur colonne, ils attendent avant de s'effacer, et rien ne se decale", str(lt.get("scrollbars")))
+    check(lt.get("radios") == (True, True, True, True, True, True),
+          "radios en boutons segmentes (#421) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine", str(lt.get("radios")))
+    check(lt.get("chips") == (True, True, True, True, True),
+          "pastilles de couleur (#422) : rondes, taille fixe, un clic ouvre le selecteur et change la couleur, une couleur vide dessine un anneau creux", str(lt.get("chips")))
+    check(lt.get("logo_tab") == (True, True, True, True, True, True),
+          "onglet Logo (#426) : Text 1 et Text 2 sur une meme ligne, section Advanced fermee (planning et police), l'ouvrir ne decale rien au-dessus", str(lt.get("logo_tab")))
+    check(lt.get("automation_window") == (True, True, True),
+          "fenetre d'automation (#427) : construite cachee (jamais montree avant d'etre prete), visible une fois finie, construite en moins de 6 s", str(lt.get("automation_window")))
+    check(lt.get("xfx_tab") == (True, True, True), "onglet Extra FX : une case par effet, l'interrupteur ecrit le reglage", str(lt.get("xfx_tab")))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -2149,7 +2169,7 @@ def check_gui() -> None:
     check(out.get("route_pills") == (True, True, True), "routage (#198): pastilles a cote des 8 effets et des 6 reactions du logo, meme variable que le "
           "tableau de l'onglet Routage (motif du fond et globales : seulement dans l'onglet)",
           str(out.get("route_pills")))
-    check(out.get("tabs") == ["Effets", "Logo", ui_name("fx.logo_aura"), ui_name("fx.acid_melt"), ui_name("fx.cells"), "Noise", ui_name("tab.routing")],
+    check(out.get("tabs") == ["Effets", "Logo", ui_name("fx.logo_aura"), ui_name("fx.acid_melt"), ui_name("fx.cells"), "Noise", ui_name("tab.routing"), "Extra FX"],
           "partie OVERLAY rangee en onglets (Affichage et analyse n'est plus un onglet d'effets)", str(out.get("tabs")))
     check(out.get("win_height", 9999) <= 700, "GUI compacte: fenetre sous 700 px de haut (dans le pire cas: motif + effets du logo delies)",
           str(out.get("win_height")) + " " + str(out.get("win_dbg")))
@@ -2182,8 +2202,11 @@ def check_gui() -> None:
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
     check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay et dans la colonne LIVE, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
     shown_ = out.get("curve_buttons_shown") or []
-    check(isinstance(shown_, list) and all(any(k in s for k in ("Barres/points", "Espace entre barres", "Gain (dB)", "Lissage")) for s in shown_),
-          "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409) ; seul le panneau Live d'audio2wave garde les siens", str(shown_))
+    check(isinstance(shown_, list) and shown_ == [],
+          "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409)", str(shown_))
+    rows_ = out.get("panel_rows") or {}
+    check(set(rows_) >= {"snap", "ridge", "live"} and all(v == [] for v in rows_.values()),
+          "plus de bouton « ∿ » a cote d'un curseur des panneaux d'audio2wave (Live, Snap, Ridge) : l'afficheur du curseur ouvre l'editeur (#409)", str(rows_))
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")
@@ -3963,6 +3986,81 @@ def check_halo_types() -> None:
             pass
         bad.append(val)
     check(ok == len(v), "types de halo: une vignette PNG 48 x 27 par type (asset/halo_types)", str(bad))
+
+
+def check_xfx_rendu() -> None:
+    """Effets complementaires (#429 a #432), en pixels : chaque effet change l'image, coupe (ou a 0) l'image est IDENTIQUE a celle d'avant, la traine RGB et les saccades relisent l'image precedente."""
+    print("Effets complementaires : rendu des onze effets")
+    from core import xfx
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (320, 180)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    yy, xx = np.mgrid[0:size[1], 0:size[0]]
+    bg = np.zeros((size[1], size[0], 3), np.uint8)
+    bg[..., 0] = 40 + 180 * xx // size[0]
+    bg[..., 1] = 60 + 120 * yy // size[1]
+    bg[..., 2] = 200 - 120 * xx // size[0]
+    bg[((xx // 20 + yy // 20) % 2) == 0] //= 2
+    bg_bytes = bg.tobytes()
+    base = dict(gl.DEFAULT_PARAMS, logo_x=0.5, logo_y=0.5, logo_scale=0.25, logo_opacity=1.0, logo_glow=0.0, logo_pulse=0.0, logo_jitter=0.0,
+                bg_mode="live", fx_on=[0, 0, 0, 0, 0], holo_on=0.0, auto_master=0.0)
+    square = np.full((64, 64, 4), 255, np.uint8)
+
+    def renderer(tex=bg_bytes):
+        r = gl.Renderer(ctx, size, None)
+        r.video_tex.write(tex)
+        r.set_logo(square, "x")
+        return r
+
+    def shot(extra, frames=14, kick_every=4):
+        r = renderer()
+        p = dict(base, **extra)
+        for i in range(frames):
+            q = {"bass": 0.8, "mid": 0.2, "high": 0.4, "rms": 0.3, "beat": 0.8 if i % kick_every == 0 else 0.0, "since_beat": (i % kick_every) * 0.05,
+                 "beats": i // kick_every + 1, "hits": i // (kick_every * 2)}
+            r.draw(fbo, size, q, p, 0.05 * (i + 1))
+        return read_target(ctx, fbo, size).astype(int)
+
+    ref = shot({})
+    for e in xfx.EFFECTS:
+        if e.ident in ("rgbtrail", "stutter"):
+            continue
+        img = shot({e.on_key: 1.0})
+        diff = float(np.abs(img - ref).mean())
+        check(diff > 0.3, f"{e.title} : l'effet change l'image", f"ecart moyen {diff:.2f}")
+    zero = {"rchroma_on": 1.0, "rchroma_amt": 0.0, "kinv_on": 1.0, "kinv_amt": 0.0, "shock_on": 1.0, "shock_amt": 0.0, "drops_on": 1.0, "drops_amt": 0.0,
+            "slice_on": 1.0, "slice_amt": 0.0, "vhs_on": 1.0, "vhs_lines": 0.0, "vhs_noise": 0.0, "vhs_jitter": 0.0,
+            "jelly_on": 1.0, "jelly_amt": 0.0, "twist_on": 1.0, "twist_angle": 0.0, "shear_on": 1.0, "shear_amt": 0.0}
+    check(int(np.abs(shot(zero) - ref).max()) <= 1, "effets a 0 : l'image est identique a celle d'avant (a l'arrondi pres)", str(int(np.abs(shot(zero) - ref).max())))
+    check(int(np.abs(shot({e.on_key: 0.0 for e in xfx.EFFECTS}) - ref).max()) == 0, "effets coupes : l'image est strictement identique a celle d'avant")
+    # ---- traine RGB : le rouge de l'image precedente reste derriere la nouvelle image
+    red = bytes([200, 0, 0]) * (size[0] * size[1])
+    blue = bytes([0, 0, 200]) * (size[0] * size[1])
+
+    def two_frames(extra, bar_pos=None):
+        r = renderer(red)
+        p = dict(base, logo_opacity=0.0, **extra)
+        q = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0, "hits": 0}
+        r.bar_pos = None if bar_pos is None else bar_pos[0]
+        r.draw(fbo, size, q, p, 0.05)
+        r.video_tex.write(blue)
+        r.bar_pos = None if bar_pos is None else bar_pos[1]
+        r.draw(fbo, size, q, p, 0.10)
+        return read_target(ctx, fbo, size).astype(int)
+
+    plain = two_frames({})
+    trail = two_frames({"rgbtrail_on": 1.0, "rgbtrail_amt": 1.0, "rgbtrail_delay": 8.0})
+    check(float(trail[..., 0].mean()) > float(plain[..., 0].mean()) + 40 and float(abs(trail[..., 1] - plain[..., 1]).mean()) < 1.0,
+          "traine RGB : le rouge de l'image precedente reste derriere la nouvelle image (le vert ne bouge pas)", f"{trail[..., 0].mean():.0f} contre {plain[..., 0].mean():.0f}")
+    # ---- saccades : a un nouveau temps (probabilite 1), l'image precedente reste affichee
+    held = two_frames({"stutter_on": 1.0, "stutter_prob": 1.0, "stutter_len": 8}, bar_pos=(1.0, 2.0))
+    live = two_frames({"stutter_on": 1.0, "stutter_prob": 0.0, "stutter_len": 8}, bar_pos=(1.0, 2.0))
+    check(float(held[..., 0].mean()) > 150 and float(held[..., 2].mean()) < 40 and float(live[..., 2].mean()) > 150,
+          "saccades : au nouveau temps l'image precedente reste figee ; probabilite 0 = l'image vivante", f"{held[..., 0].mean():.0f} / {held[..., 2].mean():.0f} ; {live[..., 2].mean():.0f}")
 
 
 def check_holo_contour() -> None:
@@ -11055,6 +11153,164 @@ def gui_look_steps(c, s, out) -> None:
     out["look_gui"] = res
 
 
+def gui_lot420_steps(c, s, out) -> None:
+    """Interface du lot #420 a #432 : barre d'onglets de l'overlay (#420), radios en boutons segmentes (#421), pastilles de couleur (#422), separateur neutre (#424),
+    ascenseurs qui s'effacent (#425), onglet Logo (#426), ouverture de la fenetre d'automation (#427), onglet Extra FX (#429 a #432)."""
+    import types as _types
+    from tkinter import colorchooser as _cc
+    import skin as _skin
+    import theme as _th
+    from gl_gui import OVERLAY_COLOR
+    root, params = c["root"], s.params
+    res: dict = {}
+
+    def pump(n: int = 6) -> None:
+        for _ in range(n):
+            root.update()
+            time.sleep(0.02)
+
+    nbs = [w for w in gg_walk(root) if w.winfo_class() == "TNotebook"]
+    ov = next((n for n in nbs if "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))]), None)
+    res["found"] = ov is not None
+    if ov is None:
+        out["lot420_gui"] = res
+        return
+    names = [ov.tab(i, "text") for i in range(ov.index("end"))]
+    ov.select(0)
+    pump()
+    # ---- #420 : barre d'onglets de l'overlay (largeur egale, le choisi se colore en violet sans changer de taille)
+    bar = next((f for f in ov.master.winfo_children() if f.winfo_class() == "Frame" and f is not ov
+                and {"Effets", "Logo"} <= {str(x.cget("text")) for x in f.winfo_children() if x.winfo_class() == "Label"}), None)
+    labels = [x for x in bar.winfo_children() if x.winfo_class() == "Label"] if bar is not None else []
+
+    def geom() -> list:
+        return [(x.winfo_x(), x.winfo_width()) for x in labels]
+
+    g0 = geom()
+    res["tab_bar"] = (len(labels) == len(names) == 8, bool(g0) and max(w for _x, w in g0) - min(w for _x, w in g0) <= 2, bool(labels) and str(labels[0].cget("fg")) == OVERLAY_COLOR)
+    ov.select(1)
+    pump()
+    res["tab_bar_fixed"] = bool(labels) and geom() == g0 and str(labels[1].cget("fg")) == OVERLAY_COLOR and str(labels[0].cget("fg")) == _th.MUTED
+    ov.select(0)
+    pump()
+    # ---- #424 : separateur LIVE | OVERLAY neutre, fin
+    seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR]
+    res["separator"] = (len(seps), [int(w.cget("width")) for w in seps], _th.SEPARATOR not in (OVERLAY_COLOR, _th.LIVE, _th.OVERLAY))
+    # ---- #425 : ascenseurs invisibles au repos, visibles quand la souris est dans leur colonne, rien ne se decale
+    bars = [w for w in gg_walk(root) if w.winfo_class() == "TScrollbar" and _skin.is_scroll_style(str(w.cget("style")))]
+    mapped = [b for b in bars if b.winfo_ismapped()]
+    w0 = [b.winfo_width() for b in mapped]
+    t0 = time.monotonic()
+    for b in bars:
+        _skin.autohide_update(b, False, t0 + 1000.0)
+    rest = all(str(b.cget("style")).startswith("Casual.Hidden") for b in bars)
+    w1 = [b.winfo_width() for b in mapped]
+    for b in bars:
+        _skin.autohide_update(b, True, t0)
+    shown = all(str(b.cget("style")) == _skin.SCROLL_STYLE for b in bars)
+    for b in bars:
+        _skin.autohide_update(b, False, t0 + 0.3)
+    still = all(str(b.cget("style")) == _skin.SCROLL_STYLE for b in bars)
+    for b in bars:
+        _skin.autohide_update(b, False, t0 + 1.5)
+    gone = all(str(b.cget("style")).startswith("Casual.Hidden") for b in bars)
+    for b in bars:
+        b._autohide["last"] = -1e9
+    res["scrollbars"] = (len(bars) >= 3, rest, shown, still, gone, w0 == w1)
+    pump(2)
+    # ---- #421 : radios en boutons segmentes (meme taille quel que soit l'etat, rien ne bouge au changement de choix)
+    duo = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Duo"), None)
+    if duo is not None:
+        group = [w for w in duo.master.winfo_children() if w.winfo_class() == "Radiobutton"]
+        orig = params["bg_palette"]
+        req0 = [w.winfo_reqwidth() for w in group]
+        off, on = duo._sk["imgs"]
+        group[0].invoke()
+        group[-1].invoke()
+        pump(3)
+        req1 = [w.winfo_reqwidth() for w in group]
+        duo.configure(state="disabled")
+        dis_key = duo._sk["key"][0]
+        duo.configure(state="normal")
+        next(w for w in group if w.cget("value") == orig).invoke()
+        res["radios"] = (len(group) >= 4, off.width() == on.width() and off.height() == on.height(), str(duo.cget("selectimage")) != "", req0 == req1, dis_key is True,
+                         str(duo.cget("indicatoron")) in ("0", "False"))
+    # ---- #422 : pastilles de couleur rondes (un clic ouvre le selecteur, la couleur se relit par cget("bg"))
+    chips = [w for w in gg_walk(root) if isinstance(w, _skin.ColorChip)]
+    chip = next((w for w in chips if w.cget("bg") == params["bg_color1"]), None)
+    empty = _skin.ColorChip(root, "")
+    empty_ok = empty.itemcget(empty._disc, "fill") == ""
+    empty.destroy()
+    if chip is not None:
+        old = params["bg_color1"]
+        asked = _cc.askcolor
+        try:
+            _cc.askcolor = lambda *a, **k: ((1, 2, 3), "#010203")
+            chip._clicked(_types.SimpleNamespace(x=5, y=5))
+            pump(3)
+            picked = params["bg_color1"] == "#010203" and chip.cget("bg") == "#010203"
+            _cc.askcolor = lambda *a, **k: ((0, 0, 0), old)
+            chip._clicked(_types.SimpleNamespace(x=5, y=5))
+            pump(3)
+        finally:
+            _cc.askcolor = asked
+        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2)
+    # ---- #426 : onglet Logo : Text 1 et Text 2 cote a cote, section « Advanced » fermee
+    import gui_logo as _gl
+    ov.select(names.index("Logo"))
+    pump()
+    src = params["logo_source"]
+    next(w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Texte").invoke()
+    pump()
+    cap1 = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Text 1"), None)
+    cap2 = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Text 2"), None)
+    adv = next((w for w in gg_walk(root) if w.winfo_class() == "Button" and str(w.cget("text")).endswith("Advanced")), None)
+    plan = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Planning"), None)
+    font_l = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Police"), None)
+    if cap1 is not None and cap2 is not None and adv is not None and plan is not None and font_l is not None:
+        row = (abs(cap1.winfo_rooty() - cap2.winfo_rooty()) <= 2 and cap1.winfo_rootx() < cap2.winfo_rootx())
+        closed = not plan.winfo_ismapped() and not font_l.winfo_ismapped()
+        y0 = cap1.winfo_rooty()
+        adv.invoke()
+        pump()
+        opened = plan.winfo_ismapped() and font_l.winfo_ismapped()
+        same = cap1.winfo_rooty() == y0
+        adv.invoke()
+        pump()
+        res["logo_tab"] = (row, closed, opened, same, not plan.winfo_ismapped(), _gl.ADVANCED["open"] is False)
+    else:
+        res["logo_tab"] = ("manque", cap1 is None, cap2 is None, adv is None, plan is None, font_l is None)
+    next(w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == {"image": "Image", "text": "Texte", "video": "Video"}[src]).invoke()
+    pump()
+    # ---- #427 : la fenetre d'automation se construit cachee et ne s'affiche qu'une fois prete
+    auto = c["automation"]
+    key = "fx_int0" if "fx_int0" in auto.state else next(iter(auto.state))
+    win = auto.open_editor(key)
+    pump(2)
+    res["automation_window"] = (win is not None and win.shown_early is False, win is not None and bool(win.win.winfo_viewable()), win is not None and win.build_ms < 6000.0)
+    if win is not None:
+        win.close()
+    # ---- onglet Extra FX : une case par effet, l'interrupteur ecrit le reglage
+    ov.select(names.index("Extra FX"))
+    pump()
+    from core import xfx as _xfx
+    boxes = {str(w.cget("text")): w for w in gg_walk(root) if w.winfo_class() == "Checkbutton"}
+    jelly = boxes.get("Jelly")
+    ok_boxes = all(e.title in boxes for e in _xfx.EFFECTS)
+    if jelly is not None:
+        jelly.invoke()
+        pump(2)
+        on1 = params["jelly_on"] == 1.0
+        jelly.invoke()
+        pump(2)
+        res["xfx_tab"] = (ok_boxes, on1, params["jelly_on"] == 0.0)
+    else:
+        res["xfx_tab"] = (ok_boxes, "pas de case Jelly")
+    ov.select(0)
+    pump()
+    out["lot420_gui"] = res
+
+
 def gg_walk(widget):
     yield widget
     for ch in widget.winfo_children():
@@ -13649,7 +13905,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 114 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
+    check(len(specs) == 138 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -13744,12 +14000,112 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 114, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 138, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
     check("comp_cx" in non and "comp_cy" in non and "comp_cx" not in specs and "comp_cy" not in specs,
           "Centre X / Y (#328) n'ont plus de curseur : plus de courbe, exclus avec leur raison (le moteur les lit toujours)")
+
+
+def check_xfx_pure() -> None:
+    """Effets complementaires (#429 a #432, pur) : table, ressort, saccades, anneaux, eclair du kick et limiteur, moteur ; et Phrase hit sur 2 mesures / 2 temps (#428)."""
+    print("-- effets complementaires : table, machines a etats, moteur, Phrase hit (pur)")
+    import math as _m
+    from core import xfx
+    from core import automation as au_
+    from core import barclock as bc_
+    from core import params_schema as ps_
+    fam = {f: [e.ident for e in xfx.by_family(f)] for f in xfx.FAMILIES}
+    check(fam == {"chroma": ["rchroma", "rgbtrail", "kinv"], "ripple": ["shock", "drops"], "glitch": ["slice", "vhs", "stutter"], "wobble": ["jelly", "twist", "shear"]},
+          "table: onze effets en quatre familles (chroma 3, ripple 2, glitch 3, wobble 3)", str(fam))
+    check(len(xfx.ALL_KEYS) == 46 and all(k in ps_.BY_KEY for k in xfx.ALL_KEYS) and all(float(ps_.BY_KEY[k].default) == 0.0 for k in xfx.ON_KEYS),
+          "table: 46 reglages, tous dans la table des reglages, tous les interrupteurs coupes par defaut", str(len(xfx.ALL_KEYS)))
+    knobs = [k for e in xfx.EFFECTS for k in e.knobs]
+    check(all(ps_.BY_KEY[k.key].lo == k.lo and ps_.BY_KEY[k.key].hi == k.hi and ps_.BY_KEY[k.key].default == k.default for k in knobs),
+          "table: plage et defaut de chaque reglage identiques dans la table des effets et dans celle des reglages")
+    specs = au_.AUTOMATION_SPECS
+    auto = [k.key for k in knobs if k.auto]
+    check(all(k in specs and specs[k][5] is False and k in au_.DEFAULT_RANGES for k in auto) and not any(k.key in specs for k in knobs if not k.auto)
+          and all(on in au_.NON_AUTOMATABLE for on in xfx.ON_KEYS) and xfx.REACT_KEY in specs,
+          "automations: chaque curseur continu a une courbe (coupee par defaut), interrupteurs / entiers / durees exclus avec leur raison", str(len(auto)))
+    # ---- ressort (Jelly)
+    sp = xfx.Spring()
+    sp.kick()
+    xs = [sp.step(1 / 60.0, 0.5, 0.2) for _ in range(120)]
+    check(max(xs) > 0.05 and min(xs) < -0.01 and abs(xs[-1]) < 0.02, "jelly: le ressort depasse, rebondit puis revient a 0 en deux secondes", f"{max(xs):.3f} {min(xs):.3f} {xs[-1]:.4f}")
+    sp2 = xfx.Spring()
+    sp2.kick()
+    ys = [sp2.step(1 / 60.0, 0.5, 1.0) for _ in range(180)]
+    check(min(ys) > -0.005 and max(ys) > 0.03 and abs(ys[-1]) < 0.01, "jelly: amortissement 1 = retour sans rebond", f"{min(ys):.4f} {max(ys):.3f}")
+    check(all(abs(v) <= 0.6 for v in xs + ys) and xfx.Spring().step(5.0, 0.5, 0.2) == 0.0, "jelly: deplacement borne, un grand pas de temps ne fait pas exploser le ressort")
+    # ---- saccades (Stutter)
+    st = xfx.Stutter()
+    seq = [st.update(True, 1.0, 3, b) for b in (0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2)]
+    check(seq == [False, False, False, True, True, True, False, False, True, True, True, False, False], "stutter: a chaque nouveau temps, l'image se fige 3 images (jamais au premier temps vu)", str(seq))
+    st2 = xfx.Stutter()
+    echo = [st2.update(True, 1.0, 4, b, "echo") for b in (0, 1, 1, 1, 1, 1)]
+    check(echo == [False, True, False, True, False, False], "stutter: le mode echo alterne image figee / image vivante", str(echo))
+    st3 = xfx.Stutter()
+    check(not any(st3.update(True, 0.0, 3, b) for b in range(40)) and not st3.update(False, 1.0, 3, 99), "stutter: probabilite 0 = aucune saccade, interrupteur coupe = rien")
+    a, b_ = xfx.Stutter(7), xfx.Stutter(7)
+    check([a.update(True, 0.5, 2, i // 3) for i in range(90)] == [b_.update(True, 0.5, 2, i // 3) for i in range(90)], "stutter: le hasard a une graine (reproductible)")
+    # ---- anneaux (Shockwave, Drops)
+    rg = xfx.Rings(4)
+    for i in range(6):
+        rg.spawn(0.5, 0.5, 1.0)
+        rg.step(0.1, 5.0)
+    check(len(rg.items) == 4 and rg.items[0].age > rg.items[-1].age, "anneaux: un nouvel anneau ne coupe pas le precedent ; plafonne a 4, le plus ancien part")
+    rg.step(10.0, 1.0)
+    check(not rg.items, "anneaux: un anneau disparait en fin de vie")
+    # ---- eclair du kick (Kick invert)
+    fe = xfx.FlashEnv()
+    fe.trigger(0.0, 0.2)
+    check(fe.value(0.0) == 1.0 and abs(fe.value(0.1) - 0.25) < 1e-9 and fe.value(0.3) == 0.0 and fe.t is None, "kick invert: l'enveloppe descend de 1 a 0 en la duree reglee")
+    base = ps_.defaults()
+    check(xfx.Engine().update(base, 0.016, 1.0, kicks=1, bass=1.0).on == 0.0, "moteur: aucun effet actif = rien (un seul uniform a 0)")
+    eng = xfx.Engine()
+    p_inv = dict(base, kinv_on=1.0)
+    n_flash, last = 0, None
+    for i in range(60):                                                  # un kick toutes les 50 ms pendant 3 s
+        f = eng.update(p_inv, 0.05, i * 0.05, kicks=1, bass=1.0)
+        if eng.flash_last != last:
+            n_flash, last = n_flash + 1, eng.flash_last
+    check(1 <= n_flash <= 10, "kick invert: jamais plus de 3 coups par seconde, meme avec un kick toutes les 50 ms", str(n_flash))
+    eng2 = xfx.Engine()
+    blocked = [eng2.update(p_inv, 0.05, i * 0.05, kicks=1, bass=1.0, allow_flash=lambda _t: False).kinv[0] for i in range(20)]
+    check(not any(blocked), "kick invert: le limiteur du strobe peut refuser le coup (rien ne s'allume)")
+    # ---- moteur : shockwave, drops, jelly, twist, shear
+    eng = xfx.Engine()
+    p = dict(base, shock_on=1.0, drops_on=1.0, jelly_on=1.0, twist_on=1.0, shear_on=1.0, drops_count=2)
+    seen = []
+    for i in range(30):
+        f = eng.update(p, 1 / 60.0, i / 60.0, kicks=1 if i % 5 == 0 else 0, bass=0.6, beat=i // 10)
+        seen.append(f)
+    last_f = seen[-1]
+    check(sum(1 for r in last_f.shock if r[3] > 0) >= 2 and max(r[2] for r in last_f.shock) > 0.0 and last_f.n[0] >= 2, "shockwave: plusieurs anneaux coexistent, leur rayon grandit")
+    check(last_f.n[1] <= 2 and sum(1 for r in last_f.drops if r[3] > 0) == int(last_f.n[1]), "drops: jamais plus de gouttes que le maximum regle", str(last_f.n))
+    check(any(abs(f.jelly[0]) > 0.01 for f in seen), "jelly: un kick deforme l'image")
+    eng = xfx.Engine()
+    pt = dict(base, twist_on=1.0, twist_speed=2.0, shear_on=1.0, shear_speed=3.0)
+    phases = [eng.update(pt, 0.1, i * 0.1, bass=0.5).twist[2] for i in range(300)]
+    shears = [eng.update(pt, 0.1, i * 0.1, bass=0.5).shear[2] for i in range(300)]
+    check(0.0 <= min(phases) and max(phases) < 2 * _m.pi + 1e-9 and max(shears) < 2 * _m.pi + 1e-9, "twist / shear: les phases restent bornees (l'image ne s'enroule jamais, pas de perte de precision)")
+    g1, g2 = xfx.Engine(), xfx.Engine()
+    pd = dict(base, drops_on=1.0, drops_when="random")
+    r1 = [g1.update(pd, 0.1, i * 0.1).drops for i in range(30)]
+    r2 = [g2.update(pd, 0.1, i * 0.1).drops for i in range(30)]
+    check(r1 == r2 and any(row[3] > 0 for rows in r1 for row in rows), "drops: tirage au hasard reproductible (graine fixe), des gouttes apparaissent")
+    check(xfx.needs_prev(dict(base, rgbtrail_on=1.0)) and xfx.needs_prev(dict(base, stutter_on=1.0)) and not xfx.needs_prev(dict(base, jelly_on=1.0)),
+          "image precedente : seulement pour la traine RGB et les saccades")
+    # ---- Phrase hit (#428) : phrase de 2 mesures et creneau des 2 derniers temps
+    check(au_.GATE_PHRASES == (2, 4, 8, 16) and au_.GATE_LASTS == (0.25, 0.5, 1.0, 2.0, 4.0), "phrase hit: 2 mesures et « last 2 beats » (0,5 mesure) dans les listes", f"{au_.GATE_PHRASES} {au_.GATE_LASTS}")
+    check(au_.clean_gate({"phrase": 2, "last": 0.5}) == {"phrase": 2, "last": 0.5} and au_.clean_gate({"phrase": 2, "last": 2.0}) is None
+          and au_.clean_gate({"phrase": 2, "last": 4.0}) is None and au_.clean_gate({"phrase": 4, "last": 0.5, "low": 0.2}) == {"phrase": 4, "last": 0.5, "low": 0.2},
+          "phrase hit: la partie haute reste plus courte que la phrase (2 mesures : 2 temps, 1 temps ou 1 mesure)")
+    check(bc_.gate_value(0.7, 2, 0.5) == 0.0 and bc_.gate_value(0.9, 2, 0.5) == 1.0 and bc_.gate_value(0.74, 2, 0.5) == 0.0 and bc_.gate_value(0.8, 4, 0.5) == 0.0
+          and bc_.gate_value(0.95, 4, 0.5) == 1.0, "phrase hit: sur 2 mesures le creneau est haut sur le dernier quart (2 temps) ; sur 4 mesures sur le dernier huitieme", str((bc_.gate_value(0.74, 2, 0.5), bc_.gate_value(0.9, 2, 0.5))))
+    check(abs(bc_.gate_since(6.0, 2, 0.5)) < 1e-9 and abs(bc_.gate_since(7.0, 2, 0.5, 0.0, 60.0) - 1.0) < 1e-9, "phrase hit: le front du creneau (onde de choc programmee) tombe 2 temps avant la fin d'une phrase de 2 mesures")
 
 
 def check_masters_auto_pure() -> None:
@@ -13833,6 +14189,12 @@ def check_automation_plage() -> None:
         sliders.setdefault(m.group(1), (round(float(m.group(2)) / float(m.group(4)), 6), round(float(m.group(3)) / float(m.group(4)), 6)))
     sliders.setdefault("holo_a", (0.0, 1.0))
     sliders.setdefault("holo_b", (0.0, 1.0))
+    from core import xfx as _xf
+    for _e in _xf.EFFECTS:                                          # onglet Extra FX (#429 a #432) : curseurs generes depuis la table des effets, plage = celle de la table
+        for _k in _e.knobs:
+            if _k.kind != "choice":
+                sliders.setdefault(_k.key, (float(_k.lo), float(_k.hi)))
+    sliders.setdefault(_xf.REACT_KEY, (0.0, 1.0))
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
     lists = [k for k in au_.AUTOMATION_SPECS if k.startswith(("fx_int", "fxl_int"))]
     check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists)
@@ -15546,14 +15908,16 @@ def check_scrollbar() -> None:
         canvas.yview_moveto(0.5)
         root.update()
         style = ttk.Style(root)
-        check(isinstance(bar, ttk.Scrollbar) and bar.winfo_class() == "TScrollbar" and str(bar.cget("style")) == skin.SCROLL_STYLE,
+        check(isinstance(bar, ttk.Scrollbar) and bar.winfo_class() == "TScrollbar" and skin.is_scroll_style(str(bar.cget("style"))),
               "ascenseur: ttk (couleurs reglables), pas le tk.Scrollbar clair de Windows")
         check(style.lookup(skin.SCROLL_STYLE, "troughcolor") == theme.BG and style.lookup(skin.SCROLL_STYLE, "background") != "#f0f0f0",
               "ascenseur: rail a la couleur de la fenetre, poignee discrete", f"{style.lookup(skin.SCROLL_STYLE, 'troughcolor')} {style.lookup(skin.SCROLL_STYLE, 'background')}")
         check(bar.winfo_reqwidth() <= skin.SCROLL_WIDTH + 6, "ascenseur: fin (pas de fleches)", str(bar.winfo_reqwidth()))
         check(lo < 0.02 and 0.2 < hi < 0.3 and bar.get()[0] > 0.45, "ascenseur: suit le canvas (set) et le pilote (command)", f"{(lo, hi)} {bar.get()}")
         bar2 = skin.scrollbar(root)
-        check(str(bar2.cget("style")) == skin.SCROLL_STYLE, "ascenseur: un second ascenseur reutilise le style")
+        check(skin.is_scroll_style(str(bar2.cget("style"))), "ascenseur: un second ascenseur reutilise le style")
+        skin.autohide_update(bar2, True, time.monotonic())
+        check(str(bar2.cget("style")) == skin.SCROLL_STYLE, "ascenseur: la souris dans sa colonne le montre (#425)")
         # #351 : la zone defilante (skin.scroll_area) pose son ascenseur PAR-DESSUS le bord droit : le contenu doit lui laisser sa place, sinon les valeurs
         # alignees a droite (« 1.5 s », « aucun ») passent dessous et sont coupees
         host = tk.Frame(root, width=300, height=80)
@@ -21860,7 +22224,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_xfx_pure")
 
 
 SUITE = (
@@ -21875,7 +22239,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_faderscale_gui",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_faderscale_gui", "check_xfx_pure", "check_xfx_rendu",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -21892,7 +22256,7 @@ GROUPES = {
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
-    "rendu": ("check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers",
+    "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers",
               "check_routage_rendu", "check_vj_flash", "check_bar_gap", "check_line_resolution"),
     # ~8 min : fond genere (le labyrinthe a son propre groupe), cadre vertical
     "fond": ("check_bg_stochastic", "check_bg_stochastic_tex", "check_rd_cover", "check_kaleidoscope_frame"),

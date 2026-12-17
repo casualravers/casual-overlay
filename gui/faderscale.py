@@ -535,12 +535,33 @@ def panel_scale(master=None, cnf=None, **kw):
 _NATIVE_SCALE = tk.Scale
 
 
+def bind_panel_row(row, check, edit_btn, enabled_var, edit) -> None:
+    """Crochet `common.AUTOMATION_ROW_HOOK` (#409) : la rangee « ~ » / « ∿ » d'un curseur de panneau (Live, Ridge, Sphere, Snap) disparait, l'afficheur du curseur
+    la remplace comme dans l'overlay (clic = editeur de courbe, double-clic = automation coupee, voyant = etat). La rangee reste creee : c'est le modele (case et variable)."""
+    holder = row.master
+    scale = next((w for w in holder.winfo_children() if isinstance(w, FaderScale) and w._has_readout), None)
+    if scale is None:
+        return                                            # curseur sans afficheur (ou retombe sur tk.Scale) : la rangee reste visible
+    scale.bind_auto(enabled_var, check.invoke, edit=edit)
+    row.pack_forget()
+
+
 @contextlib.contextmanager
 def faders_for_panels():
-    """Le temps de construire un panneau d'audio2wave, `tkinter.Scale` rend un fader (voir `panel_scale`) ; l'original est toujours rendu a la sortie."""
+    """Le temps de construire un panneau d'audio2wave, `tkinter.Scale` rend un fader (voir `panel_scale`) et la rangee d'automation de chaque curseur est remplacee par son
+    afficheur (`bind_panel_row`) ; tout est remis a la sortie."""
+    try:
+        import common as a2w_common
+    except ImportError:                                   # dossier d'audio2wave absent du chemin (tests purs de la GUI)
+        a2w_common = None
     before = tk.Scale
+    hook_before = getattr(a2w_common, "AUTOMATION_ROW_HOOK", None)
     tk.Scale = panel_scale
+    if a2w_common is not None:
+        a2w_common.AUTOMATION_ROW_HOOK = bind_panel_row
     try:
         yield
     finally:
         tk.Scale = before
+        if a2w_common is not None:
+            a2w_common.AUTOMATION_ROW_HOOK = hook_before

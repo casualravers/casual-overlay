@@ -13,6 +13,7 @@ CARD = "#2c3142"        # bouton neutre, carte
 HOVER = "#363c50"       # survol d'un element neutre
 LINE = "#343a4d"        # filets et bordures discrets
 TROUGH = "#12151c"      # piste des curseurs
+SEPARATOR = "#454c62"   # frontiere LIVE | OVERLAY (#424) : neutre, elle n'appartient a aucune des deux parties (ni turquoise, ni violet)
 
 # Texte
 FG = "#e7e9ee"

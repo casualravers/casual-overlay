@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import random
 
+from core import xfx
 from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value
 from core.barclock import cycle_phase, gate_since, gate_value
 from core.controls import MASTER_AUTOMATION_KEYS, effective_tempo
@@ -223,6 +224,10 @@ for _key in ("master_w", "library_w", "rec_fps", "rec_delay_ms", "qr_size",):
 for _key in ("rg_bg_wobble", "rg_bg_ripple", "rg_bg_glitch", "rg_bg_chroma", "rg_bg_flash", "rg_bg_scroll", "rg_bg_sparkle", "rg_lg_wobble", "rg_lg_ripple", "rg_lg_glitch", "rg_lg_chroma", "rg_lg_pulse", "rg_lg_jitter", "rg_lg_glow", "rg_lg_holo", "rg_lg_holo_intensity", "rg_lg_holo_reach", "rg_lg_holo_warp", "rg_lg_holo_dust", "rg_lg_holo_speed", "rg_lg_holo_wobble", "rg_lg_melt", "rg_lg_cells", "rg_breath", "rg_hue",):
     NON_AUTOMATABLE[_key] = "dosage de routage : il se regle dans la table de routage, hors perimetre des automations"
 del _key
+# Effets complementaires (#429 a #432) : un curseur continu = une courbe (coupee par defaut) ; interrupteurs, entiers et durees = exclus avec leur raison (core/xfx.py)
+AUTOMATION_SPECS.update(xfx.automation_specs())
+DEFAULT_RANGES.update(xfx.default_ranges())
+NON_AUTOMATABLE.update(xfx.non_automatable())
 CURVE_VERSION = 2            # marque « v » de chaque entree : 2 = points sur toute la plage du curseur ; absente = ancienne plage (a convertir)
 
 
@@ -325,8 +330,8 @@ def merge_automation(saved) -> dict:
 
 
 RIPPLE_KEYS = ("fx_int1", "fxl_int1")       # intensites de l'onde de choc (fond, logo) : un creneau dessus la declenche au front (#337)
-GATE_PHRASES = (4, 8, 16)                  # creneau de fin de phrase (#266) : longueur de la phrase en mesures
-GATE_LASTS = (0.25, 1.0, 2.0, 4.0)          # ... et partie haute : le dernier temps (0,25 mesure) ou les 1 / 2 / 4 dernieres mesures
+GATE_PHRASES = (2, 4, 8, 16)               # creneau de fin de phrase (#266) : longueur de la phrase en mesures (2 mesures : #428)
+GATE_LASTS = (0.25, 0.5, 1.0, 2.0, 4.0)     # ... et partie haute : le dernier temps (0,25 mesure), les 2 derniers temps (0,5 mesure, #428) ou les 1 / 2 / 4 dernieres mesures
 
 
 def _num(value) -> float | None:
@@ -334,7 +339,7 @@ def _num(value) -> float | None:
 
 
 def clean_gate(raw) -> dict | None:
-    """Creneau de fin de phrase valide, ou None : `phrase` (4 / 8 / 16 mesures), `last` (partie haute, < phrase) et, facultatifs, `low` / `high` (niveaux 0..1, #396). Un niveau
+    """Creneau de fin de phrase valide, ou None : `phrase` (2 / 4 / 8 / 16 mesures), `last` (partie haute, < phrase) et, facultatifs, `low` / `high` (niveaux 0..1, #396). Un niveau
     invalide ou egal a son defaut (low 0, high 1) est omis : une ancienne entree est relue et reecrite a l'identique."""
     if not isinstance(raw, dict):
         return None

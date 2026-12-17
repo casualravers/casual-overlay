@@ -11,8 +11,14 @@ from tkinter import filedialog
 import audio2wave_gl as gl
 import time
 import tkinter as tk
+import skin
+import theme
 from core import schedule, textcycle
 from core.labels import label as ui_name
+
+
+TEXT_COLS = 19                              # largeur (caracteres) de chacune des deux zones de texte cote a cote (#426)
+ADVANCED = {"open": False}                  # section « Advanced » du texte : repliee a l'ouverture, l'etat est garde tant que le programme tourne
 
 
 def install(c):
@@ -91,13 +97,20 @@ def install(c):
     scale_var = param_slider(iz, "Taille", "logo_scale", 0.05, 0.95, 0.01,
                              "Cote du carre englobant, en fraction de la hauteur de l'image.")
 
-    # ---- source texte
+    # ---- source texte : « Text 1 » et « Text 2 » cote a cote sur une meme ligne (#426), puis une section « Advanced » repliee (planning, police)
     r = tz.next_row()
-    add_label(tz, "Texte", r, "Tape ton texte (Entree = nouvelle ligne). Il s'affiche en direct.")
-    text_widget = tk.Text(text_box, width=22, height=3, wrap="word", undo=True, bg=a2w.GUI_PANEL_BG,
+    texts_row = tk.Frame(text_box)
+    texts_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    text_col, extra_frame = tk.Frame(texts_row), tk.Frame(texts_row)
+    text_col.grid(row=0, column=0, sticky="nw", padx=(0, 12))
+    extra_frame.grid(row=0, column=1, sticky="nw")
+    text_caption = tk.Label(text_col, text="Text 1", anchor="w")
+    text_caption.pack(anchor="w")
+    Tooltip(text_caption, "Tape ton texte (Entree = nouvelle ligne). Il s'affiche en direct.")
+    text_widget = tk.Text(text_col, width=TEXT_COLS, height=3, wrap="word", undo=True, bg=a2w.GUI_PANEL_BG,
                           fg=a2w.GUI_FG, insertbackground=a2w.GUI_FG, relief="flat", highlightthickness=1,
                           highlightbackground=a2w.GUI_PANEL_BG, highlightcolor=a2w.GUI_ACCENT)
-    text_widget.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    text_widget.pack(anchor="w")
     text_widget.insert("1.0", params["text_content"])
 
     def apply_text(_evt=None) -> None:
@@ -106,13 +119,12 @@ def install(c):
     text_widget.bind("<KeyRelease>", apply_text)     # couvre aussi le collage (Ctrl+V)
     text_widget.bind("<FocusOut>", apply_text)
 
-    # ---- textes suivants : se succedent apres le texte principal, toutes les N mesures
-    r = tz.next_row()
-    add_label(tz, "Textes suivants", r, "Un texte par ligne (\\n = retour a la ligne). Apres le texte principal, ils se succedent en boucle, toutes les N mesures, "
-                                          "avec un fondu court. Vide = un seul texte.")
-    extra_frame = tk.Frame(text_box)
-    extra_frame.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    extra_text = tk.Text(extra_frame, width=22, height=3, wrap="none", undo=True, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG,
+    # ---- textes suivants (« Text 2 ») : se succedent apres le texte principal, toutes les N mesures
+    extra_caption = tk.Label(extra_frame, text="Text 2", anchor="w")
+    extra_caption.pack(anchor="w")
+    Tooltip(extra_caption, "Textes suivants, un par ligne (\\n = retour a la ligne). Apres le texte principal, ils se succedent en boucle, toutes les N mesures, "
+                           "avec un fondu court. Vide = un seul texte.")
+    extra_text = tk.Text(extra_frame, width=TEXT_COLS, height=3, wrap="none", undo=True, bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG,
                          insertbackground=a2w.GUI_FG, relief="flat", highlightthickness=1,
                          highlightbackground=a2w.GUI_PANEL_BG, highlightcolor=a2w.GUI_ACCENT)
     extra_text.pack(anchor="w")
@@ -140,11 +152,33 @@ def install(c):
 
     ui_every("textes", 500, extra_tick, 1000)
 
-    # ---- planning : le texte change tout seul a l'heure de chaque passage
+    # ---- section « Advanced » (#426), fermee par defaut : le planning et la police servent rarement. Replier = `grid_remove` : les widgets existent toujours (variables, planning, grisages).
     r = tz.next_row()
-    add_label(tz, "Planning", r, "Une ligne par passage : « 22:30 NOM DU DJ » (\\n dans le texte = retour a la ligne). Coche la case : a l'heure dite, la source "
+    adv_head = tk.Button(text_box, anchor="w", relief="flat", bd=0, padx=8, pady=1, cursor="hand2", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG,
+                         activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG, font=("Segoe UI", 9))
+    adv_head.grid(row=r, column=0, columnspan=3, sticky="we", padx=2, pady=(6, 0))
+    adv_body = tk.Frame(text_box)
+    adv_body.grid(row=tz.next_row(), column=0, columnspan=3, sticky="nw")
+    az = Zone(adv_body)
+
+    def adv_refresh() -> None:
+        adv_head.configure(text=("\u25be " if ADVANCED["open"] else "\u25b8 ") + "Advanced")
+        if ADVANCED["open"]:
+            adv_body.grid()
+        else:
+            adv_body.grid_remove()
+
+    def adv_toggle() -> None:
+        ADVANCED["open"] = not ADVANCED["open"]
+        adv_refresh()
+
+    adv_head.configure(command=adv_toggle)
+
+    # ---- planning : le texte change tout seul a l'heure de chaque passage
+    r = az.next_row()
+    add_label(az, "Planning", r, "Une ligne par passage : « 22:30 NOM DU DJ » (\\n dans le texte = retour a la ligne). Coche la case : a l'heure dite, la source "
                                  "passe en Texte et le texte devient celui du passage. Les heures avant 18 h comptent apres minuit.")
-    sched_frame = tk.Frame(text_box)
+    sched_frame = tk.Frame(adv_body)
     sched_frame.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     sched_var = tk.IntVar(value=int(round(float(params.get("sched_on", 0.0)))))
     bind_param("sched_on", sched_var, float)
@@ -190,10 +224,10 @@ def install(c):
         fonts.append(params["text_font"])            # police personnalisee (chemin) sauvee precedemment
     font_var = tk.StringVar(value=params["text_font"])
     bind_param("text_font", font_var, str)
-    r = tz.next_row()
-    add_label(tz, "Police", r, "Polices Windows courantes (auto = la premiere disponible), ou un fichier "
+    r = az.next_row()
+    add_label(az, "Police", r, "Polices Windows courantes (auto = la premiere disponible), ou un fichier "
                                ".ttf/.otf avec Parcourir.")
-    font_frame = tk.Frame(text_box)
+    font_frame = tk.Frame(adv_body)
     font_frame.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     font_menu = tk.OptionMenu(font_frame, font_var, *fonts)
     a2w.style_option_menu(font_menu)
@@ -210,6 +244,7 @@ def install(c):
     font_browse = tk.Button(font_frame, text="...", command=browse_font, padx=6)
     font_browse.pack(side="left", padx=(6, 0))
     Tooltip(font_browse, "Parcourir: choisir un fichier .ttf/.otf")
+    adv_refresh()
     color_row(tz, "Text color", "text_color")
     param_radio(tz, "Alignement", "text_align", (("gauche", "left"), ("centre", "center"), ("droite", "right")),
                 tooltip="Alignement des lignes entre elles (texte sur plusieurs lignes).")
@@ -301,29 +336,27 @@ def install(c):
     key_frame = tk.Frame(video_box)
     key_frame.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     key_var = tk.StringVar(value=params["logo_key"])
-    key_swatch = tk.Label(key_frame, width=3, bg=params["logo_key"] or a2w.GUI_PANEL_BG)
-    tk.Entry(key_frame, textvariable=key_var, width=8).pack(side="left")
-    key_swatch.pack(side="left", padx=(8, 0))
+    def pick_key() -> None:
+        chosen = colorchooser.askcolor(color=params["logo_key"] or "#00ff00", title="Couleur a detourer")
+        if chosen and chosen[1]:
+            key_var.set(chosen[1])
+
+    key_swatch = skin.ColorChip(key_frame, params["logo_key"], pick_key)         # pastille ronde (#422) ; vide = anneau creux (aucun detourage)
+    key_swatch.pack(side="left")
+    Tooltip(key_swatch, "Choisir la couleur a detourer")
+    tk.Entry(key_frame, textvariable=key_var, width=8, font=theme.FONT_SMALL).pack(side="left", padx=(6, 0))
 
     def on_key_write(*_a) -> None:
         text = key_var.get().strip().lstrip("#")
         if not text:
             params["logo_key"] = ""
-            key_swatch.config(bg=a2w.GUI_PANEL_BG)
+            key_swatch.set_color("")
         elif len(text) == 6 and all(c in HEX_DIGITS for c in text):
             params["logo_key"] = "#" + text.lower()
             key_swatch.config(bg=params["logo_key"])
 
     key_var.trace_add("write", on_key_write)
 
-    def pick_key() -> None:
-        chosen = colorchooser.askcolor(color=params["logo_key"] or "#00ff00", title="Couleur a detourer")
-        if chosen and chosen[1]:
-            key_var.set(chosen[1])
-
-    key_pick = tk.Button(key_frame, text="...", command=pick_key, padx=6)
-    key_pick.pack(side="left", padx=(6, 0))
-    Tooltip(key_pick, "Choisir la couleur a detourer")
     tk.Button(key_frame, text="Vert", command=lambda: key_var.set("#00ff00")).pack(side="left", padx=(4, 0))
     tk.Button(key_frame, text="Aucun", command=lambda: key_var.set("")).pack(side="left", padx=(4, 0))
     # Meme variable que le curseur de l'image (un seul reglage logo_scale, une seule automation).

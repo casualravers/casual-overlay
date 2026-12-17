@@ -15,6 +15,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import colorchooser
 
+import skin
 from gui_gates import find, leaves, row_of_label, trace_var
 
 NAMED = ("white", "black", "gray", "red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "purple",
@@ -117,11 +118,8 @@ class ColorField:
                 child.destroy()
             for i, seg in enumerate(self.segments()):
                 rgb = to_rgb(seg)
-                btn = tk.Button(self.swatches, width=2, relief="flat", cursor="hand2", padx=0, pady=0,
-                                bg=hex_of(rgb) if rgb else "#555555", fg=_contrast(rgb) if rgb else "#ffffff",
-                                activebackground=hex_of(rgb) if rgb else "#555555",
-                                text="" if rgb else "?", command=lambda i=i: self.pick(i))
-                btn.pack(side="left", padx=(0, 3))
+                chip = skin.ColorChip(self.swatches, hex_of(rgb) if rgb else "#555555", lambda i=i: self.pick(i))      # pastille ronde (#422) ; gris = couleur illisible
+                chip.pack(side="left", padx=(0, 3))
             if self.multi:
                 tk.Button(self.swatches, text="+", width=2, relief="flat", cursor="hand2", padx=0, pady=0,
                           bg=self.accent, fg=self.accent_fg, command=self.add_segment).pack(side="left")
@@ -129,7 +127,7 @@ class ColorField:
             pass
 
     def swatch_colors(self) -> list[str]:
-        return [str(b.cget("bg")) for b in self.swatches.winfo_children() if str(b.cget("text")) != "+"]
+        return [str(b.cget("bg")) for b in self.swatches.winfo_children() if isinstance(b, skin.ColorChip)]
 
 
 def add_color_helpers(host, accent: str, accent_fg: str, widgets: dict | None = None, mode: str | None = None) -> dict[str, ColorField]:
