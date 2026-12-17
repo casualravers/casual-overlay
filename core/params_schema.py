@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, cell_styles, foudre_styles, halo_types, melt_styles, recording, routing, spout, sto_fields, symetrie
+from core import audio_layers, cell_styles, foudre_styles, halo_types, melt_styles, recording, routing, spout, sto_fields, symetrie, xfx
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -356,6 +356,8 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("brain_hidden", "", scope="device", keep=True, doc="Cerveau : pistes d'effets masquees, separees par des virgules (strobe,glitch...)."),
     # Routage audio par effet (#198, core/routing.py) : source et dosage de chaque ligne ; par defaut (herite, 1) = comme avant
     *(_p(k, d, lo, hi, choices=c, doc=doc) for k, d, lo, hi, c, doc in routing.route_specs()),
+    # Effets complementaires (#429 a #432, core/xfx.py) : onze effets sur l'image composee, tous coupes par defaut
+    *(_p(k, d, lo, hi, choices=c, doc=doc) for k, d, lo, hi, c, doc in xfx.schema_rows()),
 )
 
 assert len({p.key for p in TABLE}) == len(TABLE), "cle en double dans la table des reglages"

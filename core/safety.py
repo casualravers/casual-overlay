@@ -22,6 +22,10 @@ EFFECT_COST_MS = (("cell_on", "cellules", 6.7), ("holo_on", "halo", 3.3), ("melt
 HALO_TYPE_EXTRA_MS = {"neon": 1.1, "rays": 0.5, "echo": 2.1, "prism": 0.8, "sparks": 1.6, "arcs": 2.2, "aurora": 1.0, "halftone": 0.6, "holo_grid": 0.4, "corona": 0.7, "smoke": 0.5, "glitch": 0.4}
 # Style de texture du halo (#364) : surcout de Cartoon / Pastel, le meme pour tous les types sauf Oval (mesure 1080p, cinq types : +0,3 a +0,7 ms, au-dessus du bruit de ~0,4 ms).
 HALO_STYLE_EXTRA_MS = 0.4
+# Effets complementaires (#429 a #432, core/xfx.py), en ms a 1080p. Mesure sur AMD Radeon Graphics (integre), 1920 x 1080, 90 images avec un kick toutes les 8 images, meilleur de 3, le
+# rendu sans effet mesure juste avant ET juste apres chacun (la derive du GPU, ~0,5 ms, est ainsi retiree) : chaque effet seul +0,4 a +1,0 ms, les onze ensemble +2,6 ms (ils partagent la
+# meme passe : le cout fixe d'un effet actif est partage). Valeurs arrondies vers le haut par prudence.
+XFX_COST_MS = {"rchroma_on": 0.8, "rgbtrail_on": 0.8, "kinv_on": 0.6, "shock_on": 0.9, "drops_on": 1.1, "slice_on": 0.6, "vhs_on": 0.8, "stutter_on": 0.7, "jelly_on": 0.6, "twist_on": 1.1, "shear_on": 0.7}
 # Style de la foudre (#399, remesure #413), en ms a 1080p, quand le strobe est en mode Foudre. Depuis #413 la texture de la foudre est en pleine resolution (avant : demi-resolution) :
 # tous les styles coutent plus cher, Classic aussi. Mesure sur AMD Radeon Graphics (integre), 1920 x 1080, 60 images avec un kick toutes les 10 images, meilleur de 3 (bruit d'environ 1,5 ms
 # d'une serie a l'autre) : sans foudre 5,4 ms ; Classic +4,3 ; Bloom +6,4 ; Mandala +6,9 a +8,5 ; Veins +7,6 (deux couches de traits fins) ; Wrap +7,5 a +8,3. L'ancien Classic (+3,1) servait de
@@ -57,6 +61,7 @@ def effects_cost(values: dict, render_size: tuple[int, int] | None = None) -> fl
             total += HALO_STYLE_EXTRA_MS
     if values.get("strobe_kind") == "foudre":
         total += FOUDRE_STYLE_EXTRA_MS.get(values.get("foudre_style"), 0.0)
+    total += min(sum(ms for key, ms in XFX_COST_MS.items() if float(values.get(key, 0.0) or 0.0) >= 0.5), 2.6)      # effets complementaires : jamais plus que les onze ensemble
     return total * _scale(render_size)
 
 
