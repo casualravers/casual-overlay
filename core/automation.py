@@ -208,7 +208,7 @@ for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "aut
     NON_AUTOMATABLE[_key] = "interrupteur ou case a cocher (0 / 1) : une courbe ne ferait que battre"
 for _key in ("fx_int", "fxl_int",):
     NON_AUTOMATABLE[_key] = "liste d'un reglage par effet : chaque effet a deja sa courbe (fx_int0..4, fxl_int0..3)"
-for _key in ("comp_sym", "comp_seg", "comp_auto_bars", "strobe_div", "strobe_hits", "text_bars", "text_idx", "melt_beats", "breath_beats", "bg_rd_dens_count", "bg_rd_branches", "bg_rd_mask_count", "drop_fx", "foudre_drop", "drop_clear", "foudre_clear",):
+for _key in ("comp_sym", "comp_seg", "comp_auto_bars", "strobe_div", "strobe_hits", "text_bars", "text_idx", "melt_beats", "breath_beats", "bg_rd_dens_count", "bg_rd_branches", "bg_rd_mask_count", "bg_sto_tile", "drop_fx", "foudre_drop", "drop_clear", "foudre_clear",):
     NON_AUTOMATABLE[_key] = "entier (type, nombre de pas, de segments ou de foyers) : une courbe continue n'a pas de sens"
 for _key in ("breath_period", "melt_period", "comp_fade", "build_time", "trans_time", "text_ola_dur", "text_ola_every", "text_fill_dur", "text_fill_every", "bg_sto_tex_every",):
     NON_AUTOMATABLE[_key] = "duree ou cadence : une courbe dessus la ferait sauter en plein cycle"
