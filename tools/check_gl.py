@@ -1890,6 +1890,8 @@ def check_gui() -> None:
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
     l4 = out.get("lot441_gui") or {}
+    check(l4.get("sortie") == (True, True, True, True),
+          "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
     check(l4.get("fill", (False,))[:4] == (True, True, True, True),
           "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
@@ -11408,6 +11410,22 @@ def gui_lot441_steps(c, s, out) -> None:
     nbk.select(0)
     pump()
     res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, bad[:3])
+    # ---- #444 : la ligne « Render size » + « Plein ecran » (doublon des reglages de projection / VJ) et le titre « SORTIE » du panneau Live ne sont plus affiches
+    prev_bg = c["params"]["bg_mode"] if "params" in c else s.params["bg_mode"]
+    rb = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Audio2wave"), None)
+    if rb is not None:
+        rb.invoke()
+        pump(12)
+        size_lab = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Render size"), None)
+        sortie = [w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")).upper() == "SORTIE"]
+        res["sortie"] = (size_lab is not None, size_lab is not None and not size_lab.winfo_ismapped(), len(sortie) >= 1 and not any(w.winfo_ismapped() for w in sortie),
+                         any(w.winfo_class() == "Label" and str(w.cget("text")) == "Barres/points" and w.winfo_ismapped() for w in gg_walk(root)))
+        back = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("value")) == prev_bg), None)
+        if back is not None:
+            back.invoke()
+            pump(12)
+    else:
+        res["sortie"] = ("pas de bouton Audio2wave",)
     out["lot441_gui"] = res
 
 

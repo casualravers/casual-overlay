@@ -306,6 +306,16 @@ def tidy_mode_gui(host, mode: str, widgets: dict) -> None:
                 x.config(state="readonly")
             elif mode != "live" and x.winfo_class() == "Checkbutton" and x.cget("text") == "Plein ecran":
                 x.config(state="disabled")
+    # #444 : cette ligne (taille du rendu figee + plein ecran) fait doublon avec les reglages de projection et du Mode VJ : elle disparait de la fenetre.
+    # Les widgets restent construits (variables et `apply` d'audio2wave inchanges : meme commande ffmpeg, memes sauvegardes) ; seul l'affichage est retire.
+    # Cote Live la section « SORTIE » ne contenait que cette ligne : son titre part avec elle. Ridge et Snap y gardent des reglages qui n'ont PAS d'equivalent
+    # dans les reglages VJ (dossier PNG ; gain, tuning, images/s du trace) : leur section reste.
+    for w in (gui_gates.row_widgets(host, size_label) if size_label is not None else []):
+        w.grid_remove()
+    if mode == "live":
+        for label in titles:
+            if str(label.cget("text")).upper() == "SORTIE":
+                label.grid_remove()
 
 
 def activate_mode(s, live, new: str) -> str | None:
