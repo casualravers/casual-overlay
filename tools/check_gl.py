@@ -1687,6 +1687,7 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
     from core import foudre_styles as fs_
@@ -9530,6 +9531,10 @@ def gui_expand_steps(c, s, out) -> None:
     ui["foudre_color"].set("#3a7bff")
     ui["tabs"][0].select(0)
     root.update()
+    # #453 : tous les curseurs des reglages VJ sont des faders complets (afficheur integre, plaque etiree), les automatisables ont leur voyant, plus de case « ~ »
+    fads_ = [w for w in walk_(mpanel) if type(w).__name__ == "FaderScale"]
+    out["x_vj_faders"] = (len(fads_) >= 10, all(f_._has_readout and f_._stretch for f_ in fads_), any(f_._auto_var is not None for f_ in fads_),
+                          not any(w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~" for w in walk_(mpanel)))
     knobs =[w for w in walk_(mpanel) if w.winfo_class() == "Scale"]
     keys = ("react_master", "tempo", "overlay_master", "bg_master", "hue_master")
     before = {k: params[k] for k in keys}

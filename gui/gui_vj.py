@@ -507,30 +507,22 @@ def install(c):
 
             name = tk.Label(f, text=label, width=12, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG)      # 12 colonnes : « Background », « Breath overlay » (#347)
             name.grid(row=row, column=col, sticky="w", padx=(6, 2))
-            scale = faderscale.FaderScale(f, from_=lo, to=hi, resolution=step, variable=var, length=96, readout=False, command=moved)      # la valeur a son etiquette (unite, #347) et la case « ~ » reste
-            scale.grid(row=row, column=col + 1, sticky="ew")
-            if key in gl.AUTOMATION_SPECS and key not in MASTER_AUTOMATION_KEYS:          # la courbe du reglage (#377) ; celle des masters a sa fenetre (#378) : un petit bouton a droite de la valeur, comme dans les autres onglets
-                cell = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
-                cell.grid(row=row, column=col + 2, sticky="e", padx=(2, 6))
-                tk.Label(cell, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).pack(side="left")
+            # #453 : meme fader complet que le reste de l'appli : valeur dans l'afficheur (unite et decimales d'avant), plaque etiree, repere de la valeur d'origine
+            scale = faderscale.FaderScale(f, from_=lo, to=hi, resolution=step, variable=var, length=96, default=default, stretch=True, command=moved,
+                                          readout=lambda: shown.get())
+            shown.trace_add("write", lambda *_a: scale.refresh() if scale.winfo_exists() else None)      # FollowKnob et `moved` ecrivent `shown` : l'afficheur suit
+            scale.grid(row=row, column=col + 1, columnspan=2, sticky="ew", padx=(0, 6))
+            if key in gl.AUTOMATION_SPECS and key not in MASTER_AUTOMATION_KEYS:          # la courbe du reglage (#377) ; celle des masters a sa fenetre (#378)
                 st = automation.state[key]
-                holder = tk.Frame(cell, bg=a2w.GUI_PANEL_BG)
-                holder.pack(side="left", padx=(2, 0))
 
-                def toggled(st=st) -> None:
+                def flip(st=st) -> None:                  # double-clic sur l'afficheur : bascule dans les deux sens (#417) ; une automation qui demarre repart de zero
+                    st["enabled"].set(not st["enabled"].get())
                     if st["enabled"].get():
                         st["start"] = time.monotonic()
 
-                check = tk.Checkbutton(holder, text="~", variable=st["enabled"], command=toggled)
-                check.pack(side="left")
-                Tooltip(check, "Fait varier ce reglage tout seul en suivant sa propre courbe (petite vague a cote) au lieu de le laisser fixe a la position du curseur.")
-                edit_btn = tk.Button(holder, text=automation.curve_label, padx=3, pady=0, command=lambda k=key: automation.open_editor(k))
-                edit_btn.pack(side="left", padx=(4, 0))
-                Tooltip(edit_btn, "Ouvre l'editeur de courbe pour CE reglage : glisse les points pour dessiner une forme libre, ou pars d'un preset, et regle sa propre vitesse.")
+                scale.bind_auto(st["enabled"], flip, edit=lambda k=key: automation.open_editor(k))      # voyant + clic = editeur, comme dans les parties LIVE / OVERLAY (#403, #409)
+                Tooltip(scale, tip + " Clic sur la valeur : editeur de courbe (le reglage varie tout seul en suivant sa courbe) ; double-clic : coupe ou relance l'automation.")
                 auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
-            else:
-                tk.Label(f, textvariable=shown, width=7, anchor="e", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG).grid(
-                    row=row, column=col + 2, sticky="e", padx=(2, 6))
             if key in MASTER_AUTOMATION_KEYS:        # (#378) le curseur suit la courbe du master, et un point devant son nom dit qu'elle tourne
                 auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
                 master_names[key] = (name, label)
