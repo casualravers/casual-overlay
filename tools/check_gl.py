@@ -11530,6 +11530,8 @@ def gui_lot398_steps(c, s, out) -> None:
     nbk.select([nbk.tab(i, "text") for i in range(nbk.index("end"))].index("Logo"))
     next(w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Texte").invoke()
     pump(10)
+    # la meme case existe a deux endroits (onglet Logo et reglages VJ) : on teste celle qui est affichee, sinon la bordure n'a pas de zone ou se poser
+    check = next((w for w in gg_walk(root) if w.winfo_class() == "Checkbutton" and getattr(w, "_switch_auto_key", None) == key and w.winfo_ismapped()), check)
     enabled = automation.state[key]["enabled"]
     var = next(v for v in (check.cget("variable"),) if v)
     opened, menus = [], []
@@ -11573,12 +11575,20 @@ def gui_lot398_steps(c, s, out) -> None:
                    bottom.winfo_rooty() == cy + chh + 1 and left.winfo_rootx() == cx - 2 and left.winfo_height() == chh + 4,
                    right.winfo_rootx() == cx + cw + 1 and right.winfo_height() == chh + 4,
                    all(e.winfo_ismapped() for e in border.edges))
-            _skin.blink_step(root)
-            pump(2)
-            off = not any(e.winfo_ismapped() for e in border.edges)
-            _skin.blink_step(root)
-            pump(2)
-            geo = geo + (off, all(e.winfo_ismapped() for e in border.edges))
+            for _try in range(4):                  # le vrai minuteur de clignotement (500 ms) peut tomber entre deux pas : on recommence la sequence
+                border.lit = True
+                border.refresh()
+                pump(2)
+                _skin.blink_step(root)
+                pump(2)
+                off = not any(e.winfo_ismapped() for e in border.edges)
+                _skin.blink_step(root)
+                pump(2)
+                on = all(e.winfo_ismapped() for e in border.edges)
+                if off and on:
+                    break
+                pump(2)
+            geo = geo + (off, on)
         res["border"] = geo
         # la case suit le moteur (le fil GL n'tourne pas : on ecrit la valeur comme lui)
         results = []
