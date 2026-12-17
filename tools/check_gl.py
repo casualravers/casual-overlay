@@ -4962,7 +4962,7 @@ def check_gates() -> None:
     gg.find(host, "Radiobutton", "rekordbox").invoke()
     root.update()
     cross = [x for w in gg.row_of_label(host, "Crossover Hz") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
-    size_entries = [x for w in gg.row_of_label(host, "Render size") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
+    size_entries = [x for w in getattr(host, "_render_size_row", []) for x in gg.leaves(w) if x.winfo_class() == "Entry"]      # ligne retiree de la grille (#444)
     check(cross and all(str(x.cget("state")) == "normal" for x in cross) and size_entries
           and all(str(x.cget("state")) == "readonly" for x in size_entries),
           "Snap: les champs du crossover restent modifiables, ceux de la taille du rendu sont figes",

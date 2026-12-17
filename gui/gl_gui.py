@@ -310,7 +310,9 @@ def tidy_mode_gui(host, mode: str, widgets: dict) -> None:
     # Les widgets restent construits (variables et `apply` d'audio2wave inchanges : meme commande ffmpeg, memes sauvegardes) ; seul l'affichage est retire.
     # Cote Live la section « SORTIE » ne contenait que cette ligne : son titre part avec elle. Ridge et Snap y gardent des reglages qui n'ont PAS d'equivalent
     # dans les reglages VJ (dossier PNG ; gain, tuning, images/s du trace) : leur section reste.
-    for w in (gui_gates.row_widgets(host, size_label) if size_label is not None else []):
+    hidden = list(gui_gates.row_widgets(host, size_label)) if size_label is not None else []
+    host._render_size_row = hidden           # une ligne retiree de la grille ne se retrouve plus par `row_widgets` : on garde ses widgets (tests, grisages)
+    for w in hidden:
         w.grid_remove()
     if mode == "live":
         for label in titles:
