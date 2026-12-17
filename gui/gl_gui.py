@@ -92,10 +92,73 @@ class Zone:
     def __init__(self, parent, label_col: int = 0, ctrl_col: int = 1, first_row: int = 0):
         self.parent, self.label_col, self.ctrl_col = parent, label_col, ctrl_col
         self.row = first_row
+        _ZONES.append(self)
 
     def next_row(self) -> int:
         self.row += 1
         return self.row - 1
+
+
+_LIVE_ROOTS: list = []       # #409 : la colonne LIVE de chaque fenetre construite (ses zones forment une « page » a part)
+_ZONES: "list[Zone]" = []       # #409 : toutes les zones (liste forte : rien d'autre ne les garde en vie), pour aligner leurs colonnes de controles page par page
+
+
+def _page_of(widget):
+    """L'onglet (page d'un `TNotebook`) ou la colonne LIVE qui contient une zone, quel que soit le nombre de cadres et de zones defilantes entre les deux ; None ailleurs."""
+    w = widget
+    while w is not None:
+        m = getattr(w, "master", None)
+        if m is not None and m.winfo_class() == "TNotebook":
+            return w
+        if any(w is root for root in _LIVE_ROOTS):
+            return w                                         # la colonne LIVE (fond genere) : une page de plus
+        w = m
+    return None
+
+
+def _alive(widget) -> bool:
+    try:
+        return bool(widget.winfo_exists())
+    except tk.TclError:
+        return False
+
+
+def zone_ctrl_x(z: "Zone") -> int | None:
+    """Abscisse ecran du debut de la colonne des controles d'une zone affichee et non vide ; None sinon."""
+    try:
+        if z.row <= 0 or not z.parent.winfo_exists() or not z.parent.winfo_ismapped():
+            return None
+        return z.parent.winfo_rootx() + z.parent.grid_bbox(z.ctrl_col, 0, z.ctrl_col, 0)[0]
+    except tk.TclError:
+        return None
+
+
+def zone_columns_report() -> dict:
+    """Par page, l'abscisse ecran de la colonne des controles de chaque zone affichee : {page: [(zone, x), ...]} (le releve du test d'alignement, #409)."""
+    pages: dict = {}
+    _ZONES[:] = [z for z in _ZONES if _alive(z.parent)]            # une fenetre reconstruite (bascule de mode) laisse des zones detruites : on les oublie
+    for z in list(_ZONES):
+        page = _page_of(z.parent)
+        if page is None:
+            continue                                                    # seuls les onglets de l'overlay et la colonne LIVE (pas les barres de presets)
+        x = zone_ctrl_x(z)
+        if x is not None:
+            pages.setdefault(str(page), []).append((z, x))
+    return pages
+
+
+def align_zone_columns() -> list:
+    """#409 : dans une meme page, la colonne des controles de toutes les zones commence a la meme abscisse ecran (la plus a droite) : on elargit la colonne
+    des libelles des zones en retard, jamais l'inverse (la page ne s'etire que si une zone y etait deja). Rend [(zone, avant, apres)]."""
+    moved = []
+    for items in zone_columns_report().values():
+        target = max(x for _z, x in items)
+        for z, x in items:
+            if target - x >= 1:
+                width = z.parent.grid_bbox(z.label_col, 0, z.label_col, 0)[2]
+                z.parent.columnconfigure(z.label_col, minsize=width + (target - x))
+                moved.append((z, x, target))
+    return moved
 
 
 # Couleurs des deux grandes parties de la fenetre (le theme sombre d'audio2wave reste le fond) :
@@ -867,6 +930,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     migrate_scene_presets(live)          # presets `scene-<nom>` des premieres versions -> scenes.json
     # ---------------------------------------------------- 1. la GUI du mode d'audio2wave, telle quelle
     live_wrap = tk.Frame(page)
+    _LIVE_ROOTS[:] = [r for r in _LIVE_ROOTS if _alive(r)] + [live_wrap]
     canvas = tk.Canvas(live_wrap, highlightthickness=0, bd=0, width=10, height=10, bg=a2w.GUI_BG,
                        yscrollincrement=24)
     vbar = skin.scrollbar(live_wrap, command=canvas.yview)
@@ -1252,7 +1316,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             check = next((w for row in holder.winfo_children() for w in row.winfo_children() if w.winfo_class() == "Checkbutton"), None)
             if check is not None:
                 check.pack_forget()
-                scale.bind_auto(automation.state[key]["enabled"], check.invoke)
+                scale.bind_auto(automation.state[key]["enabled"], check.invoke, edit=lambda: automation.open_editor(key))
+                holder.grid_remove()           # #409 : plus de « ~ » ni de « ∿ » a cote du curseur : le rectangle de la valeur ouvre l'editeur (clic), un double-clic coupe l'automation
 
     def compact_scale(parent, lo: float, hi: float, step: float, var: tk.Variable, length: int = 120, curve: float = 1.0, default: float | None = None) -> tk.Frame:
         """Curseur dont la valeur s'affiche A COTE (et non au-dessus): une ligne fait ~22 px de moins,
@@ -1261,7 +1326,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         plage ; le curseur manipule une position 0..1 synchronisee dans les deux sens avec `var`, qui reste la valeur du reglage (core/response.py)."""
         frame = tk.Frame(parent)
         if curve == 1.0:
-            scale = faderscale.FaderScale(frame, from_=lo, to=hi, resolution=step, variable=var, length=length, default=default)
+            scale = faderscale.FaderScale(frame, from_=lo, to=hi, resolution=step, variable=var, length=length, default=default, stretch=True)
         else:
             def read_pos() -> float:
                 try:
@@ -1298,11 +1363,11 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             var.trace_add("write", value_to_pos)
             digits = fader_math.digits_for(lo, hi)
             scale = faderscale.FaderScale(frame, from_=0.0, to=1.0, resolution=0.001, variable=pos_var, length=length,
-                                          default=None if default is None else response.to_pos(default, lo, hi, curve),
+                                          default=None if default is None else response.to_pos(default, lo, hi, curve), stretch=True,
                                           readout=lambda: fader_math.format_value(var.get(), step, digits))      # le texte est la valeur du reglage, pas la position du curseur
             var.trace_add("write", lambda *_a: scale.refresh() if scale.winfo_exists() else None)
             frame.pos_var = pos_var
-        scale.pack(side="left")                                  # l'afficheur de la valeur est dans le curseur (#403)
+        scale.pack(side="left", fill="x", expand=True)            # l'afficheur de la valeur est dans le curseur (#403) ; la plaque s'etire jusqu'a 260 px (#409)
         frame.scale = scale
         return frame
 
@@ -1312,7 +1377,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         add_label(z, label, r, tooltip)
         holder = compact_scale(z.parent, lo, hi, step, var, length, curve, default)
         scale = holder.scale
-        holder.grid(row=r, column=z.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        holder.grid(row=r, column=z.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+        z.parent.columnconfigure(z.ctrl_col, weight=1)             # #409 : la place libre de la colonne va aux curseurs (ils s'etirent, la colonne ne grandit pas)
         if tooltip:                                 # l'info-bulle suit aussi le curseur, pas seulement son libelle
             Tooltip(holder, tooltip)
         if auto_key:
@@ -2775,8 +2841,26 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     if pending:                                  # scene qui a change de mode : on charge son etat dans le panneau neuf
         s.pending_live_overrides = None
         after(150, lambda: apply_live_overrides(pending) or scene_msg.set("panneau audio2wave de la scene introuvable"))
+    align_state = {"after": None}
+
+    def run_align() -> None:
+        align_state["after"] = None
+        try:
+            align_zone_columns()
+        except tk.TclError:
+            pass
+
+    def schedule_align(_event=None) -> None:
+        if align_state["after"] is None:
+            align_state["after"] = root.after_idle(run_align)
+
+    for _zone in list(_ZONES):                      # a chaque affichage d'une zone (onglet choisi, bloc deplie), ses colonnes rejoignent celles de la page (#409)
+        try:
+            _zone.parent.bind("<Map>", schedule_align, add="+")
+        except tk.TclError:                         # zone d'une fenetre deja detruite (reconstruction, fermeture pendant la construction)
+            pass
     controls_ref["f"] = lambda: ({
-            "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
+            "align_pages": align_zone_columns, "zone_columns": zone_columns_report, "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
             "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,

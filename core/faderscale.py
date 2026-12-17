@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 BIG_STEPS = 10                 # Maj + molette, PageUp / PageDown : dix pas d'un coup
+MIN_LEN, MAX_LEN = 120, 260    # longueur de la plaque : minimale (celle d'avant) et plafond quand la colonne a de la place (#409)
 
 
 def _finite(value, fallback: float) -> float:
@@ -82,3 +83,31 @@ def nudge(value, lo: float, hi: float, step: float, direction: int, big: bool = 
     step = _finite(step, 0.0)
     amount = (step if step > 0 else (float(hi) - float(lo)) / 100.0) * (BIG_STEPS if big else 1)
     return snap(_finite(value, float(lo)) + (1 if direction > 0 else -1) * amount, lo, hi, step)
+
+
+def stretch_length(avail, lo: int = MIN_LEN, hi: int = MAX_LEN) -> int:
+    """Longueur de la plaque (px) pour une place allouee `avail` : cette place, bornee a [lo, hi] ; illisible, NaN ou negative = `lo` ; entier rendu (#409)."""
+    v = _finite(avail, float(lo))
+    return int(min(max(v, float(lo)), float(hi)))
+
+
+def _rgb(color) -> tuple[int, int, int] | None:
+    """(r, g, b) d'une couleur `#rrggbb` ou `#rgb` ; None si illisible."""
+    text = str(color).strip().lower()
+    if len(text) == 4 and text.startswith("#"):
+        text = "#" + "".join(ch * 2 for ch in text[1:])
+    if len(text) != 7 or not text.startswith("#"):
+        return None
+    try:
+        return int(text[1:3], 16), int(text[3:5], 16), int(text[5:7], 16)
+    except ValueError:
+        return None
+
+
+def blend(accent, base, ratio: float) -> str:
+    """Teinte d'une couleur sur un fond (pas d'alpha dans un Canvas) : `base` + (`accent` - `base`) x `ratio`, ratio borne a 0..1 (NaN = 0), en `#rrggbb`.
+    Une couleur illisible vaut noir pour le fond, et le fond pour l'accent (la teinte disparait au lieu de planter)."""
+    b = _rgb(base) or (0, 0, 0)
+    a = _rgb(accent) or b
+    r = min(max(_finite(ratio, 0.0), 0.0), 1.0)
+    return "#%02x%02x%02x" % tuple(int(math.floor(b[i] + (a[i] - b[i]) * r + 0.5)) for i in range(3))

@@ -1030,6 +1030,36 @@ def check_gui() -> None:
             manager.status["live"] = "message du gestionnaire"
             compact = [w for w in walk(root) if w.winfo_class() == "Button" and w.cget("text") == "∿"]
             out["compact_buttons"] = len(compact)
+            # #409 : dans chaque onglet, la colonne des controles de toutes les zones commence a la meme abscisse (a 1 px pres)
+            nb_ = c["notebook"]
+            sel_ = nb_.index("current")
+            link_ = c["link_var"].get()
+            c["link_var"].set(0)                        # les deux blocs d'effets (fond et logo) sont affiches
+            spread_ = []
+            for i_ in range(nb_.index("end")):
+                nb_.select(i_)
+                root.update()
+                root.update()
+                for page_, items_ in c["zone_columns"]().items():
+                    xs_ = [x for _z, x in items_]
+                    if len(xs_) > 1 and max(xs_) - min(xs_) > 1:
+                        spread_.append((nb_.tab(i_, "text"), sorted(xs_)))
+            bg0_, pal0_ = c["bg_var"].get(), c["palette_var"].get()
+            c["bg_var"].set("pattern")
+            for pal_ in ("classic", "stochastique", "labyrinthe"):         # la colonne LIVE : les blocs du fond genere sont dans une meme page
+                c["palette_var"].set(pal_)
+                root.update()
+                root.update()
+                for page_, items_ in c["zone_columns"]().items():
+                    xs_ = [x for _z, x in items_]
+                    if len(xs_) > 1 and max(xs_) - min(xs_) > 1:
+                        spread_.append(("LIVE " + pal_, sorted(xs_)))
+            c["palette_var"].set(pal0_)
+            c["bg_var"].set(bg0_)
+            nb_.select(sel_)
+            c["link_var"].set(link_)
+            out["zone_spread"] = spread_
+            out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
 
         def step4e():
@@ -2150,6 +2180,10 @@ def check_gui() -> None:
           "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
+    check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay et dans la colonne LIVE, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
+    shown_ = out.get("curve_buttons_shown") or []
+    check(isinstance(shown_, list) and all(any(k in s for k in ("Barres/points", "Espace entre barres", "Gain (dB)", "Lissage")) for s in shown_),
+          "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409) ; seul le panneau Live d'audio2wave garde les siens", str(shown_))
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")
@@ -22090,6 +22124,7 @@ def check_faderscale_gui() -> None:
     except Exception as exc:
         print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
         return
+    import time
     import faderscale as fsc
     from core import faderscale as fs
     ns = __import__("types").SimpleNamespace
@@ -22138,17 +22173,47 @@ def check_faderscale_gui() -> None:
         real.destroy()
         # souris
         seen.clear()
-        sc.on_press(ns(x=sc.x_of(0.25), y=12, state=0))
-        check(abs(sc.get() - 25) <= 1 and len(seen) >= 1, "FaderScale: un clic sur la plaque place la valeur", str(sc.get()))
+        sc.set(0)
+        sc.on_press(ns(x=sc.x_of(0.0), y=12, state=0))                 # sur le capuchon : on le tient
+        sc.on_drag(ns(x=sc.x_of(0.25), y=12, state=0))
+        check(abs(sc.get() - 25) <= 1 and len(seen) >= 1, "FaderScale: glisser depuis le capuchon place la valeur", str(sc.get()))
         sc.on_drag(ns(x=sc.x_of(0.80), y=12, state=0))
         sc.on_release(ns(x=0, y=0))
         check(abs(sc.get() - 80) <= 1 and abs(var.get() - 80) <= 1, "FaderScale: glisser suit la souris et ecrit la variable", f"{sc.get()} {var.get()}")
         sc.on_drag(ns(x=sc.x_of(2.0), y=12, state=0))
         check(sc.get() == 80, "FaderScale: sans bouton enfonce, un mouvement ne change rien", str(sc.get()))
-        sc.on_press(ns(x=sc.x_of(0.5), y=12, state=0))
+        sc.on_press(ns(x=sc.x_of(0.8), y=12, state=0))
         sc.on_drag(ns(x=sc.x_of(5.0), y=12, state=0))
         sc.on_release(ns(x=0, y=0))
         check(sc.get() == 100, "FaderScale: glisser hors de la plaque est borne", str(sc.get()))
+        # #409 : comme avant #403 (tk.Scale) : course entiere et clic dans la rainure = un pas vers le clic
+        check(sc.x_of(0) == 8 and sc.x_of(1) == sc.cget("length") - 8, "FaderScale: la course du capuchon est la longueur moins le capuchon (104 px pour 120, comme tk.Scale)", f"{sc.x_of(0)} {sc.x_of(1)}")
+        reach = fsc.FaderScale(root, from_=0, to=100, resolution=1, length=120)
+        reach.on_press(ns(x=reach.x_of(0), y=12, state=0))
+        seen_values = set()
+        for px in range(0, 125):
+            reach.on_drag(ns(x=px, y=12, state=0))
+            seen_values.add(reach.get())
+        reach.on_release(ns(x=0, y=0))
+        check(len(seen_values) == 101, "FaderScale: glisser un pixel a la fois atteint toutes les valeurs d'un reglage de 101 pas (le pas minimal d'avant)", str(len(seen_values)))
+        reach.destroy()
+        sc.set(50)
+        sc.on_press(ns(x=sc.x_of(0.9), y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        sc.on_press(ns(x=sc.x_of(0.1), y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        check(sc.get() == 50, "FaderScale: un clic dans la rainure avance d'un pas vers le clic (51 puis 50), il ne saute pas", str(sc.get()))
+        sc.set(50)
+        sc.on_press(ns(x=sc.x_of(0.60), y=12, state=0))
+        stepped = [sc.get()]
+        for _ in range(9):
+            sc._trough_step()
+        stepped.append(sc.get())
+        for _ in range(3):
+            sc._trough_step()
+        stepped.append(sc.get())
+        sc.on_release(ns(x=0, y=0))
+        check(stepped == [51, 60, 60], "FaderScale: clic maintenu dans la rainure = un pas par repetition (51 puis 60), il s'arrete au clic", str(stepped))
         sc.set(50)
         sc.on_wheel(ns(delta=120, state=0))
         sc.on_wheel(ns(delta=120, num=4, state=0))
@@ -22183,18 +22248,93 @@ def check_faderscale_gui() -> None:
         sc.set(62)
         check(sc.readout_text() == "062", "FaderScale: l'afficheur ecrit 062", sc.readout_text())
         check(not sc.led_on() and sc.led_xy() is None, "FaderScale: sans automation, pas de voyant", "")
-        flips = []
+        flips, opened = [], []
         auto = tk.BooleanVar(value=False)
-        sc.bind_auto(auto, lambda: (flips.append(1), auto.set(not auto.get())))
-        x, y = sc.led_xy()
-        sc.on_press(ns(x=x, y=y, state=0))
+        sc.bind_auto(auto, lambda: (flips.append(1), auto.set(not auto.get())), edit=lambda: opened.append(1))
+        rx = sc.cget("length") + fsc.GAP + 10                          # dans le rectangle de l'afficheur (#409)
+        sc.on_press(ns(x=rx, y=12, state=0))
         sc.on_release(ns(x=0, y=0))
-        check(len(flips) == 1 and auto.get() and sc.led_on(), "FaderScale: un clic sur le voyant appelle la bascule de l'automation, le voyant s'allume", f"{flips} {auto.get()}")
+        check(opened == [], "FaderScale: un clic sur l'afficheur n'ouvre pas l'editeur tout de suite (il attend un eventuel double-clic)", str(opened))
+        t_end = time.monotonic() + 1.5
+        while not opened and time.monotonic() < t_end:
+            root.update()
+            time.sleep(0.02)
+        check(opened == [1] and flips == [] and not auto.get(), "FaderScale: un clic sur l'afficheur ouvre l'editeur (apres le delai), sans toucher a l'automation", f"{opened} {flips}")
+        sc.on_press(ns(x=rx, y=12, state=0))
+        sc.on_double(ns(x=rx, y=12, state=0))                           # double-clic, automation coupee : ne fait rien
+        time.sleep(fsc.DOUBLE_MS / 1000 + 0.1)
+        root.update()
+        check(opened == [1] and flips == [], "FaderScale: un double-clic annule l'ouverture de l'editeur ; automation deja coupee = rien", f"{opened} {flips}")
+        auto.set(True)
+        sc.on_press(ns(x=rx, y=12, state=0))
+        sc.on_double(ns(x=rx, y=12, state=0))
+        time.sleep(fsc.DOUBLE_MS / 1000 + 0.1)
+        root.update()
+        check(opened == [1] and flips == [1] and not auto.get() and not sc.led_on(), "FaderScale: un double-clic sur l'afficheur coupe l'automation active, sans ouvrir l'editeur", f"{opened} {flips}")
+        auto.set(True)
+        sc.on_press(ns(x=40, y=12, state=0))
+        sc.on_release(ns(x=0, y=0))
+        sc.on_double(ns(x=40, y=12, state=0))
+        check(auto.get() and sc.led_on(), "FaderScale: un double-clic sur la plaque ne touche pas a l'automation (il remet le defaut)", "")
+        sc._on_motion(ns(x=rx))
+        on_readout = str(sc.cget("cursor"))
+        sc._on_motion(ns(x=40))
+        on_plate = str(sc.cget("cursor"))
+        sc.configure(state="disabled")
+        sc._on_motion(ns(x=rx))
+        on_disabled = str(sc.cget("cursor"))
+        sc.configure(state="normal")
+        check(on_readout == "hand2" and on_plate == "" and on_disabled == "", "FaderScale: le pointeur est une main sur tout le rectangle de l'afficheur, pas sur la plaque, pas quand le curseur est grise", f"{on_readout!r} {on_plate!r} {on_disabled!r}")
+        auto.set(False)
         before = sc.get()
         auto.set(False)
         check(not sc.led_on() and sc.get() == before, "FaderScale: le voyant suit la variable de l'automation", "")
         sc.set(30)
         check(sc.winfo_reqwidth() == w0 and sc.winfo_reqheight() == h0, "FaderScale: la taille ne change pas quand la valeur ou le voyant change", f"{sc.winfo_reqwidth()}x{sc.winfo_reqheight()}")
+        # #409 : etirement, teinte de la rainure, plus de contour de focus
+        import skin as skn
+        import theme as T
+        top = tk.Toplevel(root)
+        top.attributes("-alpha", 0.0)
+        top.geometry("+3000+3000")
+        host = tk.Frame(top, width=400, height=40)
+        host.pack_propagate(False)
+        host.pack()
+        st = fsc.FaderScale(host, from_=0, to=100, resolution=1, length=120, stretch=True, default=50)
+        st.pack(fill="x", expand=True)
+        fixed_host = tk.Frame(top, width=400, height=40)
+        fixed_host.pack_propagate(False)
+        fixed_host.pack()
+        fixed = fsc.FaderScale(fixed_host, from_=0, to=100, resolution=1, length=120)
+        fixed.pack(fill="x", expand=True)
+        top.update()
+        want_req = (120 + fsc.GAP + fsc.READOUT_W, fsc.FADER_H)
+        check(st.cget("length") == 260 and (st.winfo_reqwidth(), st.winfo_reqheight()) == want_req, "FaderScale: la plaque s'etire jusqu'a 260 px quand la place le permet, sa largeur demandee ne change pas", f"{st.cget('length')} {st.winfo_reqwidth()}")
+        check(fixed.cget("length") == 120 and fixed.winfo_width() > 120 + fsc.GAP + fsc.READOUT_W, "FaderScale: sans `stretch` (panneaux d'audio2wave, mode scene) la longueur reste celle demandee", str(fixed.cget("length")))
+        host.configure(width=200)
+        top.update()
+        mid = st.cget("length")
+        host.configure(width=100)
+        top.update()
+        check(mid == 200 - fsc.GAP - fsc.READOUT_W and st.cget("length") == 120, "FaderScale: la plaque suit la place allouee (200 px -> 122) et ne descend jamais sous 120", f"{mid} {st.cget('length')}")
+        host.configure(width=400)
+        top.update()
+        st.set(50)
+        check(st.cget("length") == 260 and abs(st.coords(st._ids["line"])[0] + 1 - st.x_of(0.5)) <= 1, "FaderScale: apres l'etirement le capuchon et la course suivent la nouvelle longueur", f"{st.cget('length')}")
+        accent = skn.accent_for(st)
+        x0, _y0, x1, _y1 = st.coords(st._ids["tint"])
+        check(st.itemcget(st._ids["tint"], "fill") == fs.blend(accent, T.FADER_SLOT, T.FADER_TINT_SLOT) and T.FADER_TINT_SLOT == 0.70 and x0 == fsc.MARGIN and abs(x1 - st.x_of(0.5)) <= 1,
+              "FaderScale: la rainure est teintee a 70 % de la couleur de zone, du debut jusqu'au capuchon", f"{st.itemcget(st._ids['tint'], 'fill')} {x1}")
+        st.set(0)
+        check(st.coords(st._ids["tint"])[2] - st.coords(st._ids["tint"])[0] <= 8, "FaderScale: valeur au minimum = rainure presque vide", str(st.coords(st._ids["tint"])))
+        st.configure(state="disabled")
+        check(st.itemcget(st._ids["tint"], "fill") == fs.blend(T.FAINT, T.FADER_SLOT, T.FADER_TINT_SLOT / 2), "FaderScale: grise, la teinte devient grise et moitie moins forte", st.itemcget(st._ids["tint"], "fill"))
+        st.configure(state="normal")
+        st.focus_force()
+        top.update()
+        outlines = {st.itemcget(i, "outline") for i in st.find_all() if st.type(i) in ("rectangle", "oval")}
+        check(accent not in outlines and "focus" not in st._ids, "FaderScale: selectionne, le curseur n'a plus de contour de couleur", str(outlines))
+        top.destroy()
         # robustesse
         sv = tk.StringVar(value="abc")
         bad = fsc.FaderScale(root, from_=0, to=10, resolution=1, variable=sv)
@@ -22332,6 +22472,18 @@ def check_faderscale_pure() -> None:
     check(fs.nudge(5, 0, 10, 1, 1) == 6 and fs.nudge(5, 0, 10, 1, -1) == 4 and fs.nudge(5, 0, 100, 1, 1, big=True) == 15 and fs.nudge(10, 0, 10, 1, 1) == 10 and fs.nudge(0, 0, 10, 1, -1) == 0 and fs.nudge(0.3, 0, 1, 0.1, 1) == 0.4,
           "molette / clavier : un pas, dix avec Maj, borne aux extremites", "")
     check(all(math.isfinite(fs.snap(v, 0, 1, 0.001)) for v in (1e308, -1e308, 1e-320)), "pas : aucune valeur extreme ne produit NaN ou l'infini", "")
+    # #409 : longueur extensible et teinte de la rainure
+    check(fs.MIN_LEN == 120 and fs.MAX_LEN == 260 and fs.stretch_length(200) == 200 and fs.stretch_length(50) == 120 and fs.stretch_length(900) == 260
+          and fs.stretch_length(120) == 120 and fs.stretch_length(260) == 260 and fs.stretch_length(0) == 120 and fs.stretch_length(-30) == 120,
+          "longueur : la plaque prend la place allouee, bornee a 120 .. 260 px", str((fs.stretch_length(200), fs.stretch_length(50), fs.stretch_length(900))))
+    check(fs.stretch_length(float("nan")) == 120 and fs.stretch_length(None) == 120 and fs.stretch_length("x") == 120 and fs.stretch_length(200.7) == 200 and fs.stretch_length(300, lo=100, hi=150) == 150,
+          "longueur : valeur illisible = minimum, entier rendu, bornes reglables", "")
+    check(fs.blend("#ffffff", "#000000", 0.5) == "#808080" and fs.blend("#ff0000", "#000000", 0.0) == "#000000" and fs.blend("#ff0000", "#000000", 1.0) == "#ff0000"
+          and fs.blend("#9b8cff", "#05070a", 0.7) == "#6e64b6" and fs.blend("#ff0000", "#0000ff", 2.0) == "#ff0000" and fs.blend("#ff0000", "#0000ff", -1.0) == "#0000ff",
+          "teinte : melange accent / fond, ratio borne a 0 .. 1", fs.blend("#9b8cff", "#05070a", 0.7))
+    check(fs.blend("rouge", "#102030", 0.5) == "#102030" and fs.blend("#abc", "#102030", 1.0) == "#aabbcc" and fs.blend("#FF0000", "#000000", 1.0) == "#ff0000"
+          and fs.blend("#ff0000", "oups", 0.5) == "#800000" and fs.blend("#ff0000", "#000000", float("nan")) == "#000000",
+          "teinte : couleur illisible = le fond (noir si le fond l'est aussi), #rgb accepte, majuscules rendues en minuscules, ratio NaN = 0", "")
 
 
 def check_gate_levels_pure() -> None:
