@@ -1911,6 +1911,8 @@ def check_gui() -> None:
           "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
+    check(l4.get("tab_inset") == (True, True),
+          "barre d'onglets de l'overlay (#449) : la barre et ses traits sont retraits de 6 px de chaque cote, comme le contenu des onglets, et ont la meme largeur", str(l4.get("tab_inset")))
     check(l4.get("titles", (False,))[:4] == (True, True, True, True),
           "titres de section (#445) : bleus du cote LIVE (fond, sync audio, affichage), violets dans la colonne OVERLAY, jamais l'inverse", str(l4.get("titles")))
     lt = out.get("lot420_gui") or {}
@@ -11422,6 +11424,10 @@ def gui_lot441_steps(c, s, out) -> None:
         res["tab_lines"] = (all(e.winfo_height() == 1 and str(e.cget("bg")).lower() == _th.SEPARATOR.lower() for e in edges),
                             edges[0].winfo_rooty() + 1 == y_bar and edges[1].winfo_rooty() == y_bar + bar.winfo_height(),
                             bar.winfo_rooty() == y_bar and all(e.winfo_ismapped() for e in edges))
+        # ---- #449 : la barre et ses traits sont retraits comme le contenu des onglets (ROW_PADX de chaque cote), ils ne touchent plus les bords de la colonne
+        col = bar.master
+        res["tab_inset"] = (all(e.winfo_rootx() - col.winfo_rootx() == 6 and col.winfo_rootx() + col.winfo_width() - (e.winfo_rootx() + e.winfo_width()) == 6 for e in edges),
+                            bar.winfo_rootx() == edges[0].winfo_rootx() and bar.winfo_width() == edges[0].winfo_width())
     else:
         res["tab_lines"] = ("manque", len(edges), tab_lab is None)
     # ---- #441 / #443 : dans chaque onglet de l'overlay (sauf la table du Routage), tous les curseurs ont la meme largeur (ils remplissent leur colonne,
