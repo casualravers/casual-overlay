@@ -32,7 +32,7 @@ from audio2wave import (
     style_option_menu,
 )
 from common import (
-    GuiController, add_mode_buttons, move_rows_to_top, watch_args,
+    GuiController, add_mode_buttons, automation_row_created, move_rows_to_top, watch_args,
     capture_input_args, find_window_position, list_audio_devices, measure_level,
     primary_screen_size, require_tools, secondary_monitor_rect,
     set_window_title, target_monitor_rect,
@@ -1186,6 +1186,7 @@ class AutomationManager:
                               "a la souris pour dessiner une forme libre, ou part d'un preset "
                               "(sinus/triangle/carre/dents de scie/aleatoire), et regle sa "
                               "propre vitesse -- independant des autres reglages pilotes.")
+        automation_row_created(row, check, edit_btn, enabled_var, lambda: self.open_editor(attr))      # crochet d'hote (#409)
 
     def redraw(self, attr: str) -> None:
         state = self.state[attr]

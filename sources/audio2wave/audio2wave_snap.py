@@ -45,7 +45,7 @@ from audio2wave_live import (
     AutomationManager, hooked_value, Tooltip, confirm_dialog, find_window_position, list_audio_devices, primary_screen_size,
     require_tools, secondary_monitor_rect, target_monitor_rect,
 )
-from common import GuiController, add_mode_buttons, move_rows_to_top, watch_args
+from common import GuiController, add_mode_buttons, automation_row_created, move_rows_to_top, watch_args
 
 # Format du flux PCM intermediaire. Contrairement aux deux autres scripts, l'audio
 # transite par Python entre la capture et le rendu: fixer le format a la sortie de
@@ -2407,6 +2407,7 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
                               "a la souris pour dessiner une forme libre, ou part d'un preset "
                               "(sinus/triangle/carre/dents de scie/aleatoire), et regle sa "
                               "propre vitesse -- independant des autres reglages pilotes.")
+            automation_row_created(automate_row, check, edit_btn, enabled_var, lambda a=attr: open_curve_editor(a))      # crochet d'hote (#409)
 
     def redraw_curve(attr: str) -> None:
         state = automation[attr]

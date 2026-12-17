@@ -371,6 +371,8 @@ def check_gui() -> None:
         root = c["root"]
         stage = out["stage"]
         texts = [w.cget("text") for w in walk(root) if w.winfo_class() in ("Label", "Button")]
+        # #409 : plus de « ~ » ni de « ∿ » visibles a cote des curseurs du panneau d'audio2wave (la rangee est retiree, l'afficheur du curseur la remplace)
+        out.setdefault("panel_rows", {})[stage] = [w.master.winfo_manager() for w in walk(c["live_host"]) if w.winfo_class() == "Button" and w.cget("text") == "∿" and w.master.winfo_manager() != ""]
         if stage in ("snap", "ridge"):
             out[stage] = dict(mode=s.mode, src=s.pysrc.name if s.pysrc else None, suspended=manager.suspended,
                               banner=any(t.startswith(stage.upper()) for t in texts),
@@ -1060,7 +1062,7 @@ def check_gui() -> None:
             nb_.select(sel_)
             c["link_var"].set(link_)
             out["zone_spread"] = spread_
-            out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
+            out["curve_buttons_shown"] = sorted({"/".join(str(x.cget("text")) for x in w.master.master.master.grid_slaves(row=int(w.master.master.grid_info().get("row"))) if x.winfo_class() in ("Label", "Checkbutton")) for w in compact if w.master.winfo_manager() != "" and w.master.master.winfo_manager() != ""})   # #409 : « ∿ » ne se montre plus a cote d'un curseur
             root.after(300, step4e)
 
         def step4e():
@@ -2200,8 +2202,11 @@ def check_gui() -> None:
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
     check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay et dans la colonne LIVE, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
     shown_ = out.get("curve_buttons_shown") or []
-    check(isinstance(shown_, list) and all(any(k in s for k in ("Barres/points", "Espace entre barres", "Gain (dB)", "Lissage")) for s in shown_),
-          "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409) ; seul le panneau Live d'audio2wave garde les siens", str(shown_))
+    check(isinstance(shown_, list) and shown_ == [],
+          "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409)", str(shown_))
+    rows_ = out.get("panel_rows") or {}
+    check(set(rows_) >= {"snap", "ridge", "live"} and all(v == [] for v in rows_.values()),
+          "plus de bouton « ∿ » a cote d'un curseur des panneaux d'audio2wave (Live, Snap, Ridge) : l'afficheur du curseur ouvre l'editeur (#409)", str(rows_))
     check(out.get("sync_enabled") == (False, True) and out.get("sync_period") == 33.0 and out.get("sync_master") == 0.0,
           "editeur -> moteur: cases '~', periode et interrupteur general copies dans params")
     check(out.get("follow") == 1.23, "les curseurs automatises suivent la valeur calculee par le moteur")

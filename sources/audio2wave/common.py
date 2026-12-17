@@ -63,6 +63,24 @@ def set_gui_accent(accent: str, accent_fg: str | None = None) -> None:
 # au lieu de multiplier les hasattr. 1 = avant GuiController ; 2 = celle-ci.
 API_VERSION = 2
 
+# Crochet d'hote (casual-overlay, #409) : appele quand un curseur automatable cree sa rangee « ~ » / « ∿ » (Live, Ridge, Sphere par
+# `AutomationManager.register`, Snap par `add_slider`). `hook(row, check, edit_btn, enabled_var, edit)` : `row` est le cadre des deux boutons
+# (sous le curseur, meme parent), `check` la case, `edit_btn` le bouton, `enabled_var` le BooleanVar de l'automation, `edit()` ouvre l'editeur
+# de la courbe. L'hote peut remplacer la rangee (casual-overlay la cache et passe par l'afficheur du curseur). Sans crochet, rien ne change ;
+# une exception du crochet n'est jamais propagee (la rangee reste utilisable).
+AUTOMATION_ROW_HOOK = None
+
+
+def automation_row_created(row, check, edit_btn, enabled_var, edit) -> None:
+    hook = AUTOMATION_ROW_HOOK
+    if hook is None:
+        return
+    try:
+        hook(row, check, edit_btn, enabled_var, edit)
+    except Exception:
+        pass
+
+
 
 # Les boutons de bascule de mode des quatre fenetres : toujours les memes, dans le meme ordre, y compris le mode en cours, qui est colore
 # (et sans effet quand on le clique). Ajouter un mode = une ligne ici.
