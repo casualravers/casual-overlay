@@ -12673,6 +12673,16 @@ def check_routage() -> None:
     nan = float("nan")
     check(rt.route_of({"rg_bg_wobble": nan}, "bg_wobble")[1] == 1.0 and rt.route_of({"rg_bg_wobble": float("inf")}, "bg_wobble")[1] == 1.0
           and rt.is_default({"rg_bg_wobble": nan}), "routage: dosage NaN / infini = 1 (jamais d'uniform NaN)")
+    # #440 : une ligne sur None ou a 0 % coupe AUSSI le couplage au Noise de son effet ; une ligne qui laisse passer du signal ne coupe rien
+    check(not rt.is_muted({}, "bg_wobble") and rt.is_muted({"rt_bg_wobble": "rien"}, "bg_wobble") and rt.is_muted({"rg_bg_wobble": 0.0}, "bg_wobble")
+          and not rt.is_muted({"rt_bg_wobble": "basses", "rg_bg_wobble": 0.5}, "bg_wobble") and not rt.is_muted({"rt_bg_wobble": "auto"}, "bg_wobble")
+          and not rt.is_muted({"rt_bg_wobble": "herite", "rg_bg_wobble": 1.0}, "bg_wobble"),
+          "routage (#440): is_muted = source None ou dosage 0 ; jamais pour herite, auto ou un dosage > 0")
+    gate = rt.noise_gate({"rt_bg_ripple": "rien", "rg_bg_glitch": 0.0, "rt_lg_chroma": "rien"}, False)        # ordre des effets du Noise : ondulation, onde, aberration, glitch
+    gate_linked = rt.noise_gate({"rt_bg_ripple": "rien", "rt_lg_ripple": "basses", "rt_lg_wobble": "rien"}, True)
+    check(gate["bg"] == (1.0, 0.0, 1.0, 0.0) and gate["logo"] == (1.0, 1.0, 0.0, 1.0) and gate_linked["logo"] == (1.0, 0.0, 1.0, 1.0),
+          "routage (#440): noise_gate rend, par couche, 0 pour l'effet coupe et 1 sinon ; lie, le logo suit la ligne du fond",
+          f"{gate} {gate_linked}")
 
 
 def check_sto_fields() -> None:
@@ -13167,6 +13177,22 @@ def check_routage_rendu() -> None:
     check(changed(sound_ripple, no_fx) > 500 and changed(wave, quiet) > 500 and changed(late, no_fx) == 0,
           "onde de choc a creneau (#337): une onde au front du creneau (meme sans son) ; ensuite plus rien, meme si les kicks et le routage la demandent",
           f"{changed(sound_ripple, no_fx)} {changed(wave, quiet)} {changed(late, no_fx)}")
+    # #440 : couple au Noise, un effet dont la ligne est sur None ou a 0 % ne bouge pas ; sans coupure, le Noise le fait bouger
+    def noise_run(**kw):
+        rn = gl.Renderer(ctx, size, None)
+        rn.video_tex.write(np.ascontiguousarray(grad).tobytes())
+        rn.set_logo(np.full((64, 64, 4), 255, np.uint8), "x")
+        for i in range(40):
+            rn.draw(fbo, size, dict(bass_only, bass=0.0), dict(base, noise_amount=0.9, **kw), 0.1 * (i + 1))
+        return read_target(ctx, fbo, size).astype(int)
+    nz = dict(fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], noise_fx=[1, 0, 0, 0, 0])
+    nz_off = noise_run(**dict(nz, fx_on=[0, 0, 0, 0, 1]))
+    nz_free = noise_run(**nz)
+    nz_none = noise_run(rt_bg_wobble="rien", **nz)
+    nz_zero = noise_run(rg_bg_wobble=0.0, **nz)
+    check(changed(nz_free, nz_off) > 500 and changed(nz_none, nz_off) == 0 and changed(nz_zero, nz_off) == 0,
+          "routage (#440): effet couple au Noise : sur None ou a 0 % il ne bouge plus (le Noise ne le contourne pas) ; sans coupure le Noise le fait bouger",
+          f"{changed(nz_free, nz_off)} {changed(nz_none, nz_off)} {changed(nz_zero, nz_off)}")
 
 
 def check_audio_layers() -> None:

@@ -352,6 +352,23 @@ def fx_route_id(rid: str, linked: bool) -> str:
     return "bg_" + rid[3:] if linked and rid.startswith("lg_") and rid in FX_LINES else rid
 
 
+NOISE_FX_ORDER = ("wobble", "ripple", "chroma", "glitch")      # ordre des effets du couplage au Noise (`noise_fx`, uniform `u_nz_fx`) : different de EFFECTS
+
+
+def is_muted(params: dict, rid: str) -> bool:
+    """Vrai si la ligne est COUPEE : source « Rien » ou dosage 0 (#440). Jamais pour « comme la couche » ni « auto » (elles laissent passer du signal)."""
+    src, dose = route_of(params, rid)
+    return src == NONE or dose <= 0.0
+
+
+def noise_gate(params: dict, linked: bool) -> dict:
+    """Pour chaque couche, un 0 / 1 par effet dans l'ordre de `NOISE_FX_ORDER` : 0 si la ligne de routage de l'effet est coupee (#440). Le couplage au Noise
+    (`noise_fx`) ne doit pas contourner une ligne sur None ou a 0 % : l'effet est coupe, pas seulement sourd au son. Lies, le logo suit la ligne du fond."""
+    bg = tuple(0.0 if is_muted(params, "bg_" + fx) else 1.0 for fx in NOISE_FX_ORDER)
+    logo = tuple(0.0 if is_muted(params, fx_route_id("lg_" + fx, linked)) else 1.0 for fx in NOISE_FX_ORDER)
+    return {"bg": bg, "logo": logo}
+
+
 def _scaled(vec: tuple, dose: float) -> tuple:
     if dose <= 0.0:
         return al.SILENT
