@@ -1920,8 +1920,8 @@ def check_gui() -> None:
     check(sep[0] >= 1 and all(w == 2 for w in sep[1]) and sep[2], "separateur LIVE | OVERLAY (#424) : neutre (ni turquoise ni violet) et fin (2 px)", str(sep))
     check(lt.get("scrollbars") == (True, True, True, True, True, True),
           "ascenseurs (#425) : invisibles au repos, visibles quand la souris est dans leur colonne, ils attendent avant de s'effacer, et rien ne se decale", str(lt.get("scrollbars")))
-    check(lt.get("radios") == (True, True, True, True, True, True),
-          "radios en boutons segmentes (#421) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine", str(lt.get("radios")))
+    check(lt.get("radios") == (True, True, True, True, True, True, True, True),
+          "radios en boutons segmentes (#421, #461) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine, le choix actif garde le fond des autres (seuls le texte et l'icone se colorent)", str(lt.get("radios")))
     check(lt.get("chips") == (True, True, True, True, True, True),
           "pastilles de couleur (#422) : rondes, taille fixe, un clic ouvre le selecteur et change la couleur, une couleur vide dessine un anneau creux", str(lt.get("chips")))
     check(lt.get("logo_tab") == (True, True, True, True, True, True),
@@ -11288,8 +11288,10 @@ def gui_lot420_steps(c, s, out) -> None:
         dis_key = duo._sk["key"][0]
         duo.configure(state="normal")
         next(w for w in group if w.cget("value") == orig).invoke()
+        (off_fill, off_fg), (on_fill, on_fg) = duo._sk["colors"]
+        fill_same, text_differs = off_fill == on_fill, off_fg != on_fg             # #461 : le choix actif garde le fond des autres boutons, seuls le texte et l'icone changent de couleur
         res["radios"] = (len(group) >= 3, off.width() == on.width() and off.height() == on.height(), str(duo.cget("selectimage")) != "", req0 == req1, dis_key is True,
-                         str(duo.cget("indicatoron")) in ("0", "False"))
+                         str(duo.cget("indicatoron")) in ("0", "False"), fill_same, text_differs)
     # ---- #422 : pastilles de couleur rondes (un clic ouvre le selecteur, la couleur se relit par cget("bg"))
     chips = [w for w in gg_walk(root) if isinstance(w, _skin.ColorChip)]
     chip = next((w for w in chips if w.cget("bg") == params["bg_color1"]), None)

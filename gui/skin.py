@@ -722,7 +722,8 @@ PILL_PADX = 11                         # marge interne gauche / droite d'un bout
 
 
 def _render_pill(w: tk.Misc) -> bool:
-    """Radio en bouton segmente (#421), comme les boutons de la barre VJ : le choix actif est plein, a l'accent de la partie, les autres sont sombres. Les deux
+    """Radio en bouton segmente (#421), comme les boutons de la barre VJ. Le choix actif ne change PAS de fond (#461) : seuls son texte et son icone prennent la
+    couleur d'accent de la partie, le fond reste celui des autres boutons. Les deux
     images ont la MEME taille (changer de choix ne decale rien). Rend False si le libelle ne s'y prete pas (plusieurs lignes, police introuvable) : l'ancien anneau sert alors."""
     sk = w._sk
     text = str(_orig_cget(w, "text"))
@@ -744,13 +745,14 @@ def _render_pill(w: tk.Misc) -> bool:
     height = max(15, font.metrics("linespace"))      # compact : meme encombrement qu'un ancien radio (19 px avec la marge), les fenetres a hauteur comptee ne grandissent pas
     if dis:
         off_fill, off_fg = T.mix(T.CARD, parent, 0.55), T.FAINT
-        on_fill, on_fg = T.mix(accent, parent, 0.6), T.mix(T.ON_ACCENT, parent, 0.4)
+        on_fill, on_fg = off_fill, T.mix(accent, parent, 0.55)
     else:
         off_fill, off_fg = (T.HOVER if hover else T.CARD), T.FG
-        on_fill, on_fg = (T.lighten(accent, 0.12) if hover else accent), T.ON_ACCENT
+        on_fill, on_fg = off_fill, T.lighten(accent, 0.15)          # #461 : meme fond, texte et icone a l'accent (un peu eclairci : lisible sur le fond sombre)
     img_off = photo(w, _pill_image(width, height, off_fill, off_fg, icon, text, pf))
     img_on = photo(w, _pill_image(width, height, on_fill, on_fg, icon, text, pf))
     sk["imgs"] = (img_off, img_on)
+    sk["colors"] = ((off_fill, off_fg), (on_fill, on_fg))      # pour les tests : (fond, texte) du choix libre et du choix actif (#461 : meme fond)
     _orig_configure(w, image=img_off, selectimage=img_on, compound="none", disabledforeground=T.FAINT, activeforeground=accent if not dis else T.FAINT)
     return True
 
