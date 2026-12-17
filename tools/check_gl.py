@@ -1044,6 +1044,18 @@ def check_gui() -> None:
                     xs_ = [x for _z, x in items_]
                     if len(xs_) > 1 and max(xs_) - min(xs_) > 1:
                         spread_.append((nb_.tab(i_, "text"), sorted(xs_)))
+            bg0_, pal0_ = c["bg_var"].get(), c["palette_var"].get()
+            c["bg_var"].set("pattern")
+            for pal_ in ("classic", "stochastique", "labyrinthe"):         # la colonne LIVE : les blocs du fond genere sont dans une meme page
+                c["palette_var"].set(pal_)
+                root.update()
+                root.update()
+                for page_, items_ in c["zone_columns"]().items():
+                    xs_ = [x for _z, x in items_]
+                    if len(xs_) > 1 and max(xs_) - min(xs_) > 1:
+                        spread_.append(("LIVE " + pal_, sorted(xs_)))
+            c["palette_var"].set(pal0_)
+            c["bg_var"].set(bg0_)
             nb_.select(sel_)
             c["link_var"].set(link_)
             out["zone_spread"] = spread_
@@ -2168,7 +2180,7 @@ def check_gui() -> None:
           "fenetre courbe : une ancienne scene (sans champs) revient en Free loop, une scene en creneau relue avec la fenetre ouverte devient Phrase hit", str(cm_))
     check(out.get("auto_registered"), "tous les reglages automatisables ont leur editeur de courbe (audio2wave)",
           f"{out.get('compact_buttons')} boutons, manquants : {out.get('auto_missing')}")
-    check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
+    check(out.get("zone_spread") == [], "alignement (#409) : dans chaque onglet de l'overlay et dans la colonne LIVE, la colonne des curseurs commence a la meme abscisse dans toutes les zones (a 1 px pres)", str(out.get("zone_spread")))
     shown_ = out.get("curve_buttons_shown") or []
     check(isinstance(shown_, list) and all(any(k in s for k in ("Barres/points", "Espace entre barres", "Gain (dB)", "Lissage")) for s in shown_),
           "plus de bouton « ∿ » ni de case « ~ » a cote d'un curseur de l'overlay et du fond (le rectangle de la valeur ouvre l'editeur, #409) ; seul le panneau Live d'audio2wave garde les siens", str(shown_))

@@ -99,16 +99,19 @@ class Zone:
         return self.row - 1
 
 
+_LIVE_ROOTS: list = []       # #409 : la colonne LIVE de chaque fenetre construite (ses zones forment une « page » a part)
 _ZONES: "list[Zone]" = []       # #409 : toutes les zones (liste forte : rien d'autre ne les garde en vie), pour aligner leurs colonnes de controles page par page
 
 
 def _page_of(widget):
-    """L'onglet (page d'un `TNotebook`) qui contient une zone, quel que soit le nombre de cadres et de zones defilantes entre les deux ; None hors d'un onglet."""
+    """L'onglet (page d'un `TNotebook`) ou la colonne LIVE qui contient une zone, quel que soit le nombre de cadres et de zones defilantes entre les deux ; None ailleurs."""
     w = widget
     while w is not None:
         m = getattr(w, "master", None)
         if m is not None and m.winfo_class() == "TNotebook":
             return w
+        if any(w is root for root in _LIVE_ROOTS):
+            return w                                         # la colonne LIVE (fond genere) : une page de plus
         w = m
     return None
 
@@ -137,7 +140,7 @@ def zone_columns_report() -> dict:
     for z in list(_ZONES):
         page = _page_of(z.parent)
         if page is None:
-            continue                                                    # seuls les onglets de l'overlay (pas les barres de presets)
+            continue                                                    # seuls les onglets de l'overlay et la colonne LIVE (pas les barres de presets)
         x = zone_ctrl_x(z)
         if x is not None:
             pages.setdefault(str(page), []).append((z, x))
@@ -927,6 +930,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     migrate_scene_presets(live)          # presets `scene-<nom>` des premieres versions -> scenes.json
     # ---------------------------------------------------- 1. la GUI du mode d'audio2wave, telle quelle
     live_wrap = tk.Frame(page)
+    _LIVE_ROOTS[:] = [r for r in _LIVE_ROOTS if _alive(r)] + [live_wrap]
     canvas = tk.Canvas(live_wrap, highlightthickness=0, bd=0, width=10, height=10, bg=a2w.GUI_BG,
                        yscrollincrement=24)
     vbar = skin.scrollbar(live_wrap, command=canvas.yview)
