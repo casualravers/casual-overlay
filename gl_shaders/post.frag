@@ -25,6 +25,8 @@ uniform float u_nz_beat;
 uniform float u_nz_since;
 uniform float u_nz_amount;
 uniform vec4  u_nz_fx;
+uniform vec4  u_nz_gate_bg;    // #440 : 0 pour un effet dont la ligne de routage est coupee (None ou 0 %) : le Noise ne le contourne pas (ondulation, onde, aberration, glitch)
+uniform vec4  u_nz_gate_logo;
 uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace, 7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones, 11-15 papier peint, 16 miroir glitch
 uniform float u_cseg;         // segments du kaleidoscope / de la rosace / des deux centres / de la spirale
 uniform float u_csym2;        // symetrie auto : type vers lequel on fond (u_cmix = avancement du fondu, 0 = aucun), ses segments, axe et cote du miroir glitch
@@ -135,12 +137,12 @@ const float RIPPLE_TRAIL   = 0.14;                     // longueur de la traine 
 // Aberration chromatique: chaque canal de couleur vient de son propre decalage; l'alpha est le plus
 // grand des trois, pour ne pas laisser de frange sombre sur les bords d'un logo.
 // `au[i]` = audio vu par l'effet i de cette couche (voir core/audio_layers.py) : x = basses, y = aigus, z = enveloppe du kick, w = secondes depuis le kick.
-vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 au[4]) {
+vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 au[4], vec4 nzf) {      // nzf : couplage au Noise de CETTE couche (u_nz_fx x la coupure du routage)
     float aspect = u_res.x / u_res.y;
     vec2 uv = cuv;
 
     // 1. Wobble : ondulation sinusoidale des UV, amplitude = basses.
-    float bass_e = max(au[0].x, u_nz * u_nz_fx.x);
+    float bass_e = max(au[0].x, u_nz * nzf.x);
     uv += fx.x * bass_e * 0.012 *
           vec2(sin(uv.y * 18.0 + u_time * 2.3), cos(uv.x * 14.0 + u_time * 1.9));
 
@@ -148,7 +150,7 @@ vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 a
     vec2 d = (uv - center) * vec2(aspect, 1.0);
     float dist = length(d);
     // Onde de choc: celle du dernier kick reel, ou du dernier coup du noise s'il est plus recent et coche.
-    bool by_noise = u_nz_fx.y > 0.5 && u_nz_amount > 0.001 && u_nz_since < au[1].w;
+    bool by_noise = nzf.y > 0.5 && u_nz_amount > 0.001 && u_nz_since < au[1].w;
     float since = by_noise ? u_nz_since : au[1].w;
     float strength = by_noise ? u_nz_amount : 1.0;
     float radius = since * 0.9;
@@ -166,7 +168,7 @@ vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 a
 
     // 3. Glitch : bandes horizontales decalees, hash quantifie dans le temps, declenche par seuil.
     float trig = max(step(0.55, au[2].z) * au[2].z, step(0.85, au[2].y) * au[2].y * 0.6);
-    trig = max(trig, step(0.45, u_nz_beat) * u_nz_beat * u_nz_fx.w);          // coups du noise
+    trig = max(trig, step(0.45, u_nz_beat) * u_nz_beat * nzf.w);          // coups du noise
     float g = max(trig * fx.w, u_flash * 0.9);        // le flash du VJ declenche aussi des bandes de glitch
     if (g > 0.001) {
         float tq = floor(u_time * 14.0) + salt;
@@ -181,7 +183,7 @@ vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 a
     // `disp` (halo holographique) deforme le fond avec une legere dispersion spectrale: le rouge est
     // pousse plus loin que le bleu, d'ou les franges irisees. Toujours le niveau 0 des mipmaps (la couche
     // logo en a pour le halo): rien n'est flou.
-    float beat_e = max(au[3].z, u_nz_beat * u_nz_fx.z);
+    float beat_e = max(au[3].z, u_nz_beat * nzf.z);
     vec2 off = (uv - center) * 0.022 * beat_e * fx.z;
     if (u_x_rc.x > 0.001) {                  // chroma radial (#429) : l'ecart des canaux grandit du centre vers les bords (lineaire a carre selon la courbe)
         vec2 cc = uv - 0.5;
@@ -846,11 +848,11 @@ void main() {
     }
     // Fond et logo deformes chacun avec leurs reglages, puis logo pose par-dessus (alpha premultiplie).
     if (u_foudre > 0.001 && u_foudre_new > 0.5 && u_foudre_spill > 0.001) disp += foudre_disp(cuv);       // foudre (#399) : le fond se deforme autour des branches
-    vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
+    vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg, u_nz_fx * u_nz_gate_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
     if (u_foudre > 0.001 && u_foudre_new > 0.5) col = foudre_new(col);                                       // foudre (#399) : derriere le logo
     if (u_layer_on > 0.5) {
         if (u_clogo > 0.5 && u_csym > 0.5) cuv = fx_uv(drop_uv(comp_uv(v_uv, false)));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
-        vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo);
+        vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo, u_nz_fx * u_nz_gate_logo);
         cuv = cuv_sym;
         col = lg.rgb + col * (1.0 - lg.a);
     }

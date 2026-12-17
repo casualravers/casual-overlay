@@ -1889,6 +1889,9 @@ class Renderer:
         self._set(pp, "u_nz_since", float(self.noise.since))
         self._set(pp, "u_nz_amount", float(n_amount))
         self._set(pp, "u_nz_fx", tuple(float(int(n_fx[i])) for i in range(4)))
+        gate = routing.noise_gate(p, linked)                                  # #440 : une ligne coupee (None, 0 %) coupe aussi le couplage au Noise de son effet
+        self._set(pp, "u_nz_gate_bg", gate["bg"])
+        self._set(pp, "u_nz_gate_logo", gate["logo"])
         self._set(pp, "u_since_beat", float(state["since_beat"]))
         self._set(pp, "u_holo", (1.0 + h_react * float(lg_beat) * 1.5) * ov if holo_on else 0.0)
         self._set(pp, "u_holo_light", float(p["holo_intensity"]) * ov)
