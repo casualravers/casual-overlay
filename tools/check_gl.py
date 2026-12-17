@@ -22596,6 +22596,17 @@ def check_faderscale_gui() -> None:
         check(sc.get() == 52, "FaderScale: la molette monte d'un pas par cran", str(sc.get()))
         sc.on_wheel(ns(delta=-120, state=1))
         check(sc.get() == 42, "FaderScale: Maj + molette = dix pas", str(sc.get()))
+        # #416 : un fader etire (stretch) est plus large que sa plaque + son afficheur ; la zone vide a droite n'est PAS a lui (molette et clic vont au panneau)
+        sc.set(50)
+        far = sc.drawn_width() + 40
+        ret_far = sc.on_wheel(ns(delta=120, state=0, x=far))
+        ret_near = sc.on_wheel(ns(delta=120, state=0, x=10))
+        check(ret_far != "break" and ret_near == "break" and sc.get() == 51,
+              "FaderScale: la molette dans la zone vide a droite de la plaque et de l'afficheur ne bouge pas le curseur (elle va au panneau), sur le curseur elle le bouge",
+              f"{ret_far!r} {ret_near!r} {sc.get()}")
+        check(not sc.in_readout(far) and sc.in_readout(sc._length + fsc.GAP + 5) and not sc._clickable(far),
+              "FaderScale: la zone vide a droite n'est ni l'afficheur ni cliquable (main, editeur de courbe)", "")
+        sc.set(42)
         keys = []
         for key, shift in (("Right", 0), ("Right", 0), ("Left", 0), ("Prior", 0), ("Next", 0), ("Next", 0), ("Home", 0), ("End", 0)):
             sc.on_key(ns(keysym=key, state=shift))
@@ -22637,16 +22648,15 @@ def check_faderscale_gui() -> None:
             time.sleep(0.02)
         check(opened == [1] and flips == [] and not auto.get(), "FaderScale: un clic sur l'afficheur ouvre l'editeur (apres le delai), sans toucher a l'automation", f"{opened} {flips}")
         sc.on_press(ns(x=rx, y=12, state=0))
-        sc.on_double(ns(x=rx, y=12, state=0))                           # double-clic, automation coupee : ne fait rien
+        sc.on_double(ns(x=rx, y=12, state=0))                           # double-clic, automation coupee : la REACTIVE (#417)
         time.sleep(fsc.DOUBLE_MS / 1000 + 0.1)
         root.update()
-        check(opened == [1] and flips == [], "FaderScale: un double-clic annule l'ouverture de l'editeur ; automation deja coupee = rien", f"{opened} {flips}")
-        auto.set(True)
+        check(opened == [1] and flips == [1] and auto.get() and sc.led_on(), "FaderScale: un double-clic sur l'afficheur reactive une automation coupee (#417), sans ouvrir l'editeur", f"{opened} {flips}")
         sc.on_press(ns(x=rx, y=12, state=0))
         sc.on_double(ns(x=rx, y=12, state=0))
         time.sleep(fsc.DOUBLE_MS / 1000 + 0.1)
         root.update()
-        check(opened == [1] and flips == [1] and not auto.get() and not sc.led_on(), "FaderScale: un double-clic sur l'afficheur coupe l'automation active, sans ouvrir l'editeur", f"{opened} {flips}")
+        check(opened == [1] and flips == [1, 1] and not auto.get() and not sc.led_on(), "FaderScale: un double-clic sur l'afficheur coupe l'automation active, sans ouvrir l'editeur (il bascule dans les deux sens)", f"{opened} {flips}")
         auto.set(True)
         sc.on_press(ns(x=40, y=12, state=0))
         sc.on_release(ns(x=0, y=0))

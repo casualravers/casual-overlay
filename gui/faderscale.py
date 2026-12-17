@@ -247,7 +247,7 @@ class FaderScale(tk.Canvas):
 
     def bind_auto(self, var: tk.Variable, toggle, edit=None) -> None:
         """Voyant d'automation : reflete `var` (allume = automation active). Sur tout le rectangle de la valeur (#409) : un clic appelle `edit()` (ouvre l'editeur de courbe)
-        apres DOUBLE_MS, un double-clic appelle `toggle()` (qui bascule la meme variable) si l'automation est active, donc la coupe."""
+        apres DOUBLE_MS, un double-clic appelle `toggle()` (qui bascule la meme variable) : il coupe l'automation active et reactive celle qui est coupee (#417)."""
         self._unbind_auto()
         self._auto_var, self._auto_toggle, self._auto_edit = var, toggle, edit
         self._auto_trace = var.trace_add("write", lambda *_a: self._paint_all() if self.winfo_exists() else None)
@@ -290,9 +290,13 @@ class FaderScale(tk.Canvas):
             self._focused = on
             self._paint_all()
 
+    def drawn_width(self) -> int:
+        """Largeur de ce qui est dessine : plaque (+ afficheur). Un fader etire (`stretch`) est plus large que cela (plafond MAX_LEN) : la zone vide a droite n'est pas a lui (#416)."""
+        return self._length + (GAP + READOUT_W if self._has_readout else 0)
+
     def in_readout(self, x: float) -> bool:
-        """Dans le rectangle de l'afficheur (cadre compris), a droite de la plaque (#409)."""
-        return self._has_readout and x >= self._length + GAP
+        """Dans le rectangle de l'afficheur (cadre compris), a droite de la plaque (#409), pas au-dela (zone vide du widget etire, #416)."""
+        return self._has_readout and self._length + GAP <= x <= self.drawn_width()
 
     def _clickable(self, x: float) -> bool:
         return self._enabled() and self.in_readout(x) and (self._auto_edit is not None or self._auto_toggle is not None)
@@ -383,8 +387,8 @@ class FaderScale(tk.Canvas):
             return
         if self.in_readout(event.x):
             self._cancel_pending()                              # le premier clic allait ouvrir l'editeur : le double-clic coupe l'automation a la place
-            if self._auto_toggle is not None and self.led_on():
-                self._auto_toggle()
+            if self._auto_toggle is not None:
+                self._auto_toggle()                             # bascule dans les deux sens (#417) : coupe l'automation active, reactive celle qui est coupee (sa courbe est gardee)
             return
         if self._default is None or event.x > self._length:
             return
@@ -411,7 +415,10 @@ class FaderScale(tk.Canvas):
         except tk.TclError:
             pass
 
-    def on_wheel(self, event) -> str:
+    def on_wheel(self, event) -> str | None:
+        x = getattr(event, "x", None)
+        if x is not None and x > self.drawn_width():
+            return None                                          # zone vide a droite (#416) : pas de "break", la molette va au panneau qui defile
         if self._enabled():
             num = getattr(event, "num", 0)
             direction = 1 if num == 4 else -1 if num == 5 else (1 if getattr(event, "delta", 0) > 0 else -1)
