@@ -98,7 +98,7 @@ def install(c):
     bg_title = tk.Label(tab_fond, text=ui_name("ui.background_caps"))
     bg_title.grid(row=r, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     style_band(bg_title, a2w)
-    Tooltip(bg_title, "Audio2wave = le visuel du mode choisi dessous (Live, Snap ou Ridge). Fond genere = degrades et damier "
+    Tooltip(bg_title, "Audio2wave = le visuel du mode choisi dessous (Live, Snap ou Ridge). Generative = degrades et damier "
                       "calcules par la carte graphique. Video = un fichier video brut lu en boucle plein cadre. Touche B : "
                       "passe de l'un a l'autre. Un seul des trois est affiche a la fois.")
     bg_frame = tk.Frame(tab_fond)
@@ -119,15 +119,17 @@ def install(c):
     pz = Zone(pattern_box)
     add_section_title(pz, ui_name("ui.generated_bg"))
     palette_var = param_radio(pz, "Palette", "bg_palette",
-                              ((ui_name("bg.rainbow"), "classic"), ("Duo", "duo"), (ui_name("bg.test_bench"), "test"), (ui_name("bg.noise_field"), "stochastique"),
-                               (ui_name("bg.coral"), "labyrinthe")),
-                              tooltip="Arc-en-ciel: le visuel d'origine (canaux R/V/B qui defilent). "
-                                      "Duo: degrade lisse entre deux couleurs. "
-                                      "Banc de test: copie EXACTE du motif de test (carreaux de 80 px, 30 images/s) ; "
-                                      "les autres reglages du motif ne s'y appliquent pas. "
+                              ((ui_name("bg.checker"), "damier"), (ui_name("bg.noise_field"), "stochastique"), (ui_name("bg.coral"), "labyrinthe")),
+                              tooltip="Damier: degrades et carreaux, en trois styles (liste « Checker style » dessous). "
                                       "Stochastique: des points (couleur 1) sur un fond (couleur 2) dont la densite dessine un champ qui bouge. "
                                       "Labyrinthe: une reaction-diffusion (motif de Turing) : taches qui se repoussent et se soudent en "
                                       "lignes sinueuses, en trois couches colorees decalees ; elle vit et se reorganise en continu.")
+    style_var = param_radio(pz, ui_name("bg.checker_style"), "bg_checker_style",
+                            ((ui_name("bg.rainbow"), "rainbow"), ("Duo", "duo"), (ui_name("bg.test_bench"), "fixed")),
+                            tooltip="Arc-en-ciel: le visuel d'origine (canaux R/V/B qui defilent). "
+                                    "Duo: degrade lisse entre deux couleurs. "
+                                    "Damier fixe: copie EXACTE du motif de test (carreaux de 80 px, 30 images/s) ; "
+                                    "les autres reglages du motif ne s'y appliquent pas.")
     r = pz.next_row()
     add_label(pz, "Colors 1 / 2", r, "Les deux couleurs du degrade de la palette Duo.")
     pair = tk.Frame(pattern_box)
@@ -192,6 +194,25 @@ def install(c):
     param_slider(sz, ui_name("nf.front_roughness"), "bg_sto_front_rough", 0.0, 1.0, 0.05, "Organique : 0 = bord net (cercle ou arc), 1 = bord tres irregulier.")
     param_radio(sz, ui_name("nf.front_origin"), "bg_sto_front_origin", (("Centre", "center"), ("Cote", "side")),
                 tooltip="Organique : la vague part du centre ou d'un cote (la direction).")
+    # pavage du champ (#455) : le meme champ repete en tuiles (les points gardent leur taille)
+    param_slider(sz, ui_name("nf.tiles"), "bg_sto_tile", 1, 8, 1, "Repete le champ en N x N tuiles (1 = pas de pavage). Les points gardent leur taille ; les bords de tuile sont nets.")
+    sto_stagger_var = tk.IntVar(value=int(float(params["bg_sto_tile_stagger"]) >= 0.5))
+    bind_param("bg_sto_tile_stagger", sto_stagger_var, float)
+    tk.Checkbutton(sto_box, text=ui_name("nf.tile_stagger"), variable=sto_stagger_var).grid(row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    # vague d'effacement (#456) : un second front, aux reglages propres, qui efface l'ancien motif du pavage
+    sto_erase_var = tk.IntVar(value=int(float(params["bg_sto_erase"]) >= 0.5))
+    bind_param("bg_sto_erase", sto_erase_var, float)
+    tk.Checkbutton(sto_box, text=ui_name("nf.erase"), variable=sto_erase_var).grid(row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    param_radio(sz, ui_name("nf.erase_front"), "bg_sto_erase_front", (("Droit", "straight"), ("Cercle", "circle"), ("Arc", "arc"), ("Organique", "organic")),
+                tooltip="Forme du bord de la vague qui EFFACE l'ancien motif (comme le bord de la vague de dessin, mais avec ses propres reglages).")
+    param_slider(sz, ui_name("nf.erase_direction"), "bg_sto_erase_angle", 0, 360, 5, "D'ou vient la vague d'effacement, en degres (0 = de la gauche, 90 = du haut).")
+    param_slider(sz, ui_name("nf.erase_curve"), "bg_sto_erase_curve", 0.0, 1.0, 0.05, "Arc : 0 = presque droit, 1 = tres arrondi.")
+    param_slider(sz, ui_name("nf.erase_roughness"), "bg_sto_erase_rough", 0.0, 1.0, 0.05, "Organique : 0 = bord net, 1 = bord tres irregulier.")
+    param_radio(sz, ui_name("nf.erase_origin"), "bg_sto_erase_origin", (("Centre", "center"), ("Cote", "side")),
+                tooltip="Organique : la vague d'effacement part du centre ou d'un cote.")
+    param_slider(sz, ui_name("nf.erase_speed"), "bg_sto_erase_speed", 0.3, 3.0, 0.1,
+                 "Vitesse du front d'effacement par rapport a celui de dessin. 1 = ensemble ; plus : il prend de l'avance et laisse un vide devant le dessin.")
+    param_slider(sz, ui_name("nf.erase_width"), "bg_sto_erase_width", 0.02, 0.5, 0.01, "Largeur du bord d'effacement : 0,02 = net, 0,5 = fondu.")
     sto_inv_var = tk.IntVar(value=int(float(params["bg_sto_invert"]) >= 0.5))
     bind_param("bg_sto_invert", sto_inv_var, float)
     sto_inv_check = tk.Checkbutton(sto_box, text=ui_name("nf.invert"), variable=sto_inv_var)
@@ -386,7 +407,7 @@ def install(c):
         elif bg_state["mode"] == "video":
             bgvid_box.pack(fill="x", after=bg_preset_bar)
         canvas.yview_moveto(0)
-        banner_live.config(text={"pattern": "LIVE  -  fond genere (casual-overlay)",
+        banner_live.config(text={"pattern": "LIVE  -  generative (casual-overlay)",
                                  "video": "LIVE  -  fond video (casual-overlay)"}.get(bg_state["mode"], MODE_BANNERS[mode_ref["v"]]))
         fit()
 

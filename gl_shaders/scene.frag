@@ -46,6 +46,10 @@ uniform vec4  u_sto_off;       // pavage : decalage de lecture de la tuile, xy =
 uniform vec4  u_sto_front;     // front de la vague (#249, core.stotex.front_uniforms) : x = 0 droit / 1 radial / 2 organique, yz = origine (unites isotropes centrees), w = distance mini
 uniform vec4  u_sto_front2;    // x = 1 / (distance maxi - mini), y = amplitude de l'irregularite, zw = decalage du bruit (par vague)
 uniform vec2  u_sto_dir;       // direction du front droit : (cos, sin)
+uniform vec4  u_sto_erase;     // vague d'effacement (#456) : x = 1 si active, y = vitesse relative du front, z = largeur du bord (part de la duree du front)
+uniform vec4  u_sto_efront;    // front d'effacement : memes champs que u_sto_front
+uniform vec4  u_sto_efront2;   // ... et u_sto_front2
+uniform vec2  u_sto_edir;      // ... et u_sto_dir
 uniform sampler2D u_sto_tile;  // tuile de reaction-diffusion du remplissage du texte (r = V, g = instant d'arrivee), repetee, partagee avec lui
 uniform vec4  u_sto_border;   // xyz = couleur de la bordure, w = epaisseur en px pour 720 px de haut (#219 ; 0 = aucune)
 uniform vec4  u_sto_au;        // x = basses, y = kick, z = nombre de kicks (deja multiplies par la reaction)
@@ -115,7 +119,15 @@ float sto_hash(vec2 p) {
 // Champ de densite 0..1 en q (0..1, origine haut gauche). La FORME (taches, vagues, cellules, marbre...) est precalculee une fois par image
 // dans u_sto_ftex (gl_shaders/sto_field.frag, quart de la scene, issue #229) ; ici : contraste du kick et densite (basses).
 uniform sampler2D u_sto_ftex;
+uniform vec2  u_sto_tiles;     // pavage du champ (#455) : x = tuiles par cote (1 = aucun), y = 1 pour des rangees decalees d'une demi-tuile (core.stotex.tile_uv)
 float sto_field(vec2 q) {
+    if (u_sto_tiles.x > 1.5) {
+        vec2 t = q * u_sto_tiles.x;
+        if (u_sto_tiles.y > 0.5 && mod(floor(t.y), 2.0) > 0.5) {
+            t.x += 0.5;
+        }
+        q = fract(t);
+    }
     float f = texture(u_sto_ftex, vec2(q.x, 1.0 - q.y)).r;
     f = 0.5 + (f - 0.5) * (1.0 + 0.8 * u_sto_au.y);         // kick : coup de contraste
     return clamp(f + (u_sto.w + 0.25 * u_sto_au.x - 0.5) * 2.0, 0.0, 1.0);    // basses : densite en plus
@@ -144,6 +156,21 @@ float front_noise(vec2 q) {                                                 // 0
     return 0.65 * front_vnoise(q) + 0.35 * front_vnoise(q * 2.0 + vec2(5.2, 1.3));
 }
 
+float sto_front_pos(vec2 p, vec4 f1, vec4 f2, vec2 dir) {                  // position 0..1 du pixel sur un front (core.stotex.front_pos) ; celui de dessin et celui d'effacement
+    float pos;
+    if (f1.x < 0.5) {                                                       // droit : projection sur la direction (propre au front, plus bg_angle)
+        pos = clamp(dot(p - 0.5, dir) / max(0.5 * (abs(dir.x) + abs(dir.y)), 0.001) * 0.5 + 0.5, 0.0, 1.0);
+    } else {                                                                // cercle / arc : distance a l'origine, normalisee sur le cadre
+        vec2 pi = vec2((p.x - 0.5) * u_res.x / max(u_res.y, 1.0), p.y - 0.5);
+        pos = (length(pi - f1.yz) - f1.w) * f2.x;
+        if (f1.x > 1.5) {                                                   // organique : bord deforme par un bruit lent (fixe pendant la vague)
+            pos += f2.y * (2.0 * front_noise(pi / 0.35 + f2.zw) - 1.0);
+        }
+        pos = clamp(pos, 0.0, 1.0);
+    }
+    return pos;
+}
+
 float sto_texture(vec2 p) {
     vec2 px = p * vec2(u_res.x / max(u_res.y, 1.0) * 720.0, 720.0);        // pixels pour 720 px de haut
     if (u_sto_tex.x < 1.5) {
@@ -156,23 +183,17 @@ float sto_texture(vec2 p) {
     vec2 base = px * u_sto_sweep.w;
     float vc = textureLod(u_sto_tile, base + u_sto_off.xy, 0.0).r;
     float vp = textureLod(u_sto_tile, base + u_sto_off.zw, 0.0).r;
-    float pos;
-    if (u_sto_front.x < 0.5) {                                              // droit : projection sur la direction (propre au front, plus bg_angle)
-        vec2 dir = u_sto_dir;
-        pos = clamp(dot(p - 0.5, dir) / max(0.5 * (abs(dir.x) + abs(dir.y)), 0.001) * 0.5 + 0.5, 0.0, 1.0);
-    } else {                                                                // cercle / arc : distance a l'origine, normalisee sur le cadre
-        vec2 pi = vec2((p.x - 0.5) * u_res.x / max(u_res.y, 1.0), p.y - 0.5);
-        pos = (length(pi - u_sto_front.yz) - u_sto_front.w) * u_sto_front2.x;
-        if (u_sto_front.x > 1.5) {                                          // organique : bord deforme par un bruit lent (fixe pendant la vague)
-            pos += u_sto_front2.y * (2.0 * front_noise(pi / 0.35 + u_sto_front2.zw) - 1.0);
-        }
-        pos = clamp(pos, 0.0, 1.0);
-    }
+    float pos = sto_front_pos(p, u_sto_front, u_sto_front2, u_sto_dir);
     float tau = u_sto_sweep.x - pos * u_sto_sweep.y;
     float age = clamp(tau / max(u_sto_sweep.z, 0.000001), 0.0, 1.0);
     float gain = 0.75 + 0.25 * smoothstep(0.0, 1.0, age);
     float cur = smoothstep(0.08, 0.30, vc * gain) * smoothstep(0.0, 0.06, tau);
     float old = u_sto_tex.w * smoothstep(0.08, 0.30, vp);
+    if (u_sto_erase.x > 0.5) {                                              // vague d'effacement (#456) : son front, plus rapide, efface l'ancien motif avant l'arrivee du dessin (core.stotex.erase_factor)
+        float pe = sto_front_pos(p, u_sto_efront, u_sto_efront2, u_sto_edir);
+        float te = u_sto_sweep.x - pe * u_sto_sweep.y / max(u_sto_erase.y, 0.05);
+        old *= 1.0 - smoothstep(0.0, max(u_sto_erase.z * u_sto_sweep.y, 0.000001), te);
+    }
     return tau > 0.0 ? cur : old;
 }
 

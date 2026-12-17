@@ -160,7 +160,7 @@ TEXT_ICONS = {
     # actions
     "sauvegarder": "save", "sauvegarder sous": "save", "enregistrer": "save", "sauver": "save", "sauver reglages": "save", "garder ce tirage...": "save",
     "mettre a jour": "refresh", "actualiser": "refresh", "rescanner": "refresh", "recharger shaders": "code",
-    "supprimer": "trash", "restaurer": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
+    "supprimer": "trash", "restaurer": "undo", "revenir": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
     "centrer": "crosshair", "diagnostic": "check", "plein ecran": "fullscreen", "barres debug": "bars",
     "demarrer la projection": "monitor", "arreter la projection": "monitor", "panic": "alert", "dupliquer la derniere": "copy",
     "tirer maintenant": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "build-up": "up", "renommer": "edit", "retirer": "minus", "auto phases": "wave", "charger": "download",
@@ -171,7 +171,7 @@ TEXT_ICONS = {
     "sound": "wave", "look": "eye", "recall": "bookmark",
     "display": "monitor", "rec": "rec", "overlay": "layers", "scenes": "play", "presets live": "star", "presets overlay": "star", "presets fond": "star",
     "source": "mic", "spectre": "wave", "couleurs": "palette", "sortie": "monitor", "effets sur le logo": "image", "motif genere": "palette",
-    "image": "image", "texte": "text", "video": "video", "audio2wave": "wave", "generated background": "palette",
+    "image": "image", "texte": "text", "video": "video", "audio2wave": "wave", "generative": "palette",
 }
 _PREFIX = (("lock", "lock"), ("strobe", "bolt"), ("build-up", "up"), ("set ", "list"), ("reglages vj", "sliders"), ("duree", "clock"),
            ("ordre", "shuffle"), ("recuperer les medias", "download"))

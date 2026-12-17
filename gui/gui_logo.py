@@ -54,6 +54,14 @@ def install(c):
         tk.Radiobutton(source_frame, text=text, variable=source_var, value=value).pack(side="left")
     bind_param("logo_source", source_var, str)
 
+    # Position et opacite juste sous le choix de la source (#457) : elles servaient tout en bas, apres les reglages du texte ou de l'image.
+    add_separator(zone_logo, "Position")
+    x_var = param_slider(zone_logo, "Position X", "logo_x", 0.0, 1.0, 0.01, "Centre, 0 = gauche, 1 = droite.")
+    y_var = param_slider(zone_logo, "Position Y", "logo_y", 0.0, 1.0, 0.01, "Centre, 0 = haut, 1 = bas.")
+    param_slider(zone_logo, "Opacite", "logo_opacity", 0.0, 1.0, 0.05)
+    tk.Button(tab_logo, text="Centrer", command=lambda: (x_var.set(0.5), y_var.set(0.5))).grid(
+        row=zone_logo.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+
     # Les trois blocs occupent la meme cellule; un seul est affiche.
     image_box = tk.Frame(tab_logo)
     text_box = tk.Frame(tab_logo)
@@ -107,6 +115,8 @@ def install(c):
     text_col, extra_frame = tk.Frame(texts_row), tk.Frame(texts_row)
     text_col.grid(row=0, column=0, sticky="nw", padx=(0, 12))
     extra_frame.grid(row=0, column=1, sticky="nw")
+    bars_row = tk.Frame(texts_row)                                      # #458 : a droite des deux zones, centre en hauteur entre elles ; pile compacte (tient a la largeur minimale)
+    bars_row.grid(row=0, column=2, sticky="w", padx=(12, 0))
     text_caption = tk.Label(text_col, text="Text 1", anchor="w")
     text_caption.pack(anchor="w")
     Tooltip(text_caption, "Tape ton texte (Entree = nouvelle ligne). Il s'affiche en direct.")
@@ -138,14 +148,12 @@ def install(c):
 
     extra_text.bind("<KeyRelease>", apply_extra)
     extra_text.bind("<FocusOut>", apply_extra)
-    bars_row = tk.Frame(extra_frame)
-    bars_row.pack(anchor="w", pady=(3, 0))
-    tk.Label(bars_row, text="Changer toutes les").pack(side="left")
+    tk.Label(bars_row, text="Changer toutes les").pack(anchor="w")
     bars_var = tk.StringVar(value=str(int(params.get("text_bars", 4))))
     bars_menu = tk.OptionMenu(bars_row, bars_var, *[str(b) for b in textcycle.BARS],
                               command=lambda v: params.__setitem__("text_bars", int(v)))
-    bars_menu.pack(side="left", padx=4)
-    tk.Label(bars_row, text="mesures").pack(side="left")
+    bars_menu.pack(anchor="w", pady=2)
+    tk.Label(bars_row, text="mesures").pack(anchor="w")
     extra_info = tk.Label(extra_frame, text="", anchor="w", fg=a2w.GUI_MUTED_FG)
     extra_info.pack(anchor="w", pady=(2, 0))
 
@@ -379,13 +387,6 @@ def install(c):
 
     source_var.trace_add("write", show_source)
     show_source()
-
-    add_separator(zone_logo, "Position")
-    x_var = param_slider(zone_logo, "Position X", "logo_x", 0.0, 1.0, 0.01, "Centre, 0 = gauche, 1 = droite.")
-    y_var = param_slider(zone_logo, "Position Y", "logo_y", 0.0, 1.0, 0.01, "Centre, 0 = haut, 1 = bas.")
-    param_slider(zone_logo, "Opacite", "logo_opacity", 0.0, 1.0, 0.05)
-    tk.Button(tab_logo, text="Centrer", command=lambda: (x_var.set(0.5), y_var.set(0.5))).grid(
-        row=zone_logo.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
 
     add_separator(zone_aura, "Reaction a l'audio")
     routing = getattr(c, "routing", None)          # routage audio par effet (#198) : pastille de source a cote de chaque reaction

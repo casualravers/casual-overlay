@@ -11,6 +11,9 @@ import tkinter as tk
 import types
 
 import audio2wave_gl as gl
+from core.labels import label as ui_name
+
+NO_PRESET = ui_name("ui.no_preset")          # etat affiche quand la scene chargee n'a pas de preset (#451) : jamais le nom du precedent
 
 
 def install(c):
@@ -32,9 +35,13 @@ def install(c):
     sync_widgets = c.sync_widgets
     ui_every = c.ui_every
 
+    MSG_MAX = 58                                   # caracteres du message d'une barre de presets (une ligne, #448)
+
     def make_preset_bar(parent, title: str, book, capture, values_of, hint: str, kind: str = "overlay") -> dict:
         z = Zone(parent)
         add_section_title(z, title)
+        for band in parent.grid_slaves(row=parent.grid_size()[1] - 1):
+            band.grid_configure(pady=(2, 1))      # #448 : le bandeau ne reserve plus 11 px de marge autour de lui dans une barre de presets
         name_var = tk.StringVar(value="default")
         msg = tk.StringVar(value=hint)
         mod_var = tk.StringVar(value="")
@@ -42,8 +49,7 @@ def install(c):
         base = {"snap": None}                      # etat que donnerait le preset choisi : sert a dire « modifie »
 
         load_row = tk.Frame(parent)
-        load_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-        tk.Label(load_row, text="Charger").pack(side="left", padx=(0, 10))
+        load_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=1)      # #448 : plus de libelle « Charger » (le menu se suffit), une seule ligne pour tout le reste
         menu_widget = tk.OptionMenu(load_row, name_var, "")
         a2w.style_option_menu(menu_widget)
         menu_widget.pack(side="left")
@@ -92,13 +98,17 @@ def install(c):
                     add(menu, n)
             if select is not None:
                 name_var.set(select)
-            elif name_var.get() not in names:
+            elif name_var.get() not in names and name_var.get() != NO_PRESET:
                 name_var.set("default")
             show_state()
 
         def show_state() -> None:
             name = name_var.get()
             fav_btn.configure(text="\u2605" if name in book.favorites() else "\u2606")
+            try:                                                   # « No preset » en texte attenue : ce n'est pas un vrai preset (#451)
+                menu_widget.configure(fg=a2w.GUI_MUTED_FG if name == NO_PRESET else a2w.GUI_FG)
+            except tk.TclError:
+                pass
 
         def toggle_fav() -> None:
             name = name_var.get()
@@ -125,6 +135,13 @@ def install(c):
             """Affiche `name` dans le menu sans rien charger (une scene a pose ses propres valeurs) ; « modifie » dit s'il s'en ecarte."""
             name_var.set(name)
             base["snap"] = baseline(name)
+            show_state()
+            check_modified()
+
+        def select_none() -> None:
+            """La scene chargee n'a pas de preset (#451) : le menu le dit (« No preset »), plus de nom de l'ancien preset, plus de « modifie »."""
+            name_var.set(NO_PRESET)
+            base["snap"] = None
             show_state()
             check_modified()
 
@@ -216,19 +233,18 @@ def install(c):
         ren_btn.pack(side="left", padx=(6, 0))
         Tooltip(ren_btn, "Change le nom du preset, ou le range dans un dossier (dossier/nom). Les scenes qui le citent suivent.")
 
-        find_row = tk.Frame(parent)
-        find_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-        tk.Label(find_row, text="Chercher").pack(side="left", padx=(0, 10))
-        find_entry = tk.Entry(find_row, textvariable=filter_var, width=14)
+        find_row = tk.Frame(parent)         # #448 : « Chercher » et « Sauvegarder sous » partagent UNE ligne (avant : deux lignes)
+        find_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=1)
+        tk.Label(find_row, text="Chercher").pack(side="left", padx=(0, 4))
+        find_entry = tk.Entry(find_row, textvariable=filter_var, width=9)
         find_entry.pack(side="left")
         Tooltip(find_entry, "Filtre le menu par nom. Un nom `dossier/preset` range le preset dans un dossier du menu.")
         filter_var.trace_add("write", lambda *_: refresh_menu())
 
-        save_row = tk.Frame(parent)
-        save_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-        tk.Label(save_row, text="Sauvegarder sous").pack(side="left", padx=(0, 10))
+        save_row = find_row
+        tk.Label(save_row, text="Sauvegarder sous").pack(side="left", padx=(10, 4))
         save_name_var = tk.StringVar(value="")
-        save_entry = tk.Entry(save_row, textvariable=save_name_var, width=14)
+        save_entry = tk.Entry(save_row, textvariable=save_name_var, width=9)
         save_entry.pack(side="left")
         Tooltip(save_entry, "Un nom `dossier/preset` range le preset dans un dossier (un seul niveau).")
 
@@ -248,15 +264,18 @@ def install(c):
             msg.set(f"preset '{name}' " + ("remplace" if existed else "sauvegarde") + f" ({book.path.name})")
 
         save_entry.bind("<Return>", save_preset)
-        tk.Button(save_row, text="Sauvegarder", command=save_preset).pack(side="left", padx=(8, 0))
-        tk.Label(parent, textvariable=msg, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=380).grid(
-            row=z.next_row(), column=0, columnspan=3, sticky="we", padx=ROW_PADX, pady=(0, 2))
+        tk.Button(save_row, text="Sauvegarder", command=save_preset).pack(side="left", padx=(6, 0))
+        # message : UNE ligne (tronquee avec des points de suspension ; le texte entier reste dans `msg`), la barre ne grandit plus quand un message long arrive
+        msg_line = tk.StringVar(value=msg.get())
+        msg.trace_add("write", lambda *_: msg_line.set(msg.get() if len(msg.get()) <= MSG_MAX else msg.get()[:MSG_MAX - 1] + "\u2026"))
+        tk.Label(parent, textvariable=msg_line, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left").grid(
+            row=z.next_row(), column=0, columnspan=3, sticky="we", padx=ROW_PADX, pady=(0, 1))
         refresh_menu()
         base["snap"] = baseline(name_var.get())
         ui_every("presets-modifie-" + title, 600, check_modified, 600)
         return {"var": name_var, "msg": msg, "menu": menu_widget, "book": book, "load": load_preset,
                 "update": update_preset, "delete": delete_preset, "save": save_preset, "save_var": save_name_var,
-                "refresh": refresh_menu, "select": select_preset, "fav": toggle_fav, "fav_btn": fav_btn, "filter": filter_var,
-                "modified": mod_var, "revert": revert_btn, "check": check_modified, "rename": rename_preset}
+                "refresh": refresh_menu, "select": select_preset, "select_none": select_none, "fav": toggle_fav, "fav_btn": fav_btn, "filter": filter_var,
+                "modified": mod_var, "revert": revert_btn, "check": check_modified, "rename": rename_preset, "box": parent}
 
     return types.SimpleNamespace(make_preset_bar=make_preset_bar)

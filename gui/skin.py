@@ -33,9 +33,9 @@ BTN_MARGIN = (3, 1)                      # transparent autour d'un bouton : jama
 GAP = 6                                  # espace image / texte des radios et cases
 ICON_PX = 14                             # taille des icones des boutons, des titres, des onglets et des cases
 # Boutons dont l'icone suffit : le libelle disparait de l'image (le widget le garde) et devient l'info-bulle.
-ICON_ONLY = {"supprimer", "mettre a jour", "restaurer", "actualiser", "sauvegarder", "dupliquer la derniere", "tirer maintenant",
+ICON_ONLY = {"supprimer", "mettre a jour", "restaurer", "revenir", "actualiser", "sauvegarder", "dupliquer la derniere", "tirer maintenant",
              "rescanner", "centrer", "aucun", "aucune", "plein ecran", "renommer", "retirer"}
-ICON_TOGGLES = {"image", "texte", "video", "audio2wave", "generated background", "holo halo", "acid melt", "cells",
+ICON_TOGGLES = {"image", "texte", "video", "audio2wave", "generative", "holo halo", "acid melt", "cells",
                 "recuperer les medias", "automations actives", "auto phases"}      # cases et radios qui recoivent une icone
 _pil_cache: dict = {}
 _installed = False
@@ -452,6 +452,7 @@ class ColorChip(tk.Canvas):
     couleur de la pastille et `cget("bg")` la rend ; une couleur vide (`""`) dessine un anneau creux (aucune couleur). Taille fixe : changer de couleur ne decale rien."""
 
     SIZE = 20
+    BORDER = 2          # epaisseur de la bordure (#452) : DANS la taille de la pastille (l'ovale est trace a 2 px du bord du canevas), rien ne bouge
 
     def __init__(self, parent: tk.Misc, color: str = "", command=None, size: int = SIZE) -> None:
         try:
@@ -460,18 +461,18 @@ class ColorChip(tk.Canvas):
             host = T.PANEL
         super().__init__(parent, width=size + 2, height=size + 2, bg=host, highlightthickness=0, bd=0, cursor="hand2")
         self._color, self._command, self._size, self._hover = "", command, size, False
-        self._disc = self.create_oval(2, 2, size, size, width=1)
+        self._disc = self.create_oval(2, 2, size, size, width=self.BORDER)
         self.bind("<Enter>", lambda _e: self._set_hover(True))
         self.bind("<Leave>", lambda _e: self._set_hover(False))
         self.bind("<ButtonRelease-1>", self._clicked)
         self.set_color(color)
 
     def _paint(self) -> None:
-        ring = T.MUTED if self._hover else T.FAINT
+        ring = T.FG if self._hover else T.MUTED                 # bordure de 2 px, la meme sur TOUTES les pastilles (#452) : visible meme sur un fond proche de la couleur ; plus claire au survol
         if self._color:
-            tk.Canvas.itemconfigure(self, self._disc, fill=self._color, outline=ring if self._hover else T.mix(self._color, T.FG, 0.35))
+            tk.Canvas.itemconfigure(self, self._disc, fill=self._color, outline=ring, disabledfill=T.mix(self._color, T.PANEL, 0.6), disabledoutline=T.FAINT)
         else:
-            tk.Canvas.itemconfigure(self, self._disc, fill="", outline=ring, dash=(2, 2))
+            tk.Canvas.itemconfigure(self, self._disc, fill="", outline=ring, dash=(2, 2), disabledoutline=T.FAINT)
 
     def _set_hover(self, on: bool) -> None:
         self._hover = on
@@ -721,7 +722,8 @@ PILL_PADX = 11                         # marge interne gauche / droite d'un bout
 
 
 def _render_pill(w: tk.Misc) -> bool:
-    """Radio en bouton segmente (#421), comme les boutons de la barre VJ : le choix actif est plein, a l'accent de la partie, les autres sont sombres. Les deux
+    """Radio en bouton segmente (#421), comme les boutons de la barre VJ. Le choix actif ne change PAS de fond (#461) : seuls son texte et son icone prennent la
+    couleur d'accent de la partie, le fond reste celui des autres boutons. Les deux
     images ont la MEME taille (changer de choix ne decale rien). Rend False si le libelle ne s'y prete pas (plusieurs lignes, police introuvable) : l'ancien anneau sert alors."""
     sk = w._sk
     text = str(_orig_cget(w, "text"))
@@ -743,13 +745,14 @@ def _render_pill(w: tk.Misc) -> bool:
     height = max(15, font.metrics("linespace"))      # compact : meme encombrement qu'un ancien radio (19 px avec la marge), les fenetres a hauteur comptee ne grandissent pas
     if dis:
         off_fill, off_fg = T.mix(T.CARD, parent, 0.55), T.FAINT
-        on_fill, on_fg = T.mix(accent, parent, 0.6), T.mix(T.ON_ACCENT, parent, 0.4)
+        on_fill, on_fg = off_fill, T.mix(accent, parent, 0.55)
     else:
         off_fill, off_fg = (T.HOVER if hover else T.CARD), T.FG
-        on_fill, on_fg = (T.lighten(accent, 0.12) if hover else accent), T.ON_ACCENT
+        on_fill, on_fg = off_fill, T.lighten(accent, 0.15)          # #461 : meme fond, texte et icone a l'accent (un peu eclairci : lisible sur le fond sombre)
     img_off = photo(w, _pill_image(width, height, off_fill, off_fg, icon, text, pf))
     img_on = photo(w, _pill_image(width, height, on_fill, on_fg, icon, text, pf))
     sk["imgs"] = (img_off, img_on)
+    sk["colors"] = ((off_fill, off_fg), (on_fill, on_fg))      # pour les tests : (fond, texte) du choix libre et du choix actif (#461 : meme fond)
     _orig_configure(w, image=img_off, selectimage=img_on, compound="none", disabledforeground=T.FAINT, activeforeground=accent if not dis else T.FAINT)
     return True
 
@@ -1052,21 +1055,25 @@ def skin_notebook(nb: ttk.Notebook) -> None:
     paint()
     nb.bind("<<NotebookTabChanged>>", paint, add="+")
 
-def tab_bar(nb: ttk.Notebook, accent: str | None = None, lines: bool = False) -> tk.Frame:
+def tab_bar(nb: ttk.Notebook, accent: str | None = None, lines: bool = False, inset: int = 0) -> tk.Frame:
     """Barre d'onglets de `nb` sur TOUTE la largeur (#280) : les onglets natifs du ttk.Notebook ne s'etirent pas (chacun a la largeur de son texte) ;
     on les cache (style sans disposition) et on pose au-dessus une rangee d'etiquettes de largeur egale (`uniform`), qui choisissent la page par
     `nb.select`. Avantage sur une marge calculee : la barre n'impose aucune largeur au panneau (pas de boucle de mise en page). Les icones et
     l'accent suivent `skin_notebook` ; la barre se met a jour toute seule quand des pages sont ajoutees ou qu'une autre est choisie.
     `lines` (#442) : deux traits neutres de 1 px, un au-dessus et un en dessous de la barre (son fond est celui des boutons : sans eux, on
-    ne distingue plus la barre de son voisinage) ; hauteur fixe, rien ne bouge d'un onglet a l'autre."""
+    ne distingue plus la barre de son voisinage) ; hauteur fixe, rien ne bouge d'un onglet a l'autre.
+    `inset` (#449) : retrait horizontal de la barre et de ses traits, pour que leurs bords tombent sur ceux du contenu des onglets (etiquettes et
+    curseurs poses avec `ROW_PADX`) au lieu de toucher les bords de la colonne."""
     style = ttk.Style(nb)
     style.layout("Bar.TNotebook.Tab", [])
     nb.configure(style="Bar.TNotebook")
     bar = tk.Frame(nb.master, bg=T.BG)
-    bar.pack(before=nb, fill="x", padx=nb.pack_info().get("padx", 0))
+    px = nb.pack_info().get("padx", 0)
+    px = (int(str(px[0])) + inset, int(str(px[-1])) + inset) if isinstance(px, (tuple, list)) else int(str(px)) + inset
+    bar.pack(before=nb, fill="x", padx=px)
     if lines:
         for edge, where in ((tk.Frame(nb.master, bg=T.SEPARATOR, height=1), {"before": bar}), (tk.Frame(nb.master, bg=T.SEPARATOR, height=1), {"before": nb})):
-            edge.pack(fill="x", padx=nb.pack_info().get("padx", 0), **where)
+            edge.pack(fill="x", padx=px, **where)
             edge._tab_bar_line = True
     accent = accent or accent_for(nb)             # l'onglet choisi prend l'accent de la partie (violet pour l'overlay, #420)
     labels: list = []

@@ -35,7 +35,7 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import halo_types, sto_fields
+from core import halo_types, params_schema, sto_fields
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXT = (".gif", ".webm", ".mp4", ".mov", ".mkv", ".avi", ".webp", ".apng")
@@ -300,7 +300,7 @@ def random_background_params(rng: random.Random, palettes=None, sto_choices=None
         values.update({"bg_rd_dens": dens_mode if dens_on else "none", "bg_rd_dens_amount": round(rng.uniform(0.5, 1.0), 2),
                        "bg_rd_dens_reach": round(rng.uniform(0.25, 0.8), 2), "bg_rd_dens_count": float(rng.randint(1, 3)),
                        "bg_rd_dens_drift": round(rng.uniform(0.2, 0.8), 2)})
-    return values
+    return params_schema.migrate_bg_palette(values)          # #460 : classic / duo -> damier + son style (le tirage lui-meme est inchange)
 
 
 def _hex(rgb) -> str:

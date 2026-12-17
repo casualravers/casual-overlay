@@ -1101,6 +1101,18 @@ def check_gui() -> None:
                              params["fx_link"], c["bg_var"].get())
             bp["load"]("default")
             out["b_default"] = (params["bg_mode"], params["bg_palette"], params["holo_intensity"], c["bg_var"].get())
+            # #451 : une scene sans preset ne garde pas le nom du precedent (« No preset », ni « modifie »)
+            op["select"]("neon")
+            bp["select"]("neon")
+            out["preset_shown"] = (op["var"].get(), bp["var"].get())
+            op["select_none"]()
+            bp["select_none"]()
+            out["no_preset"] = (op["var"].get(), bp["var"].get(), op["modified"].get(), bp["modified"].get())
+            params["bg_hue"] = 0.77
+            op["check"]()
+            out["no_preset_edit"] = (op["modified"].get(), op["var"].get())
+            bp["load"]("default")
+            op["load"]("default")
             op["load"]("default")
             out["p_default"] = (params["bg_mode"], params["fx_link"], params["holo_intensity"], params["fx_on"])
             out["p_default_widgets"] = (c["bg_var"].get(), c["link_var"].get(), c["holo_var"].get())
@@ -1474,17 +1486,20 @@ def check_gui() -> None:
           "chargement: la fenetre se construit transparente (mappee) sous l'ecran de chargement, puis il disparait et elle est visible",
           f"{out.get('boot_first')} {out.get('boot_after')}")
     p = out.get("p_neon", ())
-    check(p == ("live", "classic", 1.5, 0.0, "#ff3df2", 1, 0.11),
+    check(p == ("live", "classic", 1.5, 0.0, "#ff3df2", 1, 0.11),      # le fond n'est pas touche : sa valeur de depart (posee brute par le test) reste
           "preset overlay integre charge (logo, effets, halo) SANS toucher au fond", str(p))
     w = out.get("p_widgets", ())
     check(w[:4] == ("live", 0, 1, "#ff3df2") and w[4] == "grid" if len(w) == 5 else False,
           "preset overlay: les widgets suivent (lier, effets du logo, couleur), le fond reste celui d'avant", str(w))
     check(out.get("p_sens") == 2.2, "preset overlay: la sensibilite du kick (micro) n'est pas touchee")
     bn = out.get("b_neon", ())
-    check(bn == ("pattern", "duo", 1.5, "#ff3df2", 0.0, "pattern"),
+    check(bn == ("pattern", "damier", 1.5, "#ff3df2", 0.0, "pattern"),
           "preset de fond: change le motif et le widget, sans toucher au logo ni aux effets", str(bn))
-    check(out.get("b_default") == ("live", "classic", 1.5, "live"), "preset de fond 'default': fond d'origine, halo intact",
+    check(out.get("b_default") == ("live", "damier", 1.5, "live"), "preset de fond 'default': fond d'origine, halo intact",
           str(out.get("b_default")))
+    check(out.get("preset_shown") == ("neon", "neon") and out.get("no_preset") == ("No preset", "No preset", "", "") and out.get("no_preset_edit") == ("", "No preset"),
+          "scene sans preset (#451): les deux barres affichent « No preset » (plus le nom du precedent, plus de « modifie », meme si on touche un reglage ensuite)",
+          f"{out.get('preset_shown')} {out.get('no_preset')} {out.get('no_preset_edit')}")
     d = out.get("p_default", ())
     check(d == ("live", 1.0, 1.0, [1, 1, 1, 1, 1]) and out.get("p_default_widgets") == ("live", 1, int(gl.DEFAULT_PARAMS["holo_on"] >= 0.5)),
           "preset overlay 'default': retour aux reglages d'origine du logo et des effets, widgets compris", str(d))
@@ -1673,6 +1688,8 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
+    check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
     from core import foudre_styles as fs_
@@ -1910,6 +1927,10 @@ def check_gui() -> None:
           "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
+    check(len(l4.get("presets_h", ())) == 2 and abs(l4["presets_h"][0] - l4["presets_h"][1]) <= 2 and max(l4["presets_h"]) <= 110,
+          "barres de presets (#448) : le fond et l'overlay ont la meme hauteur, reduite (145 px avant, au plus 110 px)", str(l4.get("presets_h")))
+    check(l4.get("tab_inset") == (True, True),
+          "barre d'onglets de l'overlay (#449) : la barre et ses traits sont retraits de 6 px de chaque cote, comme le contenu des onglets, et ont la meme largeur", str(l4.get("tab_inset")))
     check(l4.get("titles", (False,))[:4] == (True, True, True, True),
           "titres de section (#445) : bleus du cote LIVE (fond, sync audio, affichage), violets dans la colonne OVERLAY, jamais l'inverse", str(l4.get("titles")))
     lt = out.get("lot420_gui") or {}
@@ -1917,11 +1938,12 @@ def check_gui() -> None:
           "barre d'onglets de l'overlay (#420) : huit onglets de largeur egale, le choisi se colore en violet et rien ne bouge d'un onglet a l'autre", str(lt.get("tab_bar")))
     sep = lt.get("separator") or (0, [], False)
     check(sep[0] >= 1 and all(w == 2 for w in sep[1]) and sep[2], "separateur LIVE | OVERLAY (#424) : neutre (ni turquoise ni violet) et fin (2 px)", str(sep))
+    check(lt.get("separator_top") is True, "separateur LIVE | OVERLAY (#450) : le trait monte jusqu'en haut de la page (il couvre la ligne des bandeaux, plus de vide au-dessus)", str(lt.get("separator_top")))
     check(lt.get("scrollbars") == (True, True, True, True, True, True),
           "ascenseurs (#425) : invisibles au repos, visibles quand la souris est dans leur colonne, ils attendent avant de s'effacer, et rien ne se decale", str(lt.get("scrollbars")))
-    check(lt.get("radios") == (True, True, True, True, True, True),
-          "radios en boutons segmentes (#421) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine", str(lt.get("radios")))
-    check(lt.get("chips") == (True, True, True, True, True),
+    check(lt.get("radios") == (True, True, True, True, True, True, True, True),
+          "radios en boutons segmentes (#421, #461) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine, le choix actif garde le fond des autres (seuls le texte et l'icone se colorent)", str(lt.get("radios")))
+    check(lt.get("chips") == (True, True, True, True, True, True),
           "pastilles de couleur (#422) : rondes, taille fixe, un clic ouvre le selecteur et change la couleur, une couleur vide dessine un anneau creux", str(lt.get("chips")))
     check(lt.get("logo_tab") == (True, True, True, True, True, True),
           "onglet Logo (#426) : Text 1 et Text 2 sur une meme ligne, section Advanced fermee (planning et police), l'ouvrir ne decale rien au-dessus", str(lt.get("logo_tab")))
@@ -4687,6 +4709,24 @@ def check_bg_stochastic() -> None:
     dens = [lit(render(bg_sto_density=d)) for d in (0.0, 0.2, 0.5, 0.8, 1.0)]
     check(dens[0] < 0.02 and dens[1] < dens[2] < dens[3] and dens[4] > 0.45,
           "stochastique: la densite fait la part de points allumes (0 = aucun, 1 = presque tout)", " ".join(f"{x:.3f}" for x in dens))
+
+    # ---- pavage du champ (#455) : le meme champ repete en N x N tuiles, les points gardent leur taille
+    def band(img, a, b):          # couverture des colonnes entre a et b (parts de la largeur)
+        m = (img[:, :, 0] > img[:, :, 2])
+        return float(m[:, int(m.shape[1] * a):int(m.shape[1] * b)].mean())
+
+    t1, t2 = render(bg_sto_field="gradient", bg_sto_tile=1), render(bg_sto_field="gradient", bg_sto_tile=2)
+    check(abs(render(bg_sto_field="noise") - render(bg_sto_field="noise", bg_sto_tile=1)).max() == 0 and abs(t1 - render(bg_sto_field="gradient")).max() == 0,
+          "stochastique pavage: 1 tuile = image identique a avant")
+    check(band(t1, 0.48, 0.53) < 0.15 and band(t2, 0.48, 0.53) > 0.45 and band(t2, 0.22, 0.28) < 0.25 and abs(band(t2, 0.2, 0.3) - band(t2, 0.7, 0.8)) < 0.08,
+          "stochastique pavage: 2 tuiles = le champ se repete (fort aux bords de tuile, faible au milieu de chacune, les deux moities se ressemblent)",
+          f"{band(t1, 0.48, 0.53):.2f} {band(t2, 0.48, 0.53):.2f} {band(t2, 0.22, 0.28):.2f} {band(t2, 0.7, 0.8):.2f}")
+    st_on = render(bg_sto_field="gradient", bg_sto_tile=2, bg_sto_tile_stagger=1.0)
+    check(abs(st_on - t2).mean() > 5.0 and abs(render(bg_sto_field="gradient", bg_sto_tile=1, bg_sto_tile_stagger=1.0) - t1).max() == 0,
+          "stochastique pavage: tuiles decalees = briques (l'image change), sans effet avec une seule tuile", f"{abs(st_on - t2).mean():.1f}")
+    check(abs(render(bg_sto_field="gradient", bg_sto_tile=2, bg_sto_size=20.0)[:, :, 0].astype(float).std() - t2[:, :, 0].astype(float).std()) < 80
+          and gl.coerce_params({"bg_sto_tile": 99})["bg_sto_tile"] == 8.0 and gl.coerce_params({"bg_sto_tile": -3})["bg_sto_tile"] == 1.0,
+          "stochastique pavage: valeurs bornees a 1..8 tuiles")
 
     def clumps(regular):          # ecart de la couverture par blocs a sa moyenne locale (3 x 3 blocs) : grand = amas et vides
         bl = blocks(render(bg_sto_field="gradient", bg_sto_regular=regular))
@@ -8777,7 +8817,7 @@ def check_scenes() -> None:
           "scene a fond genere: motif retenu, pas de mode audio2wave, overlay sans fond")
     cur["_automation"] = gl.default_automation()
     v = sc.scene_values(scene, cur)
-    check(v["bg_mode"] == "pattern" and v["bg_hue"] == 0.42 and v["bg_palette"] == "duo" and v["holo_intensity"] == 1.3
+    check(v["bg_mode"] == "pattern" and v["bg_hue"] == 0.42 and gl.params_schema.bg_variant(v) == "duo" and v["holo_intensity"] == 1.3
           and v["text_content"] == "SCENE" and v["sensitivity"] == 2.2,
           "valeurs d'une scene a fond genere: motif + overlay, sensibilite du micro gardee", str((v["bg_mode"], v["bg_hue"])))
     check(v["_automation"]["bg_hue"]["enabled"] is False and v["_automation"]["logo_x"]["enabled"] is True,
@@ -9502,10 +9542,18 @@ def gui_expand_steps(c, s, out) -> None:
     rb["Strobe"].invoke()
     root.update()
     in_strobe = (params["strobe_kind"] == "strobe", st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    lv = ui.get("folds") or {}
+    out["x_live_folds"] = (sorted(k for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning"))) == sorted(["Build and Drop", "Strobe", ui_name("fx.lightning")]),
+                           lv.get("Build and Drop", {}).get("open"), bool(lv.get(ui_name("fx.lightning") if params["strobe_kind"] == "foudre" else "Strobe", {}).get("open")),
+                           all(lv[k]["body"].winfo_manager() == "grid" for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning")) and lv[k]["open"]))
     out["x_foudre_ui"] = in_foudre + values + in_strobe + (rb["Strobe"].winfo_rooty() < ui["strobe"].winfo_rooty(), ui["strobe"].cget("text").startswith("Strobe"))
     ui["foudre_color"].set("#3a7bff")
     ui["tabs"][0].select(0)
     root.update()
+    # #453 : tous les curseurs des reglages VJ sont des faders complets (afficheur integre, plaque etiree), les automatisables ont leur voyant, plus de case « ~ »
+    fads_ = [w for w in walk_(mpanel) if type(w).__name__ == "FaderScale"]
+    out["x_vj_faders"] = (len(fads_) >= 10, all(f_._has_readout and f_._stretch for f_ in fads_), any(f_._auto_var is not None for f_ in fads_),
+                          not any(w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~" for w in walk_(mpanel)))
     knobs =[w for w in walk_(mpanel) if w.winfo_class() == "Scale"]
     keys = ("react_master", "tempo", "overlay_master", "bg_master", "hue_master")
     before = {k: params[k] for k in keys}
@@ -11121,7 +11169,8 @@ def gui_look_steps(c, s, out) -> None:
     res["tabs"] = (names.count("Look"), "Shape" in names, "Color" in names)
     tabs.select(names.index("Look"))
     root.update()
-    folds = ui.get("folds") or {}
+    live_folds = ("Build and Drop", "Strobe", ui_name("fx.lightning"))                    # sections de l'onglet Live (#454) : meme registre, autre onglet
+    folds = {k: v for k, v in (ui.get("folds") or {}).items() if k not in live_folds}
     res["titles"] = sorted(folds)
     res["defaults"] = {k: v["open"] for k, v in folds.items()}
     if not folds:
@@ -11232,6 +11281,7 @@ def gui_lot420_steps(c, s, out) -> None:
     # ---- #424 : separateur LIVE | OVERLAY neutre, fin
     seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR and not getattr(w, "_tab_bar_line", False)]
     res["separator"] = (len(seps), [int(w.cget("width")) for w in seps], _th.SEPARATOR not in (OVERLAY_COLOR, _th.LIVE, _th.OVERLAY))
+    res["separator_top"] = all(w.winfo_manager() != "grid" or (int(w.grid_info()["row"]) == 0 and int(w.grid_info()["rowspan"]) == 2) for w in seps) and bool(seps)       # #450 : le trait monte jusqu'en haut (il couvre aussi la ligne des bandeaux)
     # ---- #425 : ascenseurs invisibles au repos, visibles quand la souris est dans leur colonne, rien ne se decale
     bars = [w for w in gg_walk(root) if w.winfo_class() == "TScrollbar" and _skin.is_scroll_style(str(w.cget("style")))]
     mapped = [b for b in bars if b.winfo_ismapped()]
@@ -11258,7 +11308,7 @@ def gui_lot420_steps(c, s, out) -> None:
     duo = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Duo"), None)
     if duo is not None:
         group = [w for w in duo.master.winfo_children() if w.winfo_class() == "Radiobutton"]
-        orig = params["bg_palette"]
+        orig = params["bg_checker_style"]            # #460 : « Duo » est un style du damier (liste « Checker style »)
         req0 = [w.winfo_reqwidth() for w in group]
         off, on = duo._sk["imgs"]
         group[0].invoke()
@@ -11269,13 +11319,16 @@ def gui_lot420_steps(c, s, out) -> None:
         dis_key = duo._sk["key"][0]
         duo.configure(state="normal")
         next(w for w in group if w.cget("value") == orig).invoke()
-        res["radios"] = (len(group) >= 4, off.width() == on.width() and off.height() == on.height(), str(duo.cget("selectimage")) != "", req0 == req1, dis_key is True,
-                         str(duo.cget("indicatoron")) in ("0", "False"))
+        (off_fill, off_fg), (on_fill, on_fg) = duo._sk["colors"]
+        fill_same, text_differs = off_fill == on_fill, off_fg != on_fg             # #461 : le choix actif garde le fond des autres boutons, seuls le texte et l'icone changent de couleur
+        res["radios"] = (len(group) >= 3, off.width() == on.width() and off.height() == on.height(), str(duo.cget("selectimage")) != "", req0 == req1, dis_key is True,
+                         str(duo.cget("indicatoron")) in ("0", "False"), fill_same, text_differs)
     # ---- #422 : pastilles de couleur rondes (un clic ouvre le selecteur, la couleur se relit par cget("bg"))
     chips = [w for w in gg_walk(root) if isinstance(w, _skin.ColorChip)]
     chip = next((w for w in chips if w.cget("bg") == params["bg_color1"]), None)
     empty = _skin.ColorChip(root, "")
     empty_ok = empty.itemcget(empty._disc, "fill") == ""
+    border_ok = empty.itemcget(empty._disc, "width") in ("2", "2.0") and bool(chips) and all(w.itemcget(w._disc, "width") in ("2", "2.0") for w in chips)      # #452 : bordure de 2 px partout
     empty.destroy()
     if chip is not None:
         old = params["bg_color1"]
@@ -11290,7 +11343,7 @@ def gui_lot420_steps(c, s, out) -> None:
             pump(3)
         finally:
             _cc.askcolor = asked
-        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2)
+        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2, border_ok)
     # ---- #426 : onglet Logo : Text 1 et Text 2 cote a cote, section « Advanced » fermee
     import gui_logo as _gl
     ov.select(names.index("Logo"))
@@ -11398,8 +11451,15 @@ def gui_lot441_steps(c, s, out) -> None:
         res["tab_lines"] = (all(e.winfo_height() == 1 and str(e.cget("bg")).lower() == _th.SEPARATOR.lower() for e in edges),
                             edges[0].winfo_rooty() + 1 == y_bar and edges[1].winfo_rooty() == y_bar + bar.winfo_height(),
                             bar.winfo_rooty() == y_bar and all(e.winfo_ismapped() for e in edges))
+        # ---- #449 : la barre et ses traits sont retraits comme le contenu des onglets (ROW_PADX de chaque cote), ils ne touchent plus les bords de la colonne
+        col = bar.master
+        res["tab_inset"] = (all(e.winfo_rootx() - col.winfo_rootx() == 6 and col.winfo_rootx() + col.winfo_width() - (e.winfo_rootx() + e.winfo_width()) == 6 for e in edges),
+                            bar.winfo_rootx() == edges[0].winfo_rootx() and bar.winfo_width() == edges[0].winfo_width())
     else:
         res["tab_lines"] = ("manque", len(edges), tab_lab is None)
+    # ---- #448 : les deux barres de presets (overlay et fond) ont la meme hauteur, nettement reduite
+    pump()
+    res["presets_h"] = (c["overlay_presets"]["box"].winfo_reqheight(), c["bg_presets"]["box"].winfo_reqheight())
     # ---- #441 / #443 : dans chaque onglet de l'overlay (sauf la table du Routage), tous les curseurs ont la meme largeur (ils remplissent leur colonne,
     # aucun ne prend la moitie) et les pastilles de routage sont dans UNE colonne, juste apres le curseur ; la fenetre ne grandit pas
     from core import routing as _rt
@@ -11470,6 +11530,8 @@ def gui_lot398_steps(c, s, out) -> None:
     nbk.select([nbk.tab(i, "text") for i in range(nbk.index("end"))].index("Logo"))
     next(w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Texte").invoke()
     pump(10)
+    # la meme case existe a deux endroits (onglet Logo et reglages VJ) : on teste celle qui est affichee, sinon la bordure n'a pas de zone ou se poser
+    check = next((w for w in gg_walk(root) if w.winfo_class() == "Checkbutton" and getattr(w, "_switch_auto_key", None) == key and w.winfo_ismapped()), check)
     enabled = automation.state[key]["enabled"]
     var = next(v for v in (check.cget("variable"),) if v)
     opened, menus = [], []
@@ -11513,12 +11575,20 @@ def gui_lot398_steps(c, s, out) -> None:
                    bottom.winfo_rooty() == cy + chh + 1 and left.winfo_rootx() == cx - 2 and left.winfo_height() == chh + 4,
                    right.winfo_rootx() == cx + cw + 1 and right.winfo_height() == chh + 4,
                    all(e.winfo_ismapped() for e in border.edges))
-            _skin.blink_step(root)
-            pump(2)
-            off = not any(e.winfo_ismapped() for e in border.edges)
-            _skin.blink_step(root)
-            pump(2)
-            geo = geo + (off, all(e.winfo_ismapped() for e in border.edges))
+            for _try in range(4):                  # le vrai minuteur de clignotement (500 ms) peut tomber entre deux pas : on recommence la sequence
+                border.lit = True
+                border.refresh()
+                pump(2)
+                _skin.blink_step(root)
+                pump(2)
+                off = not any(e.winfo_ismapped() for e in border.edges)
+                _skin.blink_step(root)
+                pump(2)
+                on = all(e.winfo_ismapped() for e in border.edges)
+                if off and on:
+                    break
+                pump(2)
+            geo = geo + (off, on)
         res["border"] = geo
         # la case suit le moteur (le fil GL n'tourne pas : on ecrit la valeur comme lui)
         results = []
@@ -14181,7 +14251,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 145 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
+    check(len(specs) == 150 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -14277,7 +14347,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 145, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 150, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -15472,8 +15542,8 @@ def check_randomizer() -> None:
     # plages
     rng = rnd_mod.Random(7)
     ok_bg = all(0 <= v["bg_hue"] <= 1 and 0 <= v["bg_angle"] <= 180 and 0.4 <= v["bg_speed"] <= 1.8 and 50 <= v["bg_tile"] <= 150
-                and 0.06 <= v["bg_checker"] <= 0.32 and v["bg_palette"] in ("classic", "duo", "stochastique", "labyrinthe")
-                and (v["bg_palette"] not in ("duo", "stochastique") or (v["bg_color1"].startswith("#") and len(v["bg_color2"]) == 7))
+                and 0.06 <= v["bg_checker"] <= 0.32 and gl.params_schema.bg_variant(v) in ("classic", "duo", "stochastique", "labyrinthe")
+                and (gl.params_schema.bg_variant(v) not in ("duo", "stochastique") or (v["bg_color1"].startswith("#") and len(v["bg_color2"]) == 7))
                 for v in (rz.random_background_params(rng) for _ in range(300)))
     check(ok_bg, "fond aleatoire: valeurs dans les plages des curseurs, jamais la palette banc de test")
     vals = [rz.random_background_params(rnd_mod.Random(s)) for s in range(300)]
@@ -15489,10 +15559,10 @@ def check_randomizer() -> None:
     # sous-patterns du fond genere (#408) : cases des palettes et des champs du noise field
     only = [rz.random_background_params(rnd_mod.Random(s), ["duo", "labyrinthe"], ["veins"]) for s in range(200)]
     only_sto = [rz.random_background_params(rnd_mod.Random(s), ["stochastique"], ["veins", "marble"]) for s in range(80)]
-    check({v["bg_palette"] for v in only} == {"duo", "labyrinthe"}
+    check({gl.params_schema.bg_variant(v) for v in only} == {"duo", "labyrinthe"}
           and {v["bg_sto_field"] for v in only_sto} <= {"veins", "marble"} and len({v["bg_sto_field"] for v in only_sto}) == 2,
           "fond aleatoire (#408): une palette ou un champ decoche n'est jamais tire, les autres le sont",
-          f"{ {v['bg_palette'] for v in only} } {len(only_sto)}")
+          f"{ {gl.params_schema.bg_variant(v) for v in only} } {len(only_sto)}")
     check(all(rz.random_background_params(rnd_mod.Random(s)) == rz.random_background_params(rnd_mod.Random(s), rz.BG_PALETTES, tuple(rz.sto_fields.VALUES))
               for s in range(40)),
           "fond aleatoire (#408): tout coche = les tirages d'avant (memes valeurs pour une meme graine)")
@@ -15501,7 +15571,7 @@ def check_randomizer() -> None:
           and rz.clean_settings({"bg_palettes": ["duo", "x"]})["bg_palettes"] == ["duo"] and rz.clean_settings(None)["bg_palettes"] == list(rz.BG_PALETTES),
           "Full Randomizer (#408): palettes et champs coches valides ; une liste vide ou inconnue = tout permis (au moins une case coche)")
     only_cfg = {"bg_sources": ["params"], "modes": [], "bg_palettes": ["classic"]}
-    drawn = [rz.draw_scene(rnd_mod.Random(s), only_cfg, rz.Context())[0]["fond"]["bg_palette"] for s in range(30)]
+    drawn = [gl.params_schema.bg_variant(rz.draw_scene(rnd_mod.Random(s), only_cfg, rz.Context())[0]["fond"]) for s in range(30)]
     check(set(drawn) == {"classic"}, "Full Randomizer (#408): draw_scene respecte les palettes cochees", str(set(drawn)))
     lb = [v for v in vals if v["bg_palette"] == "labyrinthe"]
     hexes = lambda v: [v[k] for k in ("bg_rd_color1", "bg_rd_color2", "bg_rd_color3", "bg_rd_ground")]
@@ -17572,7 +17642,7 @@ def check_params_schema() -> None:
           f"{out['strobe_max_hz']} {out['tempo']}")
     check(out["comp_sym"] == 0 and out["logo_source"] == "image" and out["fx_link"] == 1.0 and "inconnue" not in out,
           "validation: mauvais type, enum inconnu, booleen et cle inconnue ignores")
-    check(out["bg_palette"] == "duo" and out["text_align"] == "left", "validation: une valeur d'enum valide est gardee")
+    check(gl.params_schema.bg_variant(out) == "duo" and out["text_align"] == "left", "validation: une valeur d'enum valide est gardee (ancienne palette duo = damier + style duo, #460)")
     check(out["fx_on"] == [1, 0, 0, 0, 0] and out["fx_int"] == [2.0, 0.0, 0.0, 0.0, 0.0],
           "validation: listes bornees element par element, longueur controlee", f"{out['fx_on']} {out['fx_int']}")
     check(gl.coerce_params({"fx_on": [1, 1]})["fx_on"] == [1, 1, 1, 1, 1], "validation: liste de mauvaise longueur ignoree")
@@ -17651,8 +17721,8 @@ def check_params_schema() -> None:
           and d["bg_sto_density"] == 0.5 and d["bg_sto_invert"] == 0.0 and d["bg_sto_rainbow"] == 0.0,
           "stochastique: valeurs par defaut (tramage pur)")
     sto = [k for k in d if k.startswith("bg_sto_")]
-    check(len(sto) == 22 and all(k in gl.BG_KEYS for k in sto),
-          "stochastique: 22 reglages (douceur #223, bordure #219, paliers #222, texture #220 et front de la vague #249 compris), tous du fond (presets de fond, scenes)")
+    check(len(sto) == 32 and all(k in gl.BG_KEYS for k in sto),
+          "stochastique: 32 reglages (douceur #223, bordure #219, paliers #222, texture #220, front de la vague #249 et vague d'effacement #456 compris), tous du fond (presets de fond, scenes)")
     v = gl.coerce_params({"bg_palette": "stochastique", "bg_sto_size": 999, "bg_sto_field": "spirale"})
     check(v["bg_palette"] == "stochastique" and v["bg_sto_size"] == 60.0 and v["bg_sto_field"] == "noise",
           "stochastique: palette acceptee, taille bornee, champ inconnu ramene au defaut")
@@ -19189,6 +19259,27 @@ def check_bg_stochastic_tex() -> None:
         side = reveal(bg_sto_front="organic", bg_sto_front_origin="side", bg_sto_front_rough=0.5)
         check(light(side, reg(xx < 0.3 * W)) > 2 * max(light(side, reg(xx > 0.7 * W)), 0.01), "front: organique d'origine cote = la vague vient de la gauche")
         check(abs(reveal(bg_sto_front="circle") - reveal(bg_sto_front="circle")).max() == 0, "front: deterministe (meme reglage, meme image)")
+
+        # ---- vague d'effacement (#456) : un second front, plus rapide, efface l'ancien motif devant le front de dessin
+        def second_wave(**kw):
+            rr._sto_sweep = st_.SweepClock()
+            frames(1, **kw)
+            frames(1, dt=4.05, **kw)                           # une vague de plus : l'ancien motif existe (epoque 1)
+            return frames(1, dt=0.4, **kw)                     # le front de dessin (1,6 s) n'a fait qu'un quart de sa course
+        keep_old = second_wave()
+        erased = second_wave(bg_sto_erase=1.0, bg_sto_erase_speed=3.0, bg_sto_erase_width=0.02)
+        mid_band = reg((xx > 0.45 * W) & (xx < 0.65 * W))
+        l_keep, l_erased = light(keep_old, mid_band), light(erased, mid_band)
+        check(l_keep > 0.05 and l_erased < 0.3 * l_keep,
+              "vague d'effacement: son front, plus rapide, efface l'ancien motif devant le front de dessin (sans elle l'ancien motif reste)", f"{l_keep:.2f} -> {l_erased:.2f}")
+        check(abs(second_wave(bg_sto_erase=0.0, bg_sto_erase_speed=3.0) - keep_old).max() == 0, "vague d'effacement: coupee = image identique a avant")
+        check(light(erased, reg(xx < 0.1 * W)) > 0.05, "vague d'effacement: derriere le front de dessin le nouveau motif pousse normalement")
+        top_erase = second_wave(bg_sto_erase=1.0, bg_sto_erase_speed=3.0, bg_sto_erase_width=0.02, bg_sto_erase_angle=90.0)
+        band_b = reg((xx > 0.45 * W) & (xx < 0.65 * W) & (yy > 0.6 * H))
+        band_t = reg((xx > 0.45 * W) & (xx < 0.65 * W) & (yy < 0.3 * H))
+        check(light(keep_old, band_b) > 0.02 and light(top_erase, band_t) < 0.5 * max(light(keep_old, band_t), 1e-6) and abs(top_erase - erased).mean() > 0.5,
+              "vague d'effacement: ses reglages sont propres (direction 90 = du haut, sans toucher au front de dessin)",
+              f"{light(keep_old, band_t):.2f} -> {light(top_erase, band_t):.2f}")
     finally:
         tfx.TILE_SIZE, tfx.TILE_STEPS, tfm.tile_cache_path = keep
         shutil.rmtree(tmp, ignore_errors=True)
@@ -19214,6 +19305,25 @@ def check_front_pure() -> None:
 
     pts = [((i + 0.5) / 32.0, (j + 0.5) / 18.0) for j in range(18) for i in range(32)]
     check(st.FRONT_SHAPES == ("straight", "circle", "arc", "organic") and st.FRONT_ORIGINS == ("center", "side"), "front: formes droit / cercle / arc / organique, origines centre / cote")
+    # ---- vague d'effacement (#456) : part de l'ancien motif qui reste
+    e0, e1 = st.erase_factor(0.0, 0.5, 1.6, 1.0, 0.1), st.erase_factor(5.0, 0.5, 1.6, 1.0, 0.1)
+    ages = [st.erase_factor(a, 0.5, 1.6, 1.0, 0.3) for a in (0.0, 0.6, 0.9, 1.0, 2.0)]
+    check(e0 == 1.0 and e1 == 0.0 and all(a >= b for a, b in zip(ages, ages[1:])) and 0.0 < ages[2] < 1.0,
+          "effacement: l'ancien motif est entier avant le front, efface apres, et s'efface progressivement (lisse) au passage", str(ages))
+    check(st.erase_factor(0.5, 0.5, 1.6, 3.0, 0.1) < st.erase_factor(0.5, 0.5, 1.6, 1.0, 0.1) and st.erase_factor(0.5, 0.5, 1.6, 0.0, 0.1) == st.erase_factor(0.5, 0.5, 1.6, st.ERASE_SPEED_MIN, 0.1),
+          "effacement: un front plus rapide efface plus tot au meme endroit ; vitesse 0 bornee (jamais de division par zero)")
+    sharp = [st.erase_factor(0.80 + 0.001 * i, 0.5, 1.6, 1.0, 0.02) for i in range(0, 80, 8)]
+    soft = [st.erase_factor(0.80 + 0.001 * i, 0.5, 1.6, 1.0, 0.5) for i in range(0, 80, 8)]
+    check(sharp[0] > soft[0] - 1.0 and (sharp[0] - sharp[-1]) > (soft[0] - soft[-1]) + 0.2,
+          "effacement: la largeur regle la finesse du bord (net a 0,02, fondu a 0,5)", f"{sharp[0] - sharp[-1]:.2f} {soft[0] - soft[-1]:.2f}")
+    # ---- pavage du champ (#455) : coordonnees de lecture du champ
+    check(st.tile_uv((0.3, 0.7), 1) == (0.3, 0.7) and st.tile_uv((0.3, 0.7), 0) == (0.3, 0.7), "pavage: 1 tuile (ou moins) = coordonnees inchangees")
+    u, v = st.tile_uv((0.75, 0.25), 2)
+    check(abs(u - 0.5) < 1e-9 and abs(v - 0.5) < 1e-9 and st.tile_uv((0.5, 0.5), 4) == (0.0, 0.0), "pavage: N tuiles = fract(q x N) (les coordonnees repartent de zero a chaque tuile)", f"{u} {v}")
+    row0, row1 = st.tile_uv((0.1, 0.1), 2, True), st.tile_uv((0.1, 0.6), 2, True)
+    check(abs(row0[0] - 0.2) < 1e-9 and abs(row1[0] - 0.7) < 1e-9 and st.tile_uv((0.1, 0.6), 2, False)[0] != row1[0],
+          "pavage: rangees decalees = une rangee sur deux d'une demi-tuile (briques)", f"{row0} {row1}")
+    check(st.tile_uv((0.2, 0.2), 99) == st.tile_uv((0.2, 0.2), st.TILES_MAX), "pavage: le nombre de tuiles est borne (1 a 8)")
     # ---- droit : la formule d'avant (projection sur la direction, en coordonnees de l'image)
     def old(x, y, deg):
         a = math.radians(deg)
@@ -22577,7 +22687,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -22592,7 +22702,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -23341,6 +23451,37 @@ def check_routage_automap_pure() -> None:
     check(len(set(fixed.values())) >= rt.AUTOMAP_MIN_SOURCES and all(v in rt.AUTOMAP_SOURCES for v in fixed.values()) and 0 < len(changed) <= 4,
           "Auto map : une carte toute sur la meme source est corrigee par quelques lignes seulement", f"{set(fixed.values())} {changed}")
     check(rt.AUTOMAP_UNDO_MAX == 10, "Auto map : dix tirages d'historique", "")
+
+
+def check_fond_damier_pure() -> None:
+    """Palette « Damier » (#460, pur) : classic / duo / test deviennent damier + style ; stochastique et labyrinthe inchanges ; meme variante qu'avant partout."""
+    print("-- fond genere : palette Damier (pur)")
+    from core import params, params_schema as ps, randomizer, scenes
+    check(params.DEFAULT_PARAMS["bg_palette"] == "damier" and params.DEFAULT_PARAMS["bg_checker_style"] == "rainbow"
+          and ps.bg_variant(params.DEFAULT_PARAMS) == "classic", "damier: defaut = damier + rainbow = l'ancien defaut classic")
+    ok = True
+    for old, (pal, style) in {"classic": ("damier", "rainbow"), "duo": ("damier", "duo"), "test": ("damier", "fixed"),
+                              "stochastique": ("stochastique", "rainbow"), "labyrinthe": ("labyrinthe", "rainbow")}.items():
+        got = params.coerce_params({"bg_palette": old})
+        ok = ok and got["bg_palette"] == pal and got["bg_checker_style"] == style and ps.bg_variant(got) == old
+    check(ok, "damier: une scene ou un preset d'avant (classic / duo / test / stochastique / labyrinthe) se relit en nouvelle palette, avec la meme variante")
+    saved = {"bg_palette": "duo", "bg_hue": 0.3}
+    params.coerce_params(saved)
+    check(saved == {"bg_palette": "duo", "bg_hue": 0.3}, "damier: la migration ne touche pas le dictionnaire de l'appelant")
+    check(ps.bg_variant({"bg_palette": "duo"}) == "duo" and ps.bg_variant({"bg_palette": "damier", "bg_checker_style": "fixed"}) == "test"
+          and ps.bg_variant({"bg_palette": "damier", "bg_checker_style": "?"}) == "classic" and ps.bg_variant({"bg_palette": "x"}) == "x",
+          "damier: bg_variant lit l'ancien comme le nouveau format ; style inconnu = rainbow ; palette inconnue rendue telle quelle")
+    check(params.coerce_params({"bg_palette": "damier", "bg_checker_style": "fixed"})["bg_checker_style"] == "fixed"
+          and params.coerce_params({"bg_checker_style": "n'importe quoi"})["bg_checker_style"] == "rainbow",
+          "damier: style valide garde, style invalide = defaut")
+    folders = {old: scenes.fond_folder({"bg": "pattern", "fond": {"bg_palette": old}}) for old in ("classic", "duo", "test", "stochastique", "labyrinthe")}
+    new = {(p, s): scenes.fond_folder({"bg": "pattern", "fond": {"bg_palette": p, "bg_checker_style": s}}) for p, s in
+           (("damier", "rainbow"), ("damier", "duo"), ("damier", "fixed"))}
+    check(new[("damier", "rainbow")] == folders["classic"] and new[("damier", "duo")] == folders["duo"] and new[("damier", "fixed")] == folders["test"],
+          "damier: le dossier automatique d'une scene est le meme qu'avant pour chaque style", str((folders, new)))
+    import random as _r
+    drawn = {randomizer.random_background_params(_r.Random(s))["bg_palette"] for s in range(60)}
+    check(drawn <= {"damier", "stochastique", "labyrinthe"} and "damier" in drawn, "damier: le tirage aleatoire rend les nouvelles palettes (jamais classic / duo / test)", str(drawn))
 
 
 def check_routage_complet_pure() -> None:

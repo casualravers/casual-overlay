@@ -71,6 +71,7 @@ import gui_colors
 import gui_gates
 from core import controls as core_controls
 from core import halo_types
+from core import params_schema
 from core import params as core_params
 from core import explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
@@ -1237,7 +1238,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
               foreground=[("selected", OVERLAY_COLOR), ("active", a2w.GUI_FG)])
     notebook = ttk.Notebook(right)
     notebook.pack(fill="both", expand=True, pady=(6, 0))
-    skin.tab_bar(notebook, accent=OVERLAY_COLOR, lines=True)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
+    skin.tab_bar(notebook, accent=OVERLAY_COLOR, lines=True, inset=ROW_PADX)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
 
     def new_tab(title: str) -> tk.Frame:
         frame = tk.Frame(notebook)
@@ -1751,24 +1752,36 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(gui_gates.rows_after(tab_melt, melt_row), lambda: melt_var.get() == 1)
     gates.add(gui_gates.rows_after(tab_cell, cell_row), lambda: cell_var.get() == 1)
     palette_var = synced["bg_palette"]
+    checker_style_var = synced["bg_checker_style"]
+    variant = lambda: params_schema.bg_variant({"bg_palette": palette_var.get(), "bg_checker_style": checker_style_var.get()})      # classic / duo / test / stochastique / labyrinthe (#460)
     pal_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(pattern_box, lb, panels=False)]
     sto_field_var = synced["bg_sto_field"]
-    gates.add(pal_rows("Colors 1 / 2"), lambda: palette_var.get() in ("duo", "stochastique"))
+    gates.add(pal_rows(ui_name("bg.checker_style")), lambda: palette_var.get() == "damier")            # la liste de style n'existe que pour le damier (#460)
+    gates.add(pal_rows("Colors 1 / 2"), lambda: variant() in ("duo", "stochastique"))
     sto_tex_var, sto_sync_var = synced["bg_sto_tex"], synced["bg_sto_tex_sync"]
     gates.add(pal_rows("Gradient angle"),             # stochastique : direction des vagues et du degrade (le bruit seul n'en a pas ; le front du pavage a la sienne, #249)
-              lambda: palette_var.get() == "duo" or (palette_var.get() == "stochastique" and sto_field_var.get() != "noise"))
+              lambda: variant() == "duo" or (palette_var.get() == "stochastique" and sto_field_var.get() != "noise"))
     sto_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(sto_box, lb, panels=False)]     # lignes du bloc stochastique (sa propre grille)
     gates.add(sto_rows(ui_name("nf.tex_fineness"), ui_name("nf.tex_contrast")), lambda: sto_tex_var.get() != "none")        # texture de la tache (#220)
     gates.add(sto_rows(ui_name("nf.wave_interval")), lambda: sto_tex_var.get() == "tiling" and not sto_sync_var.get())
     gates.add(sto_rows(ui_name("nf.wave_bars")), lambda: sto_tex_var.get() == "tiling" and bool(sto_sync_var.get()))
     sto_front_var, sto_origin_var = synced["bg_sto_front"], synced["bg_sto_front_origin"]                # front de la vague du pavage (#249)
     front_side = lambda: sto_front_var.get() == "arc" or (sto_front_var.get() == "organic" and sto_origin_var.get() == "side")
+    sto_erase_front_var, sto_erase_origin_var = synced["bg_sto_erase_front"], synced["bg_sto_erase_origin"]     # vague d'effacement (#456)
+    erase_on = lambda: sto_tex_var.get() == "tiling" and bool(synced["bg_sto_erase"].get())
+    erase_side = lambda: sto_erase_front_var.get() == "arc" or (sto_erase_front_var.get() == "organic" and sto_erase_origin_var.get() == "side")
+    gates.add(sto_rows(ui_name("nf.tile_stagger")), lambda: synced["bg_sto_tile"].get() >= 1.5)           # sans pavage (1 tuile), le decalage ne sert a rien (#455)
+    gates.add(sto_rows(ui_name("nf.erase")), lambda: sto_tex_var.get() == "tiling")
+    gates.add(sto_rows(ui_name("nf.erase_front"), ui_name("nf.erase_speed"), ui_name("nf.erase_width")), erase_on)
+    gates.add(sto_rows(ui_name("nf.erase_direction")), lambda: erase_on() and (sto_erase_front_var.get() == "straight" or erase_side()))
+    gates.add(sto_rows(ui_name("nf.erase_curve")), lambda: erase_on() and erase_side())
+    gates.add(sto_rows(ui_name("nf.erase_roughness"), ui_name("nf.erase_origin")), lambda: erase_on() and sto_erase_front_var.get() == "organic")
     gates.add(sto_rows(ui_name("nf.wave_front")), lambda: sto_tex_var.get() == "tiling")
     gates.add(sto_rows(ui_name("nf.front_direction")), lambda: sto_tex_var.get() == "tiling" and (sto_front_var.get() == "straight" or front_side()))
     gates.add(sto_rows(ui_name("nf.front_curve")), lambda: sto_tex_var.get() == "tiling" and front_side())
     gates.add(sto_rows(ui_name("nf.front_roughness"), ui_name("nf.front_origin")), lambda: sto_tex_var.get() == "tiling" and sto_front_var.get() == "organic")
-    gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: palette_var.get() != "test")
-    gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: palette_var.get() in ("classic", "duo"))
+    gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: variant() != "test")
+    gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: variant() in ("classic", "duo"))
     rd_sym_var = synced["bg_rd_sym"]
     # cherche dans rd_box : dans pattern_box, la ligne de Branches serait rd_box entier (tout le bloc grise, symetrie comprise)
     gates.add(gui_gates.row_of_label(rd_box, "Branches", panels=False), lambda: rd_sym_var.get() == "rot")
@@ -1973,7 +1986,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             overrides = capture_live_overrides()
             if overrides is None:
                 note = " (reglages du panneau audio2wave non retenus)"
-        shown = {"overlay": overlay_var.get(), "fond": bg_presets["var"].get()}
+        shown = {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}      # « No preset » n'est pas un nom (#451)
         scene = scenes.capture_scene(name, params, s.mode, overrides, presets=shown)
         if float(params.get("scene_auto_folder", 1.0)) >= 0.5 and scene_book.get(scene["name"]) is None:
             scene["name"] = scenes.auto_name(scene["name"], scene)       # nouvelle scene sans dossier : rangee par type de fond (#241) ; une mise a jour ne bouge pas
@@ -2261,6 +2274,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             name = wanted.get(key)
             if name and name in bar["book"].names():
                 bar["select"](name)
+            else:
+                bar["select_none"]()                # #451 : une scene sans preset (ou dont le preset n'existe plus) ne garde pas le nom du precedent
 
     def brain_scene(name: str) -> None:
         """Visualizer du cerveau (#192) : la scene posee, et qui l'a posee (le VJ ou la main). Jamais d'exception."""
@@ -2813,7 +2828,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             banner_live.grid(row=0, column=0, sticky="ew", padx=(6, 0), pady=(8, 2))
             banner_overlay.grid(row=0, column=2, sticky="ew", padx=(0, 10), pady=(8, 2))
             live_wrap.grid(row=1, column=0, sticky="nsw", padx=(6, 0))
-            separator.grid(row=1, column=1, sticky="ns", padx=ROW_PADX + 4)
+            separator.grid(row=0, column=1, rowspan=2, sticky="ns", padx=ROW_PADX + 4)      # #450 : du haut de la page (les bandeaux compris) jusqu'en bas, sans vide au-dessus
             right_wrap.grid(row=1, column=2, sticky="nsew", padx=(0, 10))
             page.rowconfigure(1, weight=1)
             page.columnconfigure(2, weight=1)             # la largeur en plus va a l'overlay

@@ -264,8 +264,10 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_mode", "live", choices=("live", "pattern", "video"), scope="bg", keep=True, doc="Source du fond."),
     _p("bg_video", "", scope="bg", doc="Fichier video / animation du fond video ('' = aucun)."),
     _p("bg_video_fit", "cover", choices=("cover", "stretch"), scope="bg", doc="cover = remplit en recadrant, stretch = etire."),
-    _p("bg_palette", "classic", choices=("classic", "duo", "test", "stochastique", "labyrinthe"), scope="bg",
-       doc="Palette du motif genere (stochastique = points dont la densite dessine un champ qui bouge ; labyrinthe = reaction-diffusion)."),
+    _p("bg_palette", "damier", choices=("damier", "stochastique", "labyrinthe"), scope="bg",
+       doc="Palette du motif genere (damier = degrades et damiers, style `bg_checker_style` ; stochastique = Noise field : points dont la densite dessine un champ qui bouge ; labyrinthe = Coral : reaction-diffusion)."),
+    _p("bg_checker_style", "rainbow", choices=("rainbow", "duo", "fixed"), scope="bg",
+       doc="Palette damier (#460) : rainbow = arc-en-ciel d'origine, duo = degrade entre deux couleurs, fixed = damier fixe de 80 px (copie du flux de test, sans reglage)."),
     _p("bg_color1", "#3a1cff", scope="bg", doc="Palette duo : couleur 1."),
     _p("bg_color2", "#14f0d8", scope="bg", doc="Palette duo : couleur 2."),
     _p("bg_angle", 0.0, 0.0, 360.0, scope="bg", doc="Direction du degrade duo, en degres."),
@@ -290,6 +292,8 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_sto_border_color", "#ffffff", scope="bg", doc="Palette stochastique : couleur de la bordure des points."),
     _p("bg_sto_levels", "continuous", choices=("continuous", "2", "3"), scope="bg",
        doc="Palette stochastique : paliers de taille des points (continuous = rayon continu ; 2 ou 3 = tailles fixes selon le champ, facon trame)."),
+    _p("bg_sto_tile", 1.0, 1.0, 8.0, scope="bg", doc="Palette stochastique : pavage du champ (#455), nombre de tuiles par cote (1 = pas de pavage, comme avant) ; les points gardent leur taille."),
+    _p("bg_sto_tile_stagger", 0.0, 0.0, 1.0, scope="bg", doc="Palette stochastique : 1 = une rangee de tuiles sur deux decalee d'une demi-tuile (briques) ; sans effet avec 1 tuile."),
     _p("bg_sto_tex", "none", choices=("none", "wave", "tiling"), scope="bg",
        doc="Palette stochastique : texture de la zone delimitee par la tache des points (none = aplat ; wave = lignes d'oscilloscope ; "
            "tiling = pavage de reaction-diffusion balaye par une vague)."),
@@ -305,6 +309,15 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_sto_front_curve", 0.5, 0.0, 1.0, scope="bg", doc="Palette stochastique : courbure de l'arc du front (0 = presque droit, 1 = tres arrondi)."),
     _p("bg_sto_front_rough", 0.5, 0.0, 1.0, scope="bg", doc="Palette stochastique : irregularite du front organique (0 = cercle ou arc net)."),
     _p("bg_sto_front_origin", "center", choices=("center", "side"), scope="bg", doc="Palette stochastique : origine du front organique (centre ou cote)."),
+    # vague d'effacement (#456) : un second front, aux reglages propres, efface l'ancien motif du pavage (devant le front de dessin quand il est plus rapide)
+    _p("bg_sto_erase", 0.0, 0.0, 1.0, scope="bg", doc="Palette stochastique : 1 = une seconde vague (front d'effacement, ses propres reglages) efface l'ancien motif du pavage (0 = comme avant : l'ancien motif reste jusqu'au front de dessin)."),
+    _p("bg_sto_erase_front", "straight", choices=("straight", "circle", "arc", "organic"), scope="bg", doc="Palette stochastique : forme du front d'effacement (comme `bg_sto_front`)."),
+    _p("bg_sto_erase_angle", 0.0, 0.0, 360.0, scope="bg", doc="Palette stochastique : direction d'ou vient le front d'effacement, en degres."),
+    _p("bg_sto_erase_curve", 0.5, 0.0, 1.0, scope="bg", doc="Palette stochastique : courbure de l'arc du front d'effacement."),
+    _p("bg_sto_erase_rough", 0.5, 0.0, 1.0, scope="bg", doc="Palette stochastique : irregularite du front d'effacement organique."),
+    _p("bg_sto_erase_origin", "center", choices=("center", "side"), scope="bg", doc="Palette stochastique : origine du front d'effacement organique (centre ou cote)."),
+    _p("bg_sto_erase_speed", 1.6, 0.3, 3.0, scope="bg", doc="Palette stochastique : vitesse du front d'effacement par rapport a celui de dessin (1 = ensemble ; plus : il prend de l'avance et laisse un vide devant le dessin)."),
+    _p("bg_sto_erase_width", 0.15, 0.02, 0.5, scope="bg", doc="Palette stochastique : largeur du bord d'effacement (part de la duree du front : 0,02 = net, 0,5 = fondu)."),
     _p("bg_rd_shape", 0.6, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : 0 = taches qui se repoussent, 1 = lignes sinueuses (labyrinthe)."),
     _p("bg_rd_scale", 1.0, 0.3, 2.0, scope="bg", doc="Palette labyrinthe : taille du motif (plus grand = lignes et taches plus epaisses)."),
     _p("bg_rd_speed", 1.0, 0.25, 8.0, scope="bg", doc="Palette labyrinthe : vitesse du motif (seul reglage de vitesse du motif, la Vitesse du fond n'y entre plus ; le maximum utile depend de la finesse du motif)."),
@@ -425,3 +438,29 @@ def validate(key: str, value):
     if _number(value):
         return True, _clamp(p, float(value))
     return False, None
+
+
+# --- Palette du fond genere (#460) : « Damier » regroupe Rainbow, Duo et le damier fixe -------------------------------------------------------------
+# Avant : bg_palette = classic / duo / test / stochastique / labyrinthe. Maintenant : damier / stochastique / labyrinthe, et `bg_checker_style` choisit la variante du damier.
+LEGACY_BG_PALETTES = {"classic": "rainbow", "duo": "duo", "test": "fixed"}        # ancienne palette -> style du damier
+CHECKER_TO_VARIANT = {"rainbow": "classic", "duo": "duo", "fixed": "test"}        # style du damier -> nom a l'ancienne (shader, grisages, dossiers de scene)
+
+
+def migrate_bg_palette(values: dict) -> dict:
+    """Copie de `values` ou une ancienne palette (classic / duo / test) devient `damier` + son style (`bg_checker_style`). Rien d'autre ne change."""
+    pal = values.get("bg_palette")
+    if pal not in LEGACY_BG_PALETTES:
+        return values
+    out = dict(values)
+    out["bg_palette"] = "damier"
+    out["bg_checker_style"] = LEGACY_BG_PALETTES[pal]
+    return out
+
+
+def bg_variant(values: dict) -> str:
+    """Nom « a l'ancienne » de la palette (classic / duo / test / stochastique / labyrinthe), qu'`values` soit ancien ou nouveau : ce que lisent le shader
+    (`u_bg_palette`), les grisages de la GUI et le dossier automatique d'une scene. Une palette inconnue est rendue telle quelle."""
+    pal = values.get("bg_palette")
+    if pal == "damier":
+        return CHECKER_TO_VARIANT.get(values.get("bg_checker_style"), "classic")
+    return pal
