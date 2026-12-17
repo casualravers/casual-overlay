@@ -292,6 +292,8 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_sto_border_color", "#ffffff", scope="bg", doc="Palette stochastique : couleur de la bordure des points."),
     _p("bg_sto_levels", "continuous", choices=("continuous", "2", "3"), scope="bg",
        doc="Palette stochastique : paliers de taille des points (continuous = rayon continu ; 2 ou 3 = tailles fixes selon le champ, facon trame)."),
+    _p("bg_sto_tile", 1.0, 1.0, 8.0, scope="bg", doc="Palette stochastique : pavage du champ (#455), nombre de tuiles par cote (1 = pas de pavage, comme avant) ; les points gardent leur taille."),
+    _p("bg_sto_tile_stagger", 0.0, 0.0, 1.0, scope="bg", doc="Palette stochastique : 1 = une rangee de tuiles sur deux decalee d'une demi-tuile (briques) ; sans effet avec 1 tuile."),
     _p("bg_sto_tex", "none", choices=("none", "wave", "tiling"), scope="bg",
        doc="Palette stochastique : texture de la zone delimitee par la tache des points (none = aplat ; wave = lignes d'oscilloscope ; "
            "tiling = pavage de reaction-diffusion balaye par une vague)."),

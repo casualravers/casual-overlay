@@ -191,6 +191,11 @@ def install(c):
     param_slider(sz, ui_name("nf.front_roughness"), "bg_sto_front_rough", 0.0, 1.0, 0.05, "Organique : 0 = bord net (cercle ou arc), 1 = bord tres irregulier.")
     param_radio(sz, ui_name("nf.front_origin"), "bg_sto_front_origin", (("Centre", "center"), ("Cote", "side")),
                 tooltip="Organique : la vague part du centre ou d'un cote (la direction).")
+    # pavage du champ (#455) : le meme champ repete en tuiles (les points gardent leur taille)
+    param_slider(sz, ui_name("nf.tiles"), "bg_sto_tile", 1, 8, 1, "Repete le champ en N x N tuiles (1 = pas de pavage). Les points gardent leur taille ; les bords de tuile sont nets.")
+    sto_stagger_var = tk.IntVar(value=int(float(params["bg_sto_tile_stagger"]) >= 0.5))
+    bind_param("bg_sto_tile_stagger", sto_stagger_var, float)
+    tk.Checkbutton(sto_box, text=ui_name("nf.tile_stagger"), variable=sto_stagger_var).grid(row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     # vague d'effacement (#456) : un second front, aux reglages propres, qui efface l'ancien motif du pavage
     sto_erase_var = tk.IntVar(value=int(float(params["bg_sto_erase"]) >= 0.5))
     bind_param("bg_sto_erase", sto_erase_var, float)

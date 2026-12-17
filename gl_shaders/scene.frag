@@ -119,7 +119,15 @@ float sto_hash(vec2 p) {
 // Champ de densite 0..1 en q (0..1, origine haut gauche). La FORME (taches, vagues, cellules, marbre...) est precalculee une fois par image
 // dans u_sto_ftex (gl_shaders/sto_field.frag, quart de la scene, issue #229) ; ici : contraste du kick et densite (basses).
 uniform sampler2D u_sto_ftex;
+uniform vec2  u_sto_tiles;     // pavage du champ (#455) : x = tuiles par cote (1 = aucun), y = 1 pour des rangees decalees d'une demi-tuile (core.stotex.tile_uv)
 float sto_field(vec2 q) {
+    if (u_sto_tiles.x > 1.5) {
+        vec2 t = q * u_sto_tiles.x;
+        if (u_sto_tiles.y > 0.5 && mod(floor(t.y), 2.0) > 0.5) {
+            t.x += 0.5;
+        }
+        q = fract(t);
+    }
     float f = texture(u_sto_ftex, vec2(q.x, 1.0 - q.y)).r;
     f = 0.5 + (f - 0.5) * (1.0 + 0.8 * u_sto_au.y);         // kick : coup de contraste
     return clamp(f + (u_sto.w + 0.25 * u_sto_au.x - 0.5) * 2.0, 0.0, 1.0);    // basses : densite en plus

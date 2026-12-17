@@ -1700,6 +1700,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     sto_erase_front_var, sto_erase_origin_var = synced["bg_sto_erase_front"], synced["bg_sto_erase_origin"]     # vague d'effacement (#456)
     erase_on = lambda: sto_tex_var.get() == "tiling" and bool(synced["bg_sto_erase"].get())
     erase_side = lambda: sto_erase_front_var.get() == "arc" or (sto_erase_front_var.get() == "organic" and sto_erase_origin_var.get() == "side")
+    gates.add(sto_rows(ui_name("nf.tile_stagger")), lambda: synced["bg_sto_tile"].get() >= 1.5)           # sans pavage (1 tuile), le decalage ne sert a rien (#455)
     gates.add(sto_rows(ui_name("nf.erase")), lambda: sto_tex_var.get() == "tiling")
     gates.add(sto_rows(ui_name("nf.erase_front"), ui_name("nf.erase_speed"), ui_name("nf.erase_width")), erase_on)
     gates.add(sto_rows(ui_name("nf.erase_direction")), lambda: erase_on() and (sto_erase_front_var.get() == "straight" or erase_side()))

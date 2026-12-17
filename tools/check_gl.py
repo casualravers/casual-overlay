@@ -4674,6 +4674,24 @@ def check_bg_stochastic() -> None:
     check(dens[0] < 0.02 and dens[1] < dens[2] < dens[3] and dens[4] > 0.45,
           "stochastique: la densite fait la part de points allumes (0 = aucun, 1 = presque tout)", " ".join(f"{x:.3f}" for x in dens))
 
+    # ---- pavage du champ (#455) : le meme champ repete en N x N tuiles, les points gardent leur taille
+    def band(img, a, b):          # couverture des colonnes entre a et b (parts de la largeur)
+        m = (img[:, :, 0] > img[:, :, 2])
+        return float(m[:, int(m.shape[1] * a):int(m.shape[1] * b)].mean())
+
+    t1, t2 = render(bg_sto_field="gradient", bg_sto_tile=1), render(bg_sto_field="gradient", bg_sto_tile=2)
+    check(abs(render(bg_sto_field="noise") - render(bg_sto_field="noise", bg_sto_tile=1)).max() == 0 and abs(t1 - render(bg_sto_field="gradient")).max() == 0,
+          "stochastique pavage: 1 tuile = image identique a avant")
+    check(band(t1, 0.48, 0.53) < 0.15 and band(t2, 0.48, 0.53) > 0.45 and band(t2, 0.22, 0.28) < 0.25 and abs(band(t2, 0.2, 0.3) - band(t2, 0.7, 0.8)) < 0.08,
+          "stochastique pavage: 2 tuiles = le champ se repete (fort aux bords de tuile, faible au milieu de chacune, les deux moities se ressemblent)",
+          f"{band(t1, 0.48, 0.53):.2f} {band(t2, 0.48, 0.53):.2f} {band(t2, 0.22, 0.28):.2f} {band(t2, 0.7, 0.8):.2f}")
+    st_on = render(bg_sto_field="gradient", bg_sto_tile=2, bg_sto_tile_stagger=1.0)
+    check(abs(st_on - t2).mean() > 5.0 and abs(render(bg_sto_field="gradient", bg_sto_tile=1, bg_sto_tile_stagger=1.0) - t1).max() == 0,
+          "stochastique pavage: tuiles decalees = briques (l'image change), sans effet avec une seule tuile", f"{abs(st_on - t2).mean():.1f}")
+    check(abs(render(bg_sto_field="gradient", bg_sto_tile=2, bg_sto_size=20.0)[:, :, 0].astype(float).std() - t2[:, :, 0].astype(float).std()) < 80
+          and gl.coerce_params({"bg_sto_tile": 99})["bg_sto_tile"] == 8.0 and gl.coerce_params({"bg_sto_tile": -3})["bg_sto_tile"] == 1.0,
+          "stochastique pavage: valeurs bornees a 1..8 tuiles")
+
     def clumps(regular):          # ecart de la couverture par blocs a sa moyenne locale (3 x 3 blocs) : grand = amas et vides
         bl = blocks(render(bg_sto_field="gradient", bg_sto_regular=regular))
         pad = np.pad(bl, 1, mode="edge")
@@ -17442,8 +17460,8 @@ def check_params_schema() -> None:
           and d["bg_sto_density"] == 0.5 and d["bg_sto_invert"] == 0.0 and d["bg_sto_rainbow"] == 0.0,
           "stochastique: valeurs par defaut (tramage pur)")
     sto = [k for k in d if k.startswith("bg_sto_")]
-    check(len(sto) == 30 and all(k in gl.BG_KEYS for k in sto),
-          "stochastique: 30 reglages (douceur #223, bordure #219, paliers #222, texture #220, front de la vague #249 et vague d'effacement #456 compris), tous du fond (presets de fond, scenes)")
+    check(len(sto) == 32 and all(k in gl.BG_KEYS for k in sto),
+          "stochastique: 32 reglages (douceur #223, bordure #219, paliers #222, texture #220, front de la vague #249 et vague d'effacement #456 compris), tous du fond (presets de fond, scenes)")
     v = gl.coerce_params({"bg_palette": "stochastique", "bg_sto_size": 999, "bg_sto_field": "spirale"})
     check(v["bg_palette"] == "stochastique" and v["bg_sto_size"] == 60.0 and v["bg_sto_field"] == "noise",
           "stochastique: palette acceptee, taille bornee, champ inconnu ramene au defaut")
@@ -19037,6 +19055,14 @@ def check_front_pure() -> None:
     soft = [st.erase_factor(0.80 + 0.001 * i, 0.5, 1.6, 1.0, 0.5) for i in range(0, 80, 8)]
     check(sharp[0] > soft[0] - 1.0 and (sharp[0] - sharp[-1]) > (soft[0] - soft[-1]) + 0.2,
           "effacement: la largeur regle la finesse du bord (net a 0,02, fondu a 0,5)", f"{sharp[0] - sharp[-1]:.2f} {soft[0] - soft[-1]:.2f}")
+    # ---- pavage du champ (#455) : coordonnees de lecture du champ
+    check(st.tile_uv((0.3, 0.7), 1) == (0.3, 0.7) and st.tile_uv((0.3, 0.7), 0) == (0.3, 0.7), "pavage: 1 tuile (ou moins) = coordonnees inchangees")
+    u, v = st.tile_uv((0.75, 0.25), 2)
+    check(abs(u - 0.5) < 1e-9 and abs(v - 0.5) < 1e-9 and st.tile_uv((0.5, 0.5), 4) == (0.0, 0.0), "pavage: N tuiles = fract(q x N) (les coordonnees repartent de zero a chaque tuile)", f"{u} {v}")
+    row0, row1 = st.tile_uv((0.1, 0.1), 2, True), st.tile_uv((0.1, 0.6), 2, True)
+    check(abs(row0[0] - 0.2) < 1e-9 and abs(row1[0] - 0.7) < 1e-9 and st.tile_uv((0.1, 0.6), 2, False)[0] != row1[0],
+          "pavage: rangees decalees = une rangee sur deux d'une demi-tuile (briques)", f"{row0} {row1}")
+    check(st.tile_uv((0.2, 0.2), 99) == st.tile_uv((0.2, 0.2), st.TILES_MAX), "pavage: le nombre de tuiles est borne (1 a 8)")
     # ---- droit : la formule d'avant (projection sur la direction, en coordonnees de l'image)
     def old(x, y, deg):
         a = math.radians(deg)

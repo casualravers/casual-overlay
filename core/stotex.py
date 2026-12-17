@@ -126,6 +126,21 @@ def front_uniforms(shape: str, origin: str, angle: float, curve: float, rough: f
                                                      ex * FRONT_NOISE_SPREAD, ey * FRONT_NOISE_SPREAD), direction)
 
 
+TILES_MIN, TILES_MAX = 1, 8              # pavage du champ (#455) : nombre de tuiles par cote
+
+
+def tile_uv(q: tuple[float, float], tiles: int, stagger: bool = False) -> tuple[float, float]:
+    """Coordonnees (0..1) du champ lues pour le point `q` (0..1, origine en haut a gauche) quand le champ est repete en `tiles` x `tiles` tuiles qui
+    gardent le ratio de l'image. `stagger` : une rangee sur deux decalee d'une demi-tuile (briques). 1 tuile = `q` tel quel. Meme formule que scene.frag (#455)."""
+    n = _clamp(float(int(tiles)), float(TILES_MIN), float(TILES_MAX))
+    if n < 1.5:
+        return float(q[0]), float(q[1])
+    tx, ty = float(q[0]) * n, float(q[1]) * n
+    if stagger and int(math.floor(ty)) % 2 == 1:
+        tx += 0.5
+    return tx - math.floor(tx), ty - math.floor(ty)
+
+
 ERASE_SPEED_MIN = 0.05                 # garde-fou de la vitesse du front d'effacement (division)
 
 

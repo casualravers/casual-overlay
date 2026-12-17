@@ -1648,6 +1648,7 @@ class Renderer:
         self._set(sp, "u_sto2", ({"waves": 1.0, "gradient": 2.0}.get(p["bg_sto_field"], 0.0), float(p["bg_sto_invert"]),
                                  float(p["bg_sto_rainbow"]), self._sto_flick))
         self._set(sp, "u_sto_soft", float(p["bg_sto_soft"]))
+        self._set(sp, "u_sto_tiles", (float(min(max(round(float(p["bg_sto_tile"])), stotex.TILES_MIN), stotex.TILES_MAX)), 1.0 if float(p["bg_sto_tile_stagger"]) >= 0.5 else 0.0))      # pavage (#455)
         self._set(sp, "u_sto_levels", {"2": 2.0, "3": 3.0}.get(p["bg_sto_levels"], 0.0))
         self._sto_texture(sp, p, t, dt, react, bg_au, state, since_down, width / max(float(height), 1.0))
         self._set(sp, "u_sto_border", (*hex_to_rgb(p["bg_sto_border_color"], DEFAULT_PARAMS["bg_sto_border_color"]), float(p["bg_sto_border"])))

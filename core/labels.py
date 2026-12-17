@@ -118,6 +118,8 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("nf.front_curve", "Front curve", ("Courbure du front",)),
     ("nf.front_roughness", "Front roughness", ("Irregularite du front",)),
     ("nf.front_origin", "Front origin", ("Origine du front",)),
+    ("nf.tiles", "Tiles", ("Tuiles",)),
+    ("nf.tile_stagger", "Stagger tiles (bricks)", ("Tuiles decalees (briques)",)),
     ("nf.erase", "Erase wave", ("Vague d'effacement",)),
     ("nf.erase_front", "Erase front", ("Front d'effacement",)),
     ("nf.erase_direction", "Erase direction", ("Direction de l'effacement",)),
