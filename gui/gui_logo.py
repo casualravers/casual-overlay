@@ -58,8 +58,10 @@ def install(c):
     text_box = tk.Frame(tab_logo)
     video_box = tk.Frame(tab_logo)
     source_row = zone_logo.next_row()
+    tab_logo.columnconfigure(1, weight=1)
     for box in (image_box, text_box, video_box):
-        box.grid(row=source_row, column=0, columnspan=2, sticky="nw")
+        box.grid(row=source_row, column=0, columnspan=3, sticky="new")       # #441 : les curseurs du bloc remplissent la largeur de l'onglet
+        box.columnconfigure(1, weight=1)
     iz = Zone(image_box)
     tz = Zone(text_box)
     vz = Zone(video_box)
@@ -158,7 +160,8 @@ def install(c):
                          activebackground=a2w.GUI_BG, activeforeground=a2w.GUI_FG, font=("Segoe UI", 9))
     adv_head.grid(row=r, column=0, columnspan=3, sticky="we", padx=2, pady=(6, 0))
     adv_body = tk.Frame(text_box)
-    adv_body.grid(row=tz.next_row(), column=0, columnspan=3, sticky="nw")
+    adv_body.grid(row=tz.next_row(), column=0, columnspan=3, sticky="new")
+    adv_body.columnconfigure(1, weight=1)
     az = Zone(adv_body)
 
     def adv_refresh() -> None:

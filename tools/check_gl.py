@@ -1890,6 +1890,8 @@ def check_gui() -> None:
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
     l4 = out.get("lot441_gui") or {}
+    check(l4.get("fill", (False,))[:4] == (True, True, True, True),
+          "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
     check(l4.get("titles", (False,))[:4] == (True, True, True, True),
@@ -11382,6 +11384,30 @@ def gui_lot441_steps(c, s, out) -> None:
                             bar.winfo_rooty() == y_bar and all(e.winfo_ismapped() for e in edges))
     else:
         res["tab_lines"] = ("manque", len(edges), tab_lab is None)
+    # ---- #441 / #443 : dans chaque onglet de l'overlay (sauf la table du Routage), tous les curseurs ont la meme largeur (ils remplissent leur colonne,
+    # aucun ne prend la moitie) et les pastilles de routage sont dans UNE colonne, juste apres le curseur ; la fenetre ne grandit pas
+    from core import routing as _rt
+    nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
+    win_w0 = root.winfo_width()
+    fills, cols, bad = [], [], []
+    for i in range(nbk.index("end")):
+        name = nbk.tab(i, "text")
+        if name == "Routing":
+            continue
+        nbk.select(i)
+        pump()
+        page = nbk.nametowidget(nbk.tabs()[i])
+        fad = [w for w in gg_walk(page) if type(w).__name__ == "FaderScale" and w.winfo_ismapped()]
+        pil = [w for w in gg_walk(page) if w.winfo_class() == "Menubutton" and w.winfo_ismapped() and int(str(w.cget("width"))) == _rt.PILL_CHARS]
+        widths = {w.winfo_width() for w in fad}
+        xs = {w.winfo_rootx() for w in pil}
+        fills.append(len(widths) <= 1)
+        cols.append(len(xs) <= 1)
+        if len(widths) > 1 or len(xs) > 1:
+            bad.append((name, sorted(widths)[:4], sorted(xs)[:4]))
+    nbk.select(0)
+    pump()
+    res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, bad[:3])
     out["lot441_gui"] = res
 
 

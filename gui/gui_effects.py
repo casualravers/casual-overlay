@@ -92,7 +92,8 @@ def install(c):
         toggle.grid(row=zone.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
         Tooltip(toggle, "Sensibilite du kick propre a cette couche, retard et lissage de sa reaction au son.")
         box = tk.Frame(parent)
-        box.grid(row=zone.next_row(), column=0, columnspan=3, sticky="nw")
+        box.grid(row=zone.next_row(), column=0, columnspan=4, sticky="new")      # #441 : la boite remplit la largeur (curseurs et colonne de routage alignes sur ceux de l'onglet)
+        box.columnconfigure(1, weight=1)
         bz = Zone(box)
         param_slider(bz, "Kick sensitivity", "sens_" + layer, 0.25, 4.0, 0.05,
                      "Multiplie la sensibilite du kick pour cette couche seulement : plus haut = elle reagit aux kicks plus faibles. 1 = le kick commun.")
@@ -145,7 +146,7 @@ def install(c):
         fx_int_vars.append(int_var)
         int_var.trace_add("write", lambda *_a, i=i, v=int_var: params["fx_int"].__setitem__(i, _safe(v, 1.0)))
         fx_holder = compact_scale(tab_fx, 0, 2, 0.05, int_var, 110)
-        fx_holder.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        fx_holder.grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)       # #441 : le curseur remplit sa colonne
         add_auto(zone_fx, r, f"fx_int{i}", int_var, fx_holder.scale)
         route_pill(tab_fx, r, "bg", i)
 
@@ -172,7 +173,8 @@ def install(c):
                         "ses propres effets (ci-dessous), ses ondes partent de son centre et son glitch tire "
                         "d'autres bandes. Touche L; Maj+1 a 4 dans la fenetre GL agissent sur le logo.")
     logo_fx_box = tk.Frame(tab_fx)
-    logo_fx_box.grid(row=zone_fx.next_row(), column=0, columnspan=3, sticky="nw")
+    logo_fx_box.grid(row=zone_fx.next_row(), column=0, columnspan=4, sticky="new")        # #441 : meme largeur et memes colonnes que la partie fond
+    logo_fx_box.columnconfigure(1, weight=1)
     lz = Zone(logo_fx_box)
     source_menu(logo_fx_box, lz.next_row(), "Logo reacts to", "src_logo")
     layer_sliders(logo_fx_box, lz, "logo")
@@ -190,7 +192,7 @@ def install(c):
         fxl_int_vars.append(int_var)
         int_var.trace_add("write", lambda *_a, i=i, v=int_var: params["fxl_int"].__setitem__(i, _safe(v, 1.0)))
         fxl_holder = compact_scale(logo_fx_box, 0, 2, 0.05, int_var, 110)
-        fxl_holder.grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        fxl_holder.grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
         add_auto(lz, r, f"fxl_int{i}", int_var, fxl_holder.scale)
         route_pill(logo_fx_box, r, "lg", i)
     # « Logo (pulse/contour) » (5e effet) n'a pas de pendant cote fond : fx_on[4] / fx_int[4] ne pilotent que le logo. Meme case et meme curseur
@@ -200,7 +202,7 @@ def install(c):
     cb = tk.Checkbutton(logo_fx_box, text=fx_labels[4], variable=fx_on_vars[4])
     cb.grid(row=r, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     Tooltip(cb, fx_tips[4] + " Meme case que dans la liste du dessus (cette reaction ne concerne que le logo).")
-    compact_scale(logo_fx_box, 0, 2, 0.05, fx_int_vars[4], 110).grid(row=r, column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    compact_scale(logo_fx_box, 0, 2, 0.05, fx_int_vars[4], 110).grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
 
     def on_link(*_a) -> None:
         linked = bool(link_var.get())
@@ -223,7 +225,9 @@ def install(c):
     holo_check = tk.Checkbutton(holo_row, text=ui_name("fx.holo_halo"), variable=holo_var)
     holo_check.pack(side="left")
     holo_box = tk.Frame(tab_aura)            # les reglages tiennent dans l'onglet: plus besoin de les replier
-    holo_box.grid(row=zone_aura.next_row(), column=0, columnspan=3, sticky="nw")
+    holo_box.grid(row=zone_aura.next_row(), column=0, columnspan=4, sticky="new")        # #441 : les curseurs du halo remplissent la largeur
+    holo_box.columnconfigure(1, weight=1)
+    tab_aura.columnconfigure(1, weight=1)
     cz = Zone(holo_box)
     # ---- Type de halo (#353) : liste avec une vignette par type (comme la liste « Champ » du stochastique), puis les deux reglages propres au type
     add_label = c.add_label
@@ -252,7 +256,7 @@ def install(c):
         ab_var = tk.DoubleVar(value=params[key])
         bind_param(key, ab_var)
         ab_holder = compact_scale(cz.parent, 0.0, 1.0, 0.01, ab_var, 120)
-        ab_holder.grid(row=r_ab, column=cz.ctrl_col, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+        ab_holder.grid(row=r_ab, column=cz.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
         Tooltip(ab_holder, tip)
         add_auto(cz, r_ab, key, ab_var, ab_holder.scale)                  # courbe d'automation du reglage (#377)
         holo_ab_labels.append((ab_label, which))
