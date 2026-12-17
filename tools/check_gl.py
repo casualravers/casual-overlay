@@ -1918,6 +1918,7 @@ def check_gui() -> None:
           "barre d'onglets de l'overlay (#420) : huit onglets de largeur egale, le choisi se colore en violet et rien ne bouge d'un onglet a l'autre", str(lt.get("tab_bar")))
     sep = lt.get("separator") or (0, [], False)
     check(sep[0] >= 1 and all(w == 2 for w in sep[1]) and sep[2], "separateur LIVE | OVERLAY (#424) : neutre (ni turquoise ni violet) et fin (2 px)", str(sep))
+    check(lt.get("separator_top") is True, "separateur LIVE | OVERLAY (#450) : le trait monte jusqu'en haut de la page (il couvre la ligne des bandeaux, plus de vide au-dessus)", str(lt.get("separator_top")))
     check(lt.get("scrollbars") == (True, True, True, True, True, True),
           "ascenseurs (#425) : invisibles au repos, visibles quand la souris est dans leur colonne, ils attendent avant de s'effacer, et rien ne se decale", str(lt.get("scrollbars")))
     check(lt.get("radios") == (True, True, True, True, True, True, True, True),
@@ -11251,6 +11252,7 @@ def gui_lot420_steps(c, s, out) -> None:
     # ---- #424 : separateur LIVE | OVERLAY neutre, fin
     seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR and not getattr(w, "_tab_bar_line", False)]
     res["separator"] = (len(seps), [int(w.cget("width")) for w in seps], _th.SEPARATOR not in (OVERLAY_COLOR, _th.LIVE, _th.OVERLAY))
+    res["separator_top"] = all(w.winfo_manager() != "grid" or (int(w.grid_info()["row"]) == 0 and int(w.grid_info()["rowspan"]) == 2) for w in seps) and bool(seps)       # #450 : le trait monte jusqu'en haut (il couvre aussi la ligne des bandeaux)
     # ---- #425 : ascenseurs invisibles au repos, visibles quand la souris est dans leur colonne, rien ne se decale
     bars = [w for w in gg_walk(root) if w.winfo_class() == "TScrollbar" and _skin.is_scroll_style(str(w.cget("style")))]
     mapped = [b for b in bars if b.winfo_ismapped()]

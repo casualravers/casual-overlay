@@ -2758,7 +2758,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             banner_live.grid(row=0, column=0, sticky="ew", padx=(6, 0), pady=(8, 2))
             banner_overlay.grid(row=0, column=2, sticky="ew", padx=(0, 10), pady=(8, 2))
             live_wrap.grid(row=1, column=0, sticky="nsw", padx=(6, 0))
-            separator.grid(row=1, column=1, sticky="ns", padx=ROW_PADX + 4)
+            separator.grid(row=0, column=1, rowspan=2, sticky="ns", padx=ROW_PADX + 4)      # #450 : du haut de la page (les bandeaux compris) jusqu'en bas, sans vide au-dessus
             right_wrap.grid(row=1, column=2, sticky="nsew", padx=(0, 10))
             page.rowconfigure(1, weight=1)
             page.columnconfigure(2, weight=1)             # la largeur en plus va a l'overlay
