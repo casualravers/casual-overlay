@@ -1389,6 +1389,7 @@ def check_gui() -> None:
                     gui_symtypes_steps(c, s, out)
                     gui_masters_auto_steps(c, s, out)
                     gui_lot420_steps(c, s, out)
+                    gui_lot441_steps(c, s, out)
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
@@ -1888,6 +1889,15 @@ def check_gui() -> None:
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
+    l4 = out.get("lot441_gui") or {}
+    check(l4.get("sortie") == (True, True, True, True),
+          "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
+    check(l4.get("fill", (False,))[:4] == (True, True, True, True),
+          "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
+    check(l4.get("tab_lines") == (True, True, True),
+          "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
+    check(l4.get("titles", (False,))[:4] == (True, True, True, True),
+          "titres de section (#445) : bleus du cote LIVE (fond, sync audio, affichage), violets dans la colonne OVERLAY, jamais l'inverse", str(l4.get("titles")))
     lt = out.get("lot420_gui") or {}
     check(lt.get("found") and lt.get("tab_bar") == (True, True, True) and lt.get("tab_bar_fixed"),
           "barre d'onglets de l'overlay (#420) : huit onglets de largeur egale, le choisi se colore en violet et rien ne bouge d'un onglet a l'autre", str(lt.get("tab_bar")))
@@ -4952,7 +4962,7 @@ def check_gates() -> None:
     gg.find(host, "Radiobutton", "rekordbox").invoke()
     root.update()
     cross = [x for w in gg.row_of_label(host, "Crossover Hz") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
-    size_entries = [x for w in gg.row_of_label(host, "Render size") for x in gg.leaves(w) if x.winfo_class() == "Entry"]
+    size_entries = [x for w in getattr(host, "_render_size_row", []) for x in gg.leaves(w) if x.winfo_class() == "Entry"]      # ligne retiree de la grille (#444)
     check(cross and all(str(x.cget("state")) == "normal" for x in cross) and size_entries
           and all(str(x.cget("state")) == "readonly" for x in size_entries),
           "Snap: les champs du crossover restent modifiables, ceux de la taille du rendu sont figes",
@@ -11206,7 +11216,7 @@ def gui_lot420_steps(c, s, out) -> None:
     ov.select(0)
     pump()
     # ---- #424 : separateur LIVE | OVERLAY neutre, fin
-    seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR]
+    seps = [w for w in gg_walk(root) if w.winfo_class() == "Frame" and str(w.cget("bg")) == _th.SEPARATOR and not getattr(w, "_tab_bar_line", False)]
     res["separator"] = (len(seps), [int(w.cget("width")) for w in seps], _th.SEPARATOR not in (OVERLAY_COLOR, _th.LIVE, _th.OVERLAY))
     # ---- #425 : ascenseurs invisibles au repos, visibles quand la souris est dans leur colonne, rien ne se decale
     bars = [w for w in gg_walk(root) if w.winfo_class() == "TScrollbar" and _skin.is_scroll_style(str(w.cget("style")))]
@@ -11321,6 +11331,102 @@ def gui_lot420_steps(c, s, out) -> None:
     ov.select(0)
     pump()
     out["lot420_gui"] = res
+
+
+def gui_lot441_steps(c, s, out) -> None:
+    """Interface du lot #441 a #445 : curseurs qui remplissent leur colonne (#441), traits de la barre d'onglets (#442), colonne de routage (#443),
+    section « Sortie » retiree (#444), titres de section a la couleur de leur zone (#445)."""
+    import theme as _th
+    import gl_gui as _gg
+    root = c["root"]
+    res: dict = {}
+
+    def pump(n: int = 6) -> None:
+        for _ in range(n):
+            root.update()
+            time.sleep(0.02)
+
+    pump()
+    # ---- #445 : un titre de section (petit titre a repere) du cote LIVE est bleu, celui de la colonne OVERLAY violet ou a la couleur d'une
+    # partie (fond / logo, T.PART_*), jamais l'inverse
+    right = _gg._RIGHT[0]
+    live_bad, over_bad, live_n, over_n = [], [], 0, 0
+    kicker = str(root.tk.call("font", "actual", _th.FONT_KICKER))
+    for w in gg_walk(root):
+        if w.winfo_class() != "Label" or str(root.tk.call("font", "actual", w.cget("font"))) != kicker:
+            continue
+        node, inside = w, False
+        while node is not None:
+            if node is right:
+                inside = True
+                break
+            node = getattr(node, "master", None)
+        fg = str(w.cget("fg")).lower()
+        if inside:
+            over_n += 1
+            if fg == _th.LIVE.lower():
+                over_bad.append(str(w.cget("text")))
+        else:
+            live_n += 1
+            if fg == _gg.OVERLAY_COLOR.lower():
+                live_bad.append(str(w.cget("text")))
+    res["titles"] = (not live_bad, not over_bad, live_n >= 4, over_n >= 4, live_bad[:4], over_bad[:4])
+    # ---- #442 : deux traits fins neutres autour de la barre d'onglets de l'overlay, la barre ne bouge pas d'un onglet a l'autre
+    edges = sorted((w for w in gg_walk(root) if getattr(w, "_tab_bar_line", False)), key=lambda w: w.winfo_rooty())
+    tab_lab = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Effets" and str(w.cget("cursor")) == "hand2"), None)
+    if len(edges) == 2 and tab_lab is not None:
+        bar = tab_lab.master
+        nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
+        y_bar = bar.winfo_rooty()
+        for i in (1, 2, 0):
+            nbk.select(i)
+            pump()
+        res["tab_lines"] = (all(e.winfo_height() == 1 and str(e.cget("bg")).lower() == _th.SEPARATOR.lower() for e in edges),
+                            edges[0].winfo_rooty() + 1 == y_bar and edges[1].winfo_rooty() == y_bar + bar.winfo_height(),
+                            bar.winfo_rooty() == y_bar and all(e.winfo_ismapped() for e in edges))
+    else:
+        res["tab_lines"] = ("manque", len(edges), tab_lab is None)
+    # ---- #441 / #443 : dans chaque onglet de l'overlay (sauf la table du Routage), tous les curseurs ont la meme largeur (ils remplissent leur colonne,
+    # aucun ne prend la moitie) et les pastilles de routage sont dans UNE colonne, juste apres le curseur ; la fenetre ne grandit pas
+    from core import routing as _rt
+    nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
+    win_w0 = root.winfo_width()
+    fills, cols, bad = [], [], []
+    for i in range(nbk.index("end")):
+        name = nbk.tab(i, "text")
+        if name == "Routing":
+            continue
+        nbk.select(i)
+        pump()
+        page = nbk.nametowidget(nbk.tabs()[i])
+        fad = [w for w in gg_walk(page) if type(w).__name__ == "FaderScale" and w.winfo_ismapped()]
+        pil = [w for w in gg_walk(page) if w.winfo_class() == "Menubutton" and w.winfo_ismapped() and int(str(w.cget("width"))) == _rt.PILL_CHARS]
+        widths = {w.winfo_width() for w in fad}
+        xs = {w.winfo_rootx() for w in pil}
+        fills.append(len(widths) <= 1)
+        cols.append(len(xs) <= 1)
+        if len(widths) > 1 or len(xs) > 1:
+            bad.append((name, sorted(widths)[:4], sorted(xs)[:4]))
+    nbk.select(0)
+    pump()
+    res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, bad[:3])
+    # ---- #444 : la ligne « Render size » + « Plein ecran » (doublon des reglages de projection / VJ) et le titre « SORTIE » du panneau Live ne sont plus affiches
+    prev_bg = c["params"]["bg_mode"] if "params" in c else s.params["bg_mode"]
+    rb = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Audio2wave"), None)
+    if rb is not None:
+        rb.invoke()
+        pump(12)
+        size_lab = next((w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Render size"), None)
+        sortie = [w for w in gg_walk(root) if w.winfo_class() == "Label" and str(w.cget("text")).upper() == "SORTIE"]
+        res["sortie"] = (size_lab is not None, size_lab is not None and not size_lab.winfo_ismapped(), len(sortie) >= 1 and not any(w.winfo_ismapped() for w in sortie),
+                         any(w.winfo_class() == "Label" and str(w.cget("text")) == "Barres/points" and w.winfo_ismapped() for w in gg_walk(root)))
+        back = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("value")) == prev_bg), None)
+        if back is not None:
+            back.invoke()
+            pump(12)
+    else:
+        res["sortie"] = ("pas de bouton Audio2wave",)
+    out["lot441_gui"] = res
 
 
 def gg_walk(widget):

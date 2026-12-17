@@ -166,6 +166,18 @@ def align_zone_columns() -> list:
 # LIVE (spectre ffmpeg, fenetre d'audio2wave) en turquoise, OVERLAY (casual-overlay) en violet.
 LIVE_COLOR = theme.LIVE
 OVERLAY_COLOR = "#b392ff"
+_RIGHT = [None]       # colonne OVERLAY de la fenetre courante : tout ce qui n'est pas dedans est cote LIVE (#445)
+
+
+def zone_color(widget) -> str:
+    """Couleur d'un titre de section selon sa zone : violet dans la colonne OVERLAY, bleu partout ailleurs (cote LIVE : fond,
+    sync audio, affichage...). On remonte les parents du widget ; `_RIGHT` est pose a la creation de la colonne (#445)."""
+    node = widget
+    while node is not None:
+        if node is _RIGHT[0]:
+            return OVERLAY_COLOR
+        node = getattr(node, "master", None)
+    return LIVE_COLOR
 SCENE_COLOR = "#ffcf6b"          # barre des scenes (ambre)
 BANNER_FG = "#0b1018"
 
@@ -178,11 +190,11 @@ LIVE_SECTIONS = {"SOURCE": "SOURCE", "SPECTRE": "SPECTRE", "COULEURS": "COULEURS
                  "PRESETS": "PRESETS LIVE  (audio2wave)"}
 
 
-def style_band(label, a2w, text: str | None = None, color: str = LIVE_COLOR) -> None:
+def style_band(label, a2w, text: str | None = None, color: str | None = None) -> None:
     """Petit titre de section -> bandeau pleine largeur : fond du theme (plus clair que la fenetre), texte
-    en gras a la couleur de la partie a laquelle il appartient."""
+    en gras a la couleur de la partie a laquelle il appartient (`color` : repere force, sinon `zone_color`, #445)."""
     label.config(text=text or label.cget("text"))
-    skin.title(label, color)
+    skin.title(label, color or zone_color(label))
     label.grid_configure(sticky="ew", pady=(8, 3))
 
 
@@ -294,6 +306,18 @@ def tidy_mode_gui(host, mode: str, widgets: dict) -> None:
                 x.config(state="readonly")
             elif mode != "live" and x.winfo_class() == "Checkbutton" and x.cget("text") == "Plein ecran":
                 x.config(state="disabled")
+    # #444 : cette ligne (taille du rendu figee + plein ecran) fait doublon avec les reglages de projection et du Mode VJ : elle disparait de la fenetre.
+    # Les widgets restent construits (variables et `apply` d'audio2wave inchanges : meme commande ffmpeg, memes sauvegardes) ; seul l'affichage est retire.
+    # Cote Live la section « SORTIE » ne contenait que cette ligne : son titre part avec elle. Ridge et Snap y gardent des reglages qui n'ont PAS d'equivalent
+    # dans les reglages VJ (dossier PNG ; gain, tuning, images/s du trace) : leur section reste.
+    hidden = list(gui_gates.row_widgets(host, size_label)) if size_label is not None else []
+    host._render_size_row = hidden           # une ligne retiree de la grille ne se retrouve plus par `row_widgets` : on garde ses widgets (tests, grisages)
+    for w in hidden:
+        w.grid_remove()
+    if mode == "live":
+        for label in titles:
+            if str(label.cget("text")).upper() == "SORTIE":
+                label.grid_remove()
 
 
 def activate_mode(s, live, new: str) -> str | None:
@@ -1181,6 +1205,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     right_cv.configure(yscrollcommand=right_bar.set)
     right_cv.pack(side="left", fill="both", expand=True)
     right = tk.Frame(right_cv)
+    _RIGHT[0] = right
     right_item = right_cv.create_window((0, 0), window=right, anchor="nw")
 
     def right_fit(_e=None) -> None:
@@ -1211,7 +1236,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
               foreground=[("selected", OVERLAY_COLOR), ("active", a2w.GUI_FG)])
     notebook = ttk.Notebook(right)
     notebook.pack(fill="both", expand=True, pady=(6, 0))
-    skin.tab_bar(notebook, accent=OVERLAY_COLOR)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
+    skin.tab_bar(notebook, accent=OVERLAY_COLOR, lines=True)        # meme principe que la barre des reglages VJ (#420) : onglets de largeur egale, le choisi se colore en violet sans changer de taille
 
     def new_tab(title: str) -> tk.Frame:
         frame = tk.Frame(notebook)
@@ -1269,10 +1294,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         return label
 
     def add_section_title(z: Zone, title: str, color: str | None = None) -> None:
-        """Bandeau de section (meme style que les titres de la partie LIVE, en violet ; `color` : repere d'une autre partie, ex. le logo, #343)."""
+        """Bandeau de section a la couleur de sa zone (bleu cote LIVE, violet cote OVERLAY, #445) ; `color` : repere d'une autre partie, ex. le logo, #343."""
         band = tk.Label(z.parent, text=title.upper())
         band.grid(row=z.next_row(), column=z.label_col, columnspan=3, sticky="ew", padx=ROW_PADX)
-        style_band(band, a2w, color=color or OVERLAY_COLOR)
+        style_band(band, a2w, color=color)
 
     def add_separator(z: Zone, title: str | None = None, color: str | None = None) -> None:
         if title:
