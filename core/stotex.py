@@ -126,6 +126,18 @@ def front_uniforms(shape: str, origin: str, angle: float, curve: float, rough: f
                                                      ex * FRONT_NOISE_SPREAD, ey * FRONT_NOISE_SPREAD), direction)
 
 
+ERASE_SPEED_MIN = 0.05                 # garde-fou de la vitesse du front d'effacement (division)
+
+
+def erase_factor(age: float, pos: float, front: float, speed: float, width: float) -> float:
+    """Part de l'ANCIEN motif qui reste (1 = entier, 0 = efface) au pixel de position de front d'effacement `pos` : le front d'effacement traverse l'ecran
+    en `front / speed` secondes, et le bord s'efface sur `width x front` secondes (lissage). Meme formule que scene.frag (#456)."""
+    te = float(age) - _clamp(float(pos), 0.0, 1.0) * float(front) / max(float(speed), ERASE_SPEED_MIN)
+    w = max(float(width) * float(front), 1e-6)
+    x = _clamp(te / w, 0.0, 1.0)
+    return 1.0 - x * x * (3.0 - 2.0 * x)
+
+
 def wave_params(bass: float, mid: float, high: float, kick: float, react: float) -> tuple[float, float, float, float]:
     """(amplitude px, frequence rad/px, vitesse rad/s, demi-epaisseur px) des lignes de l'onde, pour 720 px de haut. Basses = amplitude, aigus = frequence
     d'ondulation, mediums = vitesse de defilement, kick = epaisseur des lignes ; `react` (reaction du fond) = 0 : lignes droites, immobiles au repos."""

@@ -71,6 +71,11 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "bg_sto_front_angle": (ui_name("auto.nf_front_angle"), 0.0, 360.0, "sinus", 211, False),
     "bg_sto_front_curve": (ui_name("auto.nf_front_curve"), 0.0, 1.0, "sinus", 223, False),
     "bg_sto_front_rough": (ui_name("auto.nf_front_rough"), 0.0, 1.0, "sinus", 227, False),
+    "bg_sto_erase_angle": (ui_name("auto.nf_erase_angle"), 0.0, 360.0, "sinus", 631, False),         # vague d'effacement (#456)
+    "bg_sto_erase_curve": (ui_name("auto.nf_erase_curve"), 0.0, 1.0, "sinus", 641, False),
+    "bg_sto_erase_rough": (ui_name("auto.nf_erase_rough"), 0.0, 1.0, "sinus", 643, False),
+    "bg_sto_erase_speed": (ui_name("auto.nf_erase_speed"), 0.3, 3.0, "sinus", 647, False),
+    "bg_sto_erase_width": (ui_name("auto.nf_erase_width"), 0.02, 0.5, "sinus", 653, False),
     "logo_x":           ("Position X", 0.0, 1.0, "sinus", 43, False),
     "logo_y":           ("Position Y", 0.0, 1.0, "sinus", 31, False),
     "logo_scale":       ("Size (image)", 0.05, 0.95, "sinus", 13, False),
@@ -171,7 +176,8 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "bg_rd_mask_size": (0.3, 0.7), "bg_rd_mask_angle": (0.0, 360.0), "bg_rd_mask_soft": (0.1, 0.8), "bg_rd_mask_drift": (0.1, 1.2), "bg_rd_dens_amount": (0.3, 0.9), "bg_rd_dens_reach": (0.2, 0.8),
     "bg_sto_size": (6.0, 20.0), "bg_sto_regular": (0.3, 1.0), "bg_sto_vary": (0.0, 0.8), "bg_sto_density": (0.3, 0.7), "bg_sto_soft": (0.0, 0.8), "bg_sto_rainbow": (0.0, 1.0),
     "bg_sto_border": (0.0, 6.0), "bg_sto_tex_scale": (0.6, 2.0), "bg_sto_tex_contrast": (0.3, 0.9), "bg_sto_front_angle": (0.0, 360.0),
-    "bg_sto_front_curve": (0.2, 0.9), "bg_sto_front_rough": (0.2, 0.9), "logo_x": (0.35, 0.65), "logo_y": (0.42, 0.58),
+    "bg_sto_front_curve": (0.2, 0.9), "bg_sto_front_rough": (0.2, 0.9), "bg_sto_erase_angle": (0.0, 360.0), "bg_sto_erase_curve": (0.2, 0.9),
+    "bg_sto_erase_rough": (0.2, 0.9), "bg_sto_erase_speed": (0.6, 2.5), "bg_sto_erase_width": (0.05, 0.4), "logo_x": (0.35, 0.65), "logo_y": (0.42, 0.58),
     "logo_scale": (0.30, 0.42), "text_scale": (0.12, 0.20), "logo_opacity": (0.6, 1.0), "logo_pulse": (0.05, 0.30), "logo_glow": (0.4, 1.5),
     "logo_glow_radius": (0.6, 1.6), "fx_int0": (0.4, 1.2), "fx_int1": (0.4, 1.3), "fx_int2": (0.3, 1.2), "fx_int3": (0.15, 1.0),
     "holo_intensity": (0.5, 1.8), "holo_reach": (0.8, 1.8), "holo_warp": (0.4, 1.6), "holo_dust": (0.4, 1.6), "holo_speed": (0.05, 0.4),
@@ -198,7 +204,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
 NON_AUTOMATABLE: dict[str, str] = {}
 for _key in ("bg_rd_drift", "bg_rd_dens_drift"):
     NON_AUTOMATABLE[_key] = "derive du motif ou de la densite : c'est deja un mouvement continu (decision du labyrinthe, #160 / #178)"
-for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "text_ola_on", "text_fill_on", "text_fill_clear", "holo_on", "melt_on", "cell_on", "bg_sto_invert", "bg_sto_tex_sync", "bg_rd_instant", "bg_rd_bud", "bg_rd_mask_invert", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap",):
+for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "text_ola_on", "text_fill_on", "text_fill_clear", "holo_on", "melt_on", "cell_on", "bg_sto_invert", "bg_sto_tex_sync", "bg_sto_erase", "bg_rd_instant", "bg_rd_bud", "bg_rd_mask_invert", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap",):
     NON_AUTOMATABLE[_key] = "interrupteur ou case a cocher (0 / 1) : une courbe ne ferait que battre"
 for _key in ("fx_int", "fxl_int",):
     NON_AUTOMATABLE[_key] = "liste d'un reglage par effet : chaque effet a deja sa courbe (fx_int0..4, fxl_int0..3)"

@@ -665,6 +665,14 @@ class Renderer:
             self._set(sp, "u_sto_front", f1)
             self._set(sp, "u_sto_front2", f2)
             self._set(sp, "u_sto_dir", fdir)
+            erase = float(p["bg_sto_erase"]) >= 0.5                                   # vague d'effacement (#456) : son propre front
+            self._set(sp, "u_sto_erase", (1.0 if erase else 0.0, min(max(float(p["bg_sto_erase_speed"]), 0.3), 3.0), min(max(float(p["bg_sto_erase_width"]), 0.02), 0.5), 0.0))
+            if erase:
+                e1, e2, edir = stotex.front_uniforms(str(p["bg_sto_erase_front"]), str(p["bg_sto_erase_origin"]), float(p["bg_sto_erase_angle"]),
+                                                      float(p["bg_sto_erase_curve"]), float(p["bg_sto_erase_rough"]), epoch, aspect)
+                self._set(sp, "u_sto_efront", e1)
+                self._set(sp, "u_sto_efront2", e2)
+                self._set(sp, "u_sto_edir", edir)
             tile.texture.use(5)
         else:
             self._sto_dummy.use(5)

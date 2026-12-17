@@ -14049,7 +14049,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 138 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
+    check(len(specs) == 143 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -14144,7 +14144,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 138, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 143, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -17442,8 +17442,8 @@ def check_params_schema() -> None:
           and d["bg_sto_density"] == 0.5 and d["bg_sto_invert"] == 0.0 and d["bg_sto_rainbow"] == 0.0,
           "stochastique: valeurs par defaut (tramage pur)")
     sto = [k for k in d if k.startswith("bg_sto_")]
-    check(len(sto) == 22 and all(k in gl.BG_KEYS for k in sto),
-          "stochastique: 22 reglages (douceur #223, bordure #219, paliers #222, texture #220 et front de la vague #249 compris), tous du fond (presets de fond, scenes)")
+    check(len(sto) == 30 and all(k in gl.BG_KEYS for k in sto),
+          "stochastique: 30 reglages (douceur #223, bordure #219, paliers #222, texture #220, front de la vague #249 et vague d'effacement #456 compris), tous du fond (presets de fond, scenes)")
     v = gl.coerce_params({"bg_palette": "stochastique", "bg_sto_size": 999, "bg_sto_field": "spirale"})
     check(v["bg_palette"] == "stochastique" and v["bg_sto_size"] == 60.0 and v["bg_sto_field"] == "noise",
           "stochastique: palette acceptee, taille bornee, champ inconnu ramene au defaut")
@@ -18980,6 +18980,27 @@ def check_bg_stochastic_tex() -> None:
         side = reveal(bg_sto_front="organic", bg_sto_front_origin="side", bg_sto_front_rough=0.5)
         check(light(side, reg(xx < 0.3 * W)) > 2 * max(light(side, reg(xx > 0.7 * W)), 0.01), "front: organique d'origine cote = la vague vient de la gauche")
         check(abs(reveal(bg_sto_front="circle") - reveal(bg_sto_front="circle")).max() == 0, "front: deterministe (meme reglage, meme image)")
+
+        # ---- vague d'effacement (#456) : un second front, plus rapide, efface l'ancien motif devant le front de dessin
+        def second_wave(**kw):
+            rr._sto_sweep = st_.SweepClock()
+            frames(1, **kw)
+            frames(1, dt=4.05, **kw)                           # une vague de plus : l'ancien motif existe (epoque 1)
+            return frames(1, dt=0.4, **kw)                     # le front de dessin (1,6 s) n'a fait qu'un quart de sa course
+        keep_old = second_wave()
+        erased = second_wave(bg_sto_erase=1.0, bg_sto_erase_speed=3.0, bg_sto_erase_width=0.02)
+        mid_band = reg((xx > 0.45 * W) & (xx < 0.65 * W))
+        l_keep, l_erased = light(keep_old, mid_band), light(erased, mid_band)
+        check(l_keep > 0.05 and l_erased < 0.3 * l_keep,
+              "vague d'effacement: son front, plus rapide, efface l'ancien motif devant le front de dessin (sans elle l'ancien motif reste)", f"{l_keep:.2f} -> {l_erased:.2f}")
+        check(abs(second_wave(bg_sto_erase=0.0, bg_sto_erase_speed=3.0) - keep_old).max() == 0, "vague d'effacement: coupee = image identique a avant")
+        check(light(erased, reg(xx < 0.1 * W)) > 0.05, "vague d'effacement: derriere le front de dessin le nouveau motif pousse normalement")
+        top_erase = second_wave(bg_sto_erase=1.0, bg_sto_erase_speed=3.0, bg_sto_erase_width=0.02, bg_sto_erase_angle=90.0)
+        band_b = reg((xx > 0.45 * W) & (xx < 0.65 * W) & (yy > 0.6 * H))
+        band_t = reg((xx > 0.45 * W) & (xx < 0.65 * W) & (yy < 0.3 * H))
+        check(light(keep_old, band_b) > 0.02 and light(top_erase, band_t) < 0.5 * max(light(keep_old, band_t), 1e-6) and abs(top_erase - erased).mean() > 0.5,
+              "vague d'effacement: ses reglages sont propres (direction 90 = du haut, sans toucher au front de dessin)",
+              f"{light(keep_old, band_t):.2f} -> {light(top_erase, band_t):.2f}")
     finally:
         tfx.TILE_SIZE, tfx.TILE_STEPS, tfm.tile_cache_path = keep
         shutil.rmtree(tmp, ignore_errors=True)
@@ -19005,6 +19026,17 @@ def check_front_pure() -> None:
 
     pts = [((i + 0.5) / 32.0, (j + 0.5) / 18.0) for j in range(18) for i in range(32)]
     check(st.FRONT_SHAPES == ("straight", "circle", "arc", "organic") and st.FRONT_ORIGINS == ("center", "side"), "front: formes droit / cercle / arc / organique, origines centre / cote")
+    # ---- vague d'effacement (#456) : part de l'ancien motif qui reste
+    e0, e1 = st.erase_factor(0.0, 0.5, 1.6, 1.0, 0.1), st.erase_factor(5.0, 0.5, 1.6, 1.0, 0.1)
+    ages = [st.erase_factor(a, 0.5, 1.6, 1.0, 0.3) for a in (0.0, 0.6, 0.9, 1.0, 2.0)]
+    check(e0 == 1.0 and e1 == 0.0 and all(a >= b for a, b in zip(ages, ages[1:])) and 0.0 < ages[2] < 1.0,
+          "effacement: l'ancien motif est entier avant le front, efface apres, et s'efface progressivement (lisse) au passage", str(ages))
+    check(st.erase_factor(0.5, 0.5, 1.6, 3.0, 0.1) < st.erase_factor(0.5, 0.5, 1.6, 1.0, 0.1) and st.erase_factor(0.5, 0.5, 1.6, 0.0, 0.1) == st.erase_factor(0.5, 0.5, 1.6, st.ERASE_SPEED_MIN, 0.1),
+          "effacement: un front plus rapide efface plus tot au meme endroit ; vitesse 0 bornee (jamais de division par zero)")
+    sharp = [st.erase_factor(0.80 + 0.001 * i, 0.5, 1.6, 1.0, 0.02) for i in range(0, 80, 8)]
+    soft = [st.erase_factor(0.80 + 0.001 * i, 0.5, 1.6, 1.0, 0.5) for i in range(0, 80, 8)]
+    check(sharp[0] > soft[0] - 1.0 and (sharp[0] - sharp[-1]) > (soft[0] - soft[-1]) + 0.2,
+          "effacement: la largeur regle la finesse du bord (net a 0,02, fondu a 0,5)", f"{sharp[0] - sharp[-1]:.2f} {soft[0] - soft[-1]:.2f}")
     # ---- droit : la formule d'avant (projection sur la direction, en coordonnees de l'image)
     def old(x, y, deg):
         a = math.radians(deg)
