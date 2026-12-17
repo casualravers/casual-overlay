@@ -1390,6 +1390,7 @@ def check_gui() -> None:
                     gui_masters_auto_steps(c, s, out)
                     gui_lot420_steps(c, s, out)
                     gui_lot441_steps(c, s, out)
+                    gui_lot398_steps(c, s, out)
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
@@ -1889,6 +1890,19 @@ def check_gui() -> None:
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
+    l398 = out.get("lot398_gui") or {}
+    check(l398.get("wired") == (True, True),
+          "cases a cocher (#398) : les sept cases de rendu ont leur automation (clic droit), les cases d'effets, halo, fonte et cellules n'en ont pas", str(l398.get("wired")))
+    check(l398.get("menu") == (True, True, True, True, True),
+          "case a cocher (#398) : clic droit > « Create automation... » ouvre l'editeur de courbe et active l'automation (moteur compris)", str(l398.get("menu")))
+    check(l398.get("border") == (True, True, True, True, True, True),
+          "case pilotee (#398) : bordure de 1 px a 1 px d'ecart de la case (haut, bas, gauche, droite), qui clignote (allumee puis eteinte)", str(l398.get("border")))
+    check(l398.get("follow") == (True, True),
+          "case pilotee (#398) : la case suit la valeur ecrite par le moteur (cochee, puis decochee)", str(l398.get("follow")))
+    check(l398.get("click") == (True, True, True, True),
+          "case pilotee (#398) : un clic coupe l'automation (moteur compris), la case prend l'etat demande, la bordure s'eteint", str(l398.get("click")))
+    check(l398.get("resume") == (True, True, True, True) and l398.get("cut") == (True, True, True) and l398.get("remove") == (True, True, True, True) and l398.get("layout") == (True, True),
+          "case a cocher (#398) : couper, reprendre (courbe gardee) et retirer par le clic droit ; la bordure est posee (place), la case garde sa place", str((l398.get("resume"), l398.get("cut"), l398.get("remove"), l398.get("layout"))))
     l4 = out.get("lot441_gui") or {}
     check(l4.get("sortie") == (True, True, True, True),
           "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
@@ -11429,6 +11443,124 @@ def gui_lot441_steps(c, s, out) -> None:
     out["lot441_gui"] = res
 
 
+def gui_lot398_steps(c, s, out) -> None:
+    """Automations des cases a cocher (#398) : les sept cases ont leur menu clic droit, les cases d'effets n'en ont pas, la bordure clignote a 1 px de la case,
+    la case suit le moteur, un clic coupe l'automation, creer / couper / reprendre / retirer."""
+    import tkinter as tk
+    import skin as _skin
+    from core import automation as _au
+    root, params, automation = c["root"], s.params, c["automation"]
+    res: dict = {}
+
+    def pump(n: int = 6) -> None:
+        for _ in range(n):
+            root.update()
+            time.sleep(0.02)
+
+    checks = {w._switch_auto_key: w for w in gg_walk(root) if w.winfo_class() == "Checkbutton" and getattr(w, "_switch_auto_key", None)}
+    res["wired"] = (set(checks) == set(_au.SWITCH_KEYS),
+                    not any(getattr(w, "_switch_auto_key", None) for w in gg_walk(root) if w.winfo_class() == "Checkbutton"
+                            and str(w.cget("text")) in ("Wobble", "Ripple", "Chroma", "Glitch", "Holo halo", "Acid melt", "Cells", "Radial chroma", "Shockwave")))
+    key = "text_ola_on"
+    check = checks.get(key)
+    if check is None:
+        out["lot398_gui"] = res
+        return
+    nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
+    nbk.select([nbk.tab(i, "text") for i in range(nbk.index("end"))].index("Logo"))
+    next(w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Texte").invoke()
+    pump(10)
+    enabled = automation.state[key]["enabled"]
+    var = next(v for v in (check.cget("variable"),) if v)
+    opened, menus = [], []
+    orig_open, orig_popup = automation.open_editor, tk.Menu.tk_popup
+    automation.open_editor = lambda k: opened.append(k)
+    tk.Menu.tk_popup = lambda self, x, y, entry="": menus.append(self)
+    try:
+        def labels(menu):
+            return [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) == "command"]
+
+        def right_click():
+            before = len(menus)
+            check.event_generate("<Button-3>", x=3, y=3)
+            pump(2)
+            return menus[-1] if len(menus) > before else None
+
+        def invoke(menu, label):
+            for i in range(menu.index("end") + 1):
+                if menu.type(i) == "command" and menu.entrycget(i, "label") == label:
+                    menu.invoke(i)
+                    pump(2)
+                    return True
+            return False
+
+        m = right_click()
+        first = labels(m) if m else None
+        ok_create = m is not None and invoke(m, "Create automation...")
+        res["menu"] = (first == ["Create automation..."], ok_create, opened == [key], bool(enabled.get()), bool(params["_automation"][key]["enabled"]))
+        # bordure : 4 traits, a 1 px d'ecart (1 px de vide) de la case, qui clignotent
+        border = _skin.SwitchBorder.__new__(_skin.SwitchBorder)
+        borders = [b for b in root.__dict__.get("_switch_borders", []) if b.check is check]
+        border = borders[0] if borders else None
+        geo = None
+        if border is not None:
+            border.lit = True
+            border.refresh()
+            pump(3)
+            cx, cy, cw, chh = check.winfo_rootx(), check.winfo_rooty(), check.winfo_width(), check.winfo_height()
+            top, bottom, left, right = border.edges
+            geo = (top.winfo_rooty() == cy - 2 and top.winfo_rootx() == cx - 2 and top.winfo_width() == cw + 4 and top.winfo_height() == 1,
+                   bottom.winfo_rooty() == cy + chh + 1 and left.winfo_rootx() == cx - 2 and left.winfo_height() == chh + 4,
+                   right.winfo_rootx() == cx + cw + 1 and right.winfo_height() == chh + 4,
+                   all(e.winfo_ismapped() for e in border.edges))
+            _skin.blink_step(root)
+            pump(2)
+            off = not any(e.winfo_ismapped() for e in border.edges)
+            _skin.blink_step(root)
+            pump(2)
+            geo = geo + (off, all(e.winfo_ismapped() for e in border.edges))
+        res["border"] = geo
+        # la case suit le moteur (le fil GL n'tourne pas : on ecrit la valeur comme lui)
+        results = []
+        for want in (1.0, 0.0):
+            params[key] = want
+            for _ in range(60):
+                pump(2)
+                if int(var.get() if hasattr(var, "get") else check.getvar(str(var))) == int(want):
+                    break
+            results.append(int(check.getvar(str(var))) == int(want))
+        res["follow"] = tuple(results)
+        # un clic sur la case pilotee coupe l'automation : etat demande = etat affiche, aucune lutte
+        before = int(check.getvar(str(var)))
+        check.event_generate("<Enter>", x=4, y=4)                  # le pointeur entre sur la case (le clic ne l'active qu'ainsi)
+        check.event_generate("<Button-1>", x=4, y=4)
+        check.event_generate("<ButtonRelease-1>", x=4, y=4)
+        pump(4)
+        res["click"] = (not enabled.get(), not params["_automation"][key]["enabled"], int(check.getvar(str(var))) == 1 - before, border is not None and not border.active
+                        and not any(e.winfo_ismapped() for e in border.edges))
+        # coupee mais deja creee : on la REPREND (la courbe est gardee), on peut aussi la retirer
+        m = right_click()
+        labs = labels(m) if m else []
+        resumed = m is not None and invoke(m, "Resume automation")
+        res["resume"] = ("Resume automation" in labs and "Remove automation" in labs, resumed, bool(enabled.get()), bool(params["_automation"][key]["enabled"]))
+        m = right_click()
+        labs_on = labels(m) if m else []
+        cut_ok = m is not None and invoke(m, "Cut automation")
+        res["cut"] = (labs_on[:2] == ["Edit automation...", "Cut automation"], cut_ok, not enabled.get())
+        m = right_click()
+        removed = m is not None and invoke(m, "Remove automation")
+        m = right_click()
+        res["remove"] = (removed, m is not None and labels(m) == ["Create automation..."], not enabled.get(),
+                         list(automation.state[key]["points"]) == list(_au.default_automation()[key]["points"]))
+        # une case pilotee ne bouge pas la mise en page : la bordure est posee, jamais empaquetee (la case garde sa place)
+        res["layout"] = (check.winfo_manager() in ("pack", "grid"), all(e.winfo_manager() in ("", "place") for e in (border.edges if border else [])))
+    finally:
+        automation.open_editor = orig_open
+        tk.Menu.tk_popup = orig_popup
+        enabled.set(False)
+    out["lot398_gui"] = res
+
+
 def gg_walk(widget):
     yield widget
     for ch in widget.winfo_children():
@@ -14212,6 +14344,18 @@ def check_automation_switches() -> None:
     # une ancienne sauvegarde (sans ces cases) se charge, une sauvegarde avec elles aussi
     old = au_.merge_automation({"bg_hue": {"enabled": False, "points": [0.5] * 12, "period": 10.0, "v": au_.CURVE_VERSION}})
     new = au_.merge_automation({"text_ola_on": {"enabled": True, "points": [1.0] * 6 + [0.0] * 6, "period": 9.0, "v": au_.CURVE_VERSION}})
+    from core import controls as ctl_
+    on_panic = {k for k in keys if k in ctl_.PANIC_RESET}
+    check(on_panic == set(ctl_.PANIC_SWITCH_AUTOMATIONS) and set(ctl_.PANIC_SWITCH_AUTOMATIONS) <= set(keys),
+          "la panique coupe l'automation de chaque case qu'elle remet a 0 (Letter wave, Letter fill) : sans cela le moteur la rallumerait", str(sorted(on_panic)))
+    pn = _copy.deepcopy(cp_.DEFAULT_PARAMS)
+    pn["_automation"] = au_.default_automation()
+    pn["_automation"]["text_ola_on"]["enabled"] = True
+    pn["_automation"]["bg_sto_invert"]["enabled"] = True
+    pn["text_ola_on"] = 1.0
+    changed = ctl_.panic(pn)
+    check(pn["text_ola_on"] == 0.0 and not pn["_automation"]["text_ola_on"]["enabled"] and pn["_automation"]["bg_sto_invert"]["enabled"] and "auto:text_ola_on" in changed,
+          "panique : Letter wave remise a 0 et son automation coupee ; une case que la panique ne touche pas (Invert) garde la sienne", str(changed[-3:]))
     check(all(k in old and not old[k]["enabled"] for k in keys) and new["text_ola_on"]["enabled"] and new["text_ola_on"]["period"] == 9.0,
           "une ancienne sauvegarde se charge (cases coupees), une sauvegarde avec une case automatisee la retrouve")
 

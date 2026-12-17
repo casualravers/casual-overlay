@@ -42,6 +42,7 @@ def install(c):
     a2w = c.a2w
     add_label = c.add_label
     add_section_title = c.add_section_title
+    add_switch_auto = c.add_switch_auto
     banner_live = c.banner_live
     bg_state = c.bg_state
     bind_param = c.bind_param
@@ -178,8 +179,10 @@ def install(c):
                 tooltip="Avec « Caler sur la mesure » : la vague repart toutes les N mesures, sur le temps 1.")
     sto_sync_var = tk.IntVar(value=int(float(params["bg_sto_tex_sync"]) >= 0.5))
     bind_param("bg_sto_tex_sync", sto_sync_var, float)
-    tk.Checkbutton(sto_box, text=ui_name("nf.sync_wave"), variable=sto_sync_var).grid(
-        row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    sto_sync_check = tk.Checkbutton(sto_box, text=ui_name("nf.sync_wave"), variable=sto_sync_var)
+    sto_sync_check.grid(row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(sto_sync_check, "Cale la vague du pavage sur la mesure (le temps 1)." + " Clic droit : creer une automation (la bordure clignote quand elle est active ; un clic sur la case la coupe).")
+    add_switch_auto(sto_sync_check, "bg_sto_tex_sync", sto_sync_var)
     # front de la vague du pavage (#249) : forme et direction propres (l'angle du degrade ne le fait plus pivoter)
     param_radio(sz, ui_name("nf.wave_front"), "bg_sto_front", (("Droit", "straight"), ("Cercle", "circle"), ("Arc", "arc"), ("Organique", "organic")),
                 tooltip="Forme du bord de la vague du pavage. Droit : une ligne. Cercle : un anneau qui grandit du centre. Arc : un bord courbe venu d'un cote. "
@@ -191,8 +194,10 @@ def install(c):
                 tooltip="Organique : la vague part du centre ou d'un cote (la direction).")
     sto_inv_var = tk.IntVar(value=int(float(params["bg_sto_invert"]) >= 0.5))
     bind_param("bg_sto_invert", sto_inv_var, float)
-    tk.Checkbutton(sto_box, text=ui_name("nf.invert"), variable=sto_inv_var).grid(
-        row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    sto_inv_check = tk.Checkbutton(sto_box, text=ui_name("nf.invert"), variable=sto_inv_var)
+    sto_inv_check.grid(row=sz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(sto_inv_check, "Inverse les deux couleurs du pavage (la couleur 2 sur la couleur 1)." + " Clic droit : creer une automation (la bordure clignote quand elle est active ; un clic sur la case la coupe).")
+    add_switch_auto(sto_inv_check, "bg_sto_invert", sto_inv_var)
 
     # ---- palette LABYRINTHE (reaction-diffusion) : ses reglages ne s'affichent que pour elle
     rd_box = tk.Frame(pattern_box)
@@ -212,8 +217,10 @@ def install(c):
                  "Part des kicks qui font naitre de nouvelles taches (100 % = chaque kick, 0 % = aucune : le motif grandit seul depuis ses bords).")
     rd_bud_var = tk.IntVar(value=int(float(params["bg_rd_bud"]) >= 0.5))
     bind_param("bg_rd_bud", rd_bud_var, float)
-    tk.Checkbutton(rd_box, text=ui_name("coral.only_against"), variable=rd_bud_var).grid(
-        row=rz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    rd_bud_check = tk.Checkbutton(rd_box, text=ui_name("coral.only_against"), variable=rd_bud_var)
+    rd_bud_check.grid(row=rz.next_row(), column=1, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(rd_bud_check, "Les nouvelles taches ne naissent que contre le motif existant." + " Clic droit : creer une automation (la bordure clignote quand elle est active ; un clic sur la case la coupe).")
+    add_switch_auto(rd_bud_check, "bg_rd_bud", rd_bud_var)
     param_slider(rz, ui_name("coral.drift"), "bg_rd_drift", 0.0, 1.0, 0.05, "Vitesse de deplacement des zones (formes et vides).")
     param_slider(rz, ui_name("coral.layer_thickness"), "bg_rd_layers", 0.0, 1.0, 0.05, "Couche 1 large dessous, couche 3 fine dessus.")
     param_slider(rz, ui_name("coral.smoothness"), "bg_rd_smooth", 0.0, 1.0, 0.05,
@@ -246,7 +253,10 @@ def install(c):
     mask_img.pack(side="left")                                       # width / height en pixels une fois l'image posee (garde la place vide)
     rd_mask_inv_var = tk.IntVar(value=int(float(params["bg_rd_mask_invert"]) >= 0.5))
     bind_param("bg_rd_mask_invert", rd_mask_inv_var, float)
-    tk.Checkbutton(mask_frame, text="Inverser", variable=rd_mask_inv_var).pack(side="left", padx=(10, 0))
+    rd_mask_inv_check = tk.Checkbutton(mask_frame, text="Inverser", variable=rd_mask_inv_var)
+    rd_mask_inv_check.pack(side="left", padx=(10, 0))
+    Tooltip(rd_mask_inv_check, "Inverse le masque : la matiere vit en dehors des zones." + " Clic droit : creer une automation (la bordure clignote quand elle est active ; un clic sur la case la coupe).")
+    add_switch_auto(rd_mask_inv_check, "bg_rd_mask_invert", rd_mask_inv_var)
     param_slider(rz, ui_name("coral.mask_zones"), "bg_rd_mask_count", 1, 8, 1, "Nombre de cercles, de bandes ou de periodes par hauteur d'image (finesse pour le bruit).")
     param_slider(rz, ui_name("coral.mask_size"), "bg_rd_mask_size", 0.1, 0.9, 0.05, "Part de l'image ou la matiere vit.")
     param_slider(rz, ui_name("coral.mask_angle"), "bg_rd_mask_angle", 0.0, 360.0, 5.0, "Rotation de la disposition (degres).")
