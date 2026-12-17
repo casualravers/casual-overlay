@@ -198,7 +198,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
 NON_AUTOMATABLE: dict[str, str] = {}
 for _key in ("bg_rd_drift", "bg_rd_dens_drift"):
     NON_AUTOMATABLE[_key] = "derive du motif ou de la densite : c'est deja un mouvement continu (decision du labyrinthe, #160 / #178)"
-for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "text_ola_on", "text_fill_on", "text_fill_clear", "holo_on", "melt_on", "cell_on", "bg_sto_invert", "bg_sto_tex_sync", "bg_rd_instant", "bg_rd_bud", "bg_rd_mask_invert", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap",):
+for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "holo_on", "melt_on", "cell_on", "bg_rd_instant", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap",):
     NON_AUTOMATABLE[_key] = "interrupteur ou case a cocher (0 / 1) : une courbe ne ferait que battre"
 for _key in ("fx_int", "fxl_int",):
     NON_AUTOMATABLE[_key] = "liste d'un reglage par effet : chaque effet a deja sa courbe (fx_int0..4, fxl_int0..3)"
@@ -224,6 +224,15 @@ for _key in ("master_w", "library_w", "rec_fps", "rec_delay_ms", "qr_size",):
 for _key in ("rg_bg_wobble", "rg_bg_ripple", "rg_bg_glitch", "rg_bg_chroma", "rg_bg_flash", "rg_bg_scroll", "rg_bg_sparkle", "rg_lg_wobble", "rg_lg_ripple", "rg_lg_glitch", "rg_lg_chroma", "rg_lg_pulse", "rg_lg_jitter", "rg_lg_glow", "rg_lg_holo", "rg_lg_holo_intensity", "rg_lg_holo_reach", "rg_lg_holo_warp", "rg_lg_holo_dust", "rg_lg_holo_speed", "rg_lg_holo_wobble", "rg_lg_melt", "rg_lg_cells", "rg_breath", "rg_hue",):
     NON_AUTOMATABLE[_key] = "dosage de routage : il se regle dans la table de routage, hors perimetre des automations"
 del _key
+# Cases a cocher de rendu automatisables (#398) : une courbe les allume (>= 50 %) et les eteint, le moteur n'ecrit jamais que 0.0 ou 1.0. Hors effets (leur
+# case a deja un curseur d'intensite), hors halo / fonte / cellules (leur curseur de profondeur les coupe), hors securite et materiel.
+SWITCH_KEYS = ("text_ola_on", "text_fill_on", "text_fill_clear", "bg_sto_invert", "bg_sto_tex_sync", "bg_rd_bud", "bg_rd_mask_invert")
+SWITCH_LABELS = {"text_ola_on": "Letter wave", "text_fill_on": "Letter fill", "text_fill_clear": "Transparent letters", "bg_sto_invert": "Invert (noise field)",
+                 "bg_sto_tex_sync": "Sync wave to bar", "bg_rd_bud": "Only against pattern", "bg_rd_mask_invert": "Invert mask"}
+for _key, _period in zip(SWITCH_KEYS, (9, 13, 11, 17, 15, 19, 21)):       # secondes : un cycle de quelques secondes (en mesures, la fenetre courbe prend le relais) ; pas de periode premiere ici, une case n'est qu'un 0 / 1
+    AUTOMATION_SPECS[_key] = (SWITCH_LABELS[_key], 0.0, 1.0, "carre", _period, False)      # creneau par defaut, coupee
+    DEFAULT_RANGES[_key] = (0.0, 1.0)
+del _key, _period
 # Effets complementaires (#429 a #432) : un curseur continu = une courbe (coupee par defaut) ; interrupteurs, entiers et durees = exclus avec leur raison (core/xfx.py)
 AUTOMATION_SPECS.update(xfx.automation_specs())
 DEFAULT_RANGES.update(xfx.default_ranges())
@@ -416,6 +425,14 @@ def set_fx_link(params: dict, linked: bool) -> None:
     params["fx_link"] = 1.0 if linked else 0.0
 
 
+def _write(params: dict, key: str, spec: tuple, fraction: float) -> None:
+    """Ecrit la valeur de la courbe (`fraction` 0..1 de la plage). Une case a cocher (`SWITCH_KEYS`, #398) ne prend que 0.0 ou 1.0 : coche des 50 %."""
+    if key in SWITCH_KEYS:
+        set_param(params, key, 1.0 if fraction >= 0.5 else 0.0)
+    else:
+        set_param(params, key, spec[1] + (spec[2] - spec[1]) * fraction)
+
+
 class AutomationEngine:
     """Applique les automations a `params` (fil de rendu, une fois par image). Une automation
     repart du debut de sa courbe chaque fois qu'elle est (re)activee ; `auto_master` = 0 fige
@@ -466,7 +483,7 @@ class AutomationEngine:
                 if frac is not None:
                     self.phase[key] = frac
                 v = envelope_value(points, frac) if frac is not None else float(points[-1])
-                set_param(params, key, spec[1] + (spec[2] - spec[1]) * self._modulate(v, entry, levels))
+                _write(params, key, spec, self._modulate(v, entry, levels))
                 continue
             if clock is not None and entry.get("unit") == "bars":
                 gate = entry.get("gate")
@@ -474,7 +491,7 @@ class AutomationEngine:
                 phase = cycle_phase(clock.b, bars, float(entry.get("offset", 0.0)), getattr(clock, "bpm", None))
                 self.phase[key] = phase
                 if gate:
-                    set_param(params, key, spec[1] + (spec[2] - spec[1]) * gate_value(phase, bars, float(gate["last"]), float(gate.get("low", 0.0)), float(gate.get("high", 1.0))))
+                    _write(params, key, spec, gate_value(phase, bars, float(gate["last"]), float(gate.get("low", 0.0)), float(gate.get("high", 1.0))))
                     if key in RIPPLE_KEYS:                # onde de choc programmee (#337) : elle part au front du creneau, une seule fois
                         self.gate_since[key] = gate_since(clock.b, bars, float(gate["last"]), float(entry.get("offset", 0.0)), getattr(clock, "bpm", None) or 120.0)
                     continue
@@ -485,7 +502,7 @@ class AutomationEngine:
             i0 = int(pos) % n
             frac = pos - int(pos)
             v = points[i0] + (points[(i0 + 1) % n] - points[i0]) * frac
-            set_param(params, key, spec[1] + (spec[2] - spec[1]) * self._modulate(v, entry, levels))
+            _write(params, key, spec, self._modulate(v, entry, levels))
 
     @staticmethod
     def _modulate(v: float, entry: dict, levels) -> float:

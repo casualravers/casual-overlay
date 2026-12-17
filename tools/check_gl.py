@@ -1390,6 +1390,7 @@ def check_gui() -> None:
                     gui_masters_auto_steps(c, s, out)
                     gui_lot420_steps(c, s, out)
                     gui_lot441_steps(c, s, out)
+                    gui_lot398_steps(c, s, out)
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
@@ -1889,6 +1890,19 @@ def check_gui() -> None:
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
+    l398 = out.get("lot398_gui") or {}
+    check(l398.get("wired") == (True, True),
+          "cases a cocher (#398) : les sept cases de rendu ont leur automation (clic droit), les cases d'effets, halo, fonte et cellules n'en ont pas", str(l398.get("wired")))
+    check(l398.get("menu") == (True, True, True, True, True),
+          "case a cocher (#398) : clic droit > « Create automation... » ouvre l'editeur de courbe et active l'automation (moteur compris)", str(l398.get("menu")))
+    check(l398.get("border") == (True, True, True, True, True, True),
+          "case pilotee (#398) : bordure de 1 px a 1 px d'ecart de la case (haut, bas, gauche, droite), qui clignote (allumee puis eteinte)", str(l398.get("border")))
+    check(l398.get("follow") == (True, True),
+          "case pilotee (#398) : la case suit la valeur ecrite par le moteur (cochee, puis decochee)", str(l398.get("follow")))
+    check(l398.get("click") == (True, True, True, True),
+          "case pilotee (#398) : un clic coupe l'automation (moteur compris), la case prend l'etat demande, la bordure s'eteint", str(l398.get("click")))
+    check(l398.get("resume") == (True, True, True, True) and l398.get("cut") == (True, True, True) and l398.get("remove") == (True, True, True, True) and l398.get("layout") == (True, True),
+          "case a cocher (#398) : couper, reprendre (courbe gardee) et retirer par le clic droit ; la bordure est posee (place), la case garde sa place", str((l398.get("resume"), l398.get("cut"), l398.get("remove"), l398.get("layout"))))
     l4 = out.get("lot441_gui") or {}
     check(l4.get("sortie") == (True, True, True, True),
           "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
@@ -11429,6 +11443,124 @@ def gui_lot441_steps(c, s, out) -> None:
     out["lot441_gui"] = res
 
 
+def gui_lot398_steps(c, s, out) -> None:
+    """Automations des cases a cocher (#398) : les sept cases ont leur menu clic droit, les cases d'effets n'en ont pas, la bordure clignote a 1 px de la case,
+    la case suit le moteur, un clic coupe l'automation, creer / couper / reprendre / retirer."""
+    import tkinter as tk
+    import skin as _skin
+    from core import automation as _au
+    root, params, automation = c["root"], s.params, c["automation"]
+    res: dict = {}
+
+    def pump(n: int = 6) -> None:
+        for _ in range(n):
+            root.update()
+            time.sleep(0.02)
+
+    checks = {w._switch_auto_key: w for w in gg_walk(root) if w.winfo_class() == "Checkbutton" and getattr(w, "_switch_auto_key", None)}
+    res["wired"] = (set(checks) == set(_au.SWITCH_KEYS),
+                    not any(getattr(w, "_switch_auto_key", None) for w in gg_walk(root) if w.winfo_class() == "Checkbutton"
+                            and str(w.cget("text")) in ("Wobble", "Ripple", "Chroma", "Glitch", "Holo halo", "Acid melt", "Cells", "Radial chroma", "Shockwave")))
+    key = "text_ola_on"
+    check = checks.get(key)
+    if check is None:
+        out["lot398_gui"] = res
+        return
+    nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
+    nbk.select([nbk.tab(i, "text") for i in range(nbk.index("end"))].index("Logo"))
+    next(w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Texte").invoke()
+    pump(10)
+    enabled = automation.state[key]["enabled"]
+    var = next(v for v in (check.cget("variable"),) if v)
+    opened, menus = [], []
+    orig_open, orig_popup = automation.open_editor, tk.Menu.tk_popup
+    automation.open_editor = lambda k: opened.append(k)
+    tk.Menu.tk_popup = lambda self, x, y, entry="": menus.append(self)
+    try:
+        def labels(menu):
+            return [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) == "command"]
+
+        def right_click():
+            before = len(menus)
+            check.event_generate("<Button-3>", x=3, y=3)
+            pump(2)
+            return menus[-1] if len(menus) > before else None
+
+        def invoke(menu, label):
+            for i in range(menu.index("end") + 1):
+                if menu.type(i) == "command" and menu.entrycget(i, "label") == label:
+                    menu.invoke(i)
+                    pump(2)
+                    return True
+            return False
+
+        m = right_click()
+        first = labels(m) if m else None
+        ok_create = m is not None and invoke(m, "Create automation...")
+        res["menu"] = (first == ["Create automation..."], ok_create, opened == [key], bool(enabled.get()), bool(params["_automation"][key]["enabled"]))
+        # bordure : 4 traits, a 1 px d'ecart (1 px de vide) de la case, qui clignotent
+        border = _skin.SwitchBorder.__new__(_skin.SwitchBorder)
+        borders = [b for b in root.__dict__.get("_switch_borders", []) if b.check is check]
+        border = borders[0] if borders else None
+        geo = None
+        if border is not None:
+            border.lit = True
+            border.refresh()
+            pump(3)
+            cx, cy, cw, chh = check.winfo_rootx(), check.winfo_rooty(), check.winfo_width(), check.winfo_height()
+            top, bottom, left, right = border.edges
+            geo = (top.winfo_rooty() == cy - 2 and top.winfo_rootx() == cx - 2 and top.winfo_width() == cw + 4 and top.winfo_height() == 1,
+                   bottom.winfo_rooty() == cy + chh + 1 and left.winfo_rootx() == cx - 2 and left.winfo_height() == chh + 4,
+                   right.winfo_rootx() == cx + cw + 1 and right.winfo_height() == chh + 4,
+                   all(e.winfo_ismapped() for e in border.edges))
+            _skin.blink_step(root)
+            pump(2)
+            off = not any(e.winfo_ismapped() for e in border.edges)
+            _skin.blink_step(root)
+            pump(2)
+            geo = geo + (off, all(e.winfo_ismapped() for e in border.edges))
+        res["border"] = geo
+        # la case suit le moteur (le fil GL n'tourne pas : on ecrit la valeur comme lui)
+        results = []
+        for want in (1.0, 0.0):
+            params[key] = want
+            for _ in range(60):
+                pump(2)
+                if int(var.get() if hasattr(var, "get") else check.getvar(str(var))) == int(want):
+                    break
+            results.append(int(check.getvar(str(var))) == int(want))
+        res["follow"] = tuple(results)
+        # un clic sur la case pilotee coupe l'automation : etat demande = etat affiche, aucune lutte
+        before = int(check.getvar(str(var)))
+        check.event_generate("<Enter>", x=4, y=4)                  # le pointeur entre sur la case (le clic ne l'active qu'ainsi)
+        check.event_generate("<Button-1>", x=4, y=4)
+        check.event_generate("<ButtonRelease-1>", x=4, y=4)
+        pump(4)
+        res["click"] = (not enabled.get(), not params["_automation"][key]["enabled"], int(check.getvar(str(var))) == 1 - before, border is not None and not border.active
+                        and not any(e.winfo_ismapped() for e in border.edges))
+        # coupee mais deja creee : on la REPREND (la courbe est gardee), on peut aussi la retirer
+        m = right_click()
+        labs = labels(m) if m else []
+        resumed = m is not None and invoke(m, "Resume automation")
+        res["resume"] = ("Resume automation" in labs and "Remove automation" in labs, resumed, bool(enabled.get()), bool(params["_automation"][key]["enabled"]))
+        m = right_click()
+        labs_on = labels(m) if m else []
+        cut_ok = m is not None and invoke(m, "Cut automation")
+        res["cut"] = (labs_on[:2] == ["Edit automation...", "Cut automation"], cut_ok, not enabled.get())
+        m = right_click()
+        removed = m is not None and invoke(m, "Remove automation")
+        m = right_click()
+        res["remove"] = (removed, m is not None and labels(m) == ["Create automation..."], not enabled.get(),
+                         list(automation.state[key]["points"]) == list(_au.default_automation()[key]["points"]))
+        # une case pilotee ne bouge pas la mise en page : la bordure est posee, jamais empaquetee (la case garde sa place)
+        res["layout"] = (check.winfo_manager() in ("pack", "grid"), all(e.winfo_manager() in ("", "place") for e in (border.edges if border else [])))
+    finally:
+        automation.open_editor = orig_open
+        tk.Menu.tk_popup = orig_popup
+        enabled.set(False)
+    out["lot398_gui"] = res
+
+
 def gg_walk(widget):
     yield widget
     for ch in widget.winfo_children():
@@ -14049,7 +14181,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 138 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
+    check(len(specs) == 145 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -14077,13 +14209,14 @@ def check_automation() -> None:
     engine, p = gl.AutomationEngine(), fresh()
     for key in specs:
         p["_automation"][key]["enabled"] = True
+    from core.automation import SWITCH_KEYS as switch_keys
     worst, prev, inside = 0.0, {}, True
     for i in range(36000):
         engine.step(p, 10.0 + i / 60.0)
         for key, spec in specs.items():
             v = gl.get_param(p, key)
             inside &= spec[1] - 1e-9 <= v <= spec[2] + 1e-9
-            if key in prev:
+            if key in prev and key not in switch_keys:           # une case (#398) passe de 0 a 1 d'un coup : c'est son role
                 worst = max(worst, abs(v - prev[key]) / (spec[2] - spec[1]))
             prev[key] = v
     check(inside, "10 min de simulation: toutes les valeurs restent dans leur plage")
@@ -14144,12 +14277,88 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 138, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 145, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
     check("comp_cx" in non and "comp_cy" in non and "comp_cx" not in specs and "comp_cy" not in specs,
           "Centre X / Y (#328) n'ont plus de curseur : plus de courbe, exclus avec leur raison (le moteur les lit toujours)")
+
+
+def check_automation_switches() -> None:
+    """Cases a cocher automatisables (#398, pur) : la liste, les exclusions, le seuil a 50 %, les creneaux, l'ancienne sauvegarde."""
+    print("-- automations des cases a cocher : liste, seuil a 50 %, creneaux (pur)")
+    import copy as _copy
+    import types as _types
+    from core import automation as au_
+    from core import params as cp_
+    from core import params_schema as ps_
+    keys = au_.SWITCH_KEYS
+    specs, non = au_.AUTOMATION_SPECS, au_.NON_AUTOMATABLE
+    check(set(keys) == {"text_ola_on", "text_fill_on", "text_fill_clear", "bg_sto_invert", "bg_sto_tex_sync", "bg_rd_bud", "bg_rd_mask_invert"}
+          and all(k in specs and k not in non and k in ps_.BY_KEY for k in keys),
+          "sept cases de rendu hors effets sont automatisables (Letter wave, Letter fill, Lettres transparentes, Invert, Sync wave, Only against pattern, Invert mask)", str(keys))
+    excluded = ("fx_on", "fxl_on", "noise_fx", "holo_on", "melt_on", "cell_on", "strobe_on", "sched_on", "qr_on", "spout_on", "rec_clips", "remote_on", "doodle_on", "auto_master")
+    check(all(k in non and k not in specs for k in excluded) and all(on in non for on in __import__("core.xfx", fromlist=["x"]).ON_KEYS),
+          "cases d'effets (Wobble..., Extra FX), halo / fonte / cellules, strobe, materiel et modes automatiques restent exclus avec leur raison")
+    default = au_.default_automation()
+    check(not any(default[k]["enabled"] for k in keys) and all(len(default[k]["points"]) == au_.AUTOMATION_POINTS for k in keys)
+          and all(default[k]["points"][0] == 1.0 and default[k]["points"][-1] == 0.0 for k in keys),
+          "par defaut : coupees (rien ne bouge tout seul), creneau de depart (moitie haute puis moitie basse)")
+    check(all(5 <= specs[k][4] <= 30 for k in keys), "la periode de depart d'une case est de quelques secondes (la courbe se voit tout de suite)")
+
+    def run(key: str, points, now: float = 1.0, **entry_extra):
+        params = _copy.deepcopy(cp_.DEFAULT_PARAMS)
+        params["_automation"] = au_.default_automation()
+        params[key] = 0.5                                     # valeur de depart : ni 0 ni 1, pour voir si le moteur l'ecrase
+        e = params["_automation"][key]
+        e["enabled"], e["points"] = True, list(points)
+        e.update(entry_extra)
+        eng = au_.AutomationEngine()
+        eng.step(params, 0.0)
+        eng.step(params, now, clock=entry_extra.pop("_clock", None))
+        return params[key]
+
+    # seuil a 50 % : jamais de valeur intermediaire
+    got = {v: run("text_ola_on", [v] * 12) for v in (0.0, 0.2, 0.49, 0.4999, 0.5, 0.51, 0.8, 1.0)}
+    check(all(x in (0.0, 1.0) for x in got.values()) and [got[v] for v in (0.0, 0.2, 0.49, 0.4999)] == [0.0] * 4 and [got[v] for v in (0.5, 0.51, 0.8, 1.0)] == [1.0] * 4,
+          "le moteur n'ecrit que 0.0 ou 1.0 : sous 50 % eteinte, des 50 % cochee (valeurs 0, 0,2, 0,49, 0,4999 | 0,5, 0,51, 0,8, 1)", str(got))
+    params = _copy.deepcopy(cp_.DEFAULT_PARAMS)
+    params["_automation"] = au_.default_automation()
+    params["text_fill_on"] = 0.5
+    eng = au_.AutomationEngine()
+    eng.step(params, 0.0)
+    eng.step(params, 5.0)
+    check(params["text_fill_on"] == 0.5, "une automation coupee ne touche pas a la case")
+    params["_automation"]["text_fill_on"]["enabled"] = True
+    seen = set()
+    for i in range(240):
+        eng.step(params, 5.0 + i * 0.37)
+        seen.add(params["text_fill_on"])
+    check(seen == {0.0, 1.0}, "la courbe en creneau allume et eteint la case : seulement 0.0 et 1.0 sur 240 images", str(sorted(seen)))
+    # en mesures, creneau de fin de phrase (#266) : le dernier temps d'une phrase de 4 mesures
+    clk = lambda b: _types.SimpleNamespace(b=b, bpm=120.0)
+    gate = {"phrase": 4, "last": 0.25, "low": 0.0, "high": 1.0}
+    inside = run("bg_sto_invert", [0.0] * 12, unit="bars", bars=4.0, gate=gate, _clock=clk(15.5))
+    outside = run("bg_sto_invert", [0.0] * 12, unit="bars", bars=4.0, gate=gate, _clock=clk(2.0))
+    check(inside == 1.0 and outside == 0.0, "en mesures, creneau « dernier temps de chaque phrase de 4 » : coche sur ce temps, eteinte ailleurs", f"{inside} {outside}")
+    # une ancienne sauvegarde (sans ces cases) se charge, une sauvegarde avec elles aussi
+    old = au_.merge_automation({"bg_hue": {"enabled": False, "points": [0.5] * 12, "period": 10.0, "v": au_.CURVE_VERSION}})
+    new = au_.merge_automation({"text_ola_on": {"enabled": True, "points": [1.0] * 6 + [0.0] * 6, "period": 9.0, "v": au_.CURVE_VERSION}})
+    from core import controls as ctl_
+    on_panic = {k for k in keys if k in ctl_.PANIC_RESET}
+    check(on_panic == set(ctl_.PANIC_SWITCH_AUTOMATIONS) and set(ctl_.PANIC_SWITCH_AUTOMATIONS) <= set(keys),
+          "la panique coupe l'automation de chaque case qu'elle remet a 0 (Letter wave, Letter fill) : sans cela le moteur la rallumerait", str(sorted(on_panic)))
+    pn = _copy.deepcopy(cp_.DEFAULT_PARAMS)
+    pn["_automation"] = au_.default_automation()
+    pn["_automation"]["text_ola_on"]["enabled"] = True
+    pn["_automation"]["bg_sto_invert"]["enabled"] = True
+    pn["text_ola_on"] = 1.0
+    changed = ctl_.panic(pn)
+    check(pn["text_ola_on"] == 0.0 and not pn["_automation"]["text_ola_on"]["enabled"] and pn["_automation"]["bg_sto_invert"]["enabled"] and "auto:text_ola_on" in changed,
+          "panique : Letter wave remise a 0 et son automation coupee ; une case que la panique ne touche pas (Invert) garde la sienne", str(changed[-3:]))
+    check(all(k in old and not old[k]["enabled"] for k in keys) and new["text_ola_on"]["enabled"] and new["text_ola_on"]["period"] == 9.0,
+          "une ancienne sauvegarde se charge (cases coupees), une sauvegarde avec une case automatisee la retrouve")
 
 
 def check_xfx_pure() -> None:
@@ -14341,7 +14550,7 @@ def check_automation_plage() -> None:
     sliders.setdefault(_xf.REACT_KEY, (0.0, 1.0))
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
     lists = [k for k in au_.AUTOMATION_SPECS if k.startswith(("fx_int", "fxl_int"))]
-    check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists)
+    check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists and k not in au_.SWITCH_KEYS)          # les cases (#398) n'ont pas de curseur
           and all(au_.AUTOMATION_SPECS[k][1:3] == (0.0, 2.0) for k in lists),
           "plages: chaque courbe couvre toute la plage de son curseur (bas de l'editeur = 0 %, haut = 100 %)", str(off[:3]))
     check(au_.AUTOMATION_SPECS["bg_rd_void"][1:3] == (0.0, 1.0), "plages: le Vide du labyrinthe va de 0 a 1")
@@ -19063,8 +19272,8 @@ def check_front_pure() -> None:
           "stochastique (#338): chaque curseur numerique a son automation, toutes COUPEES par defaut (l'angle du front ne tourne pas tout seul)")
     from core import params_schema as ps_
     check(all(sp_[k][1:3] == (ps_.BY_KEY[k].lo, ps_.BY_KEY[k].hi) for k in sto_auto if k in sp_)
-          and not any(k in sp_ for k in ("bg_sto_tex_every", "bg_sto_field", "bg_sto_invert", "bg_sto_tex_sync")),
-          "stochastique (#338): la plage de la courbe = celle du curseur ; pas d'automation pour les choix, interrupteurs ni l'intervalle des vagues")
+          and not any(k in sp_ for k in ("bg_sto_tex_every", "bg_sto_field")) and all(k in sp_ for k in ("bg_sto_invert", "bg_sto_tex_sync")),
+          "stochastique (#338, #398): la plage de la courbe = celle du curseur ; pas d'automation pour les choix ni l'intervalle des vagues ; les cases Invert et Sync wave ont la leur (#398)")
 
 
 def check_stotex() -> None:
@@ -22368,7 +22577,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches")
 
 
 SUITE = (
@@ -22383,7 +22592,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_xfx_rendu",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python

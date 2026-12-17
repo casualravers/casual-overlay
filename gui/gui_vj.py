@@ -18,7 +18,7 @@ from core import recording as core_rec
 from core import scenes
 from core import sessionlog
 from core import symetrie
-from core.controls import MASTER_AUTOMATION_KEYS
+from core.controls import MASTER_AUTOMATION_KEYS, PANIC_CUT_AUTOMATIONS
 from pathlib import Path
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
@@ -1373,7 +1373,7 @@ def install(c):
         """PANIQUE : coupe effets, strobe, montee, composition, teinte, mode silence ; masters remis a 100 % ; le VJ se met en pause et le
         verrou saute (la main est rendue). Les medias, le fond et le logo ne sont pas touches."""
         changed = gl.panic(params)
-        for key in MASTER_AUTOMATION_KEYS:                 # (#378) le ~ de l'editeur l'emporte sur params (recopie toutes les 200 ms) : on le coupe aussi
+        for key in PANIC_CUT_AUTOMATIONS:                  # (#378, #398) le ~ de l'editeur l'emporte sur params (recopie toutes les 200 ms) : on le coupe aussi (masters et cases)
             try:
                 automation.state[key]["enabled"].set(False)
             except (tk.TclError, KeyError):

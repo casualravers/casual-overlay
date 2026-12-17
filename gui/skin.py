@@ -1104,6 +1104,93 @@ def tab_bar(nb: ttk.Notebook, accent: str | None = None, lines: bool = False) ->
     nb.bind("<Map>", sync, add="+")
     return bar
 
+# ------------------------------------------------------------------------------- bordure d'une case pilotee par une automation (#398)
+SWITCH_BLINK_MS = 500           # une phase allumee, une phase eteinte : environ 1 Hz de clignotement
+
+
+class SwitchBorder:
+    """Bordure d'1 px a 1 px d'ecart de la case, qui clignote tant que l'automation de la case est active (#398). Quatre traits `place` autour de
+    la case (pas de cadre qui l'enveloppe : rien ne bouge dans la mise en page). Les traits vivent dans le plus proche ancetre qui deborde de la case
+    d'au moins 2 px de chaque cote (sinon ils seraient rognes) ; ils sont crees a la premiere activation, quand la case est affichee. Un seul minuteur
+    par fenetre (`start_blink`) fait clignoter toutes les bordures ensemble."""
+
+    GAP = 1                      # pixels vides entre la case et le trait
+
+    def __init__(self, check: tk.Misc, color: str):
+        self.check, self.color = check, color
+        self.active, self.lit = False, True
+        self.edges: list[tk.Frame] = []
+        root = check.winfo_toplevel()
+        root.__dict__.setdefault("_switch_borders", []).append(self)
+        start_blink(root)
+
+    def set_active(self, active: bool) -> None:
+        self.active = bool(active)
+        self.lit = True
+        self.refresh()
+
+    def _host(self) -> tk.Misc:
+        """Le conteneur des traits : le plus haut ancetre avant la page, le canevas ou la fenetre (la page d'un onglet, la colonne). Il deborde de la case de
+        plusieurs pixels (les marges des lignes) et il suit le defilement de son contenu : les traits sont rognes avec lui, jamais au-dessus d'un voisin."""
+        node = self.check.master
+        while True:
+            parent = getattr(node, "master", None)
+            if parent is None or parent.winfo_class() in ("TNotebook", "Canvas", "Toplevel", "Tk"):
+                return node
+            node = parent
+
+    def _build(self) -> None:
+        host = self._host()
+        self.edges = [tk.Frame(host, bg=self.color, bd=0, highlightthickness=0) for _ in range(4)]
+
+    def refresh(self) -> None:
+        show = self.active and self.lit and self.check.winfo_ismapped()
+        if show and not self.edges:
+            self._build()
+        d = self.GAP + 1                     # ecart total du bord de la case a l'exterieur du trait : 1 px de vide + 1 px de trait
+        places = (
+            dict(x=-d, y=-d, relwidth=1.0, width=2 * d, height=1),                      # haut
+            dict(x=-d, rely=1.0, y=d - 1, relwidth=1.0, width=2 * d, height=1),         # bas
+            dict(x=-d, y=-d, relheight=1.0, height=2 * d, width=1),                     # gauche
+            dict(relx=1.0, x=d - 1, y=-d, relheight=1.0, height=2 * d, width=1),        # droite
+        )
+        for edge, opts in zip(self.edges, places):
+            if show:
+                edge.place(in_=self.check, bordermode="outside", **opts)      # mesure depuis le bord EXTERIEUR de la case (sa bordure interne ne decale rien)
+                edge.lift()
+            else:
+                edge.place_forget()
+
+
+def start_blink(root: tk.Misc) -> None:
+    """Un minuteur par fenetre : il fait passer toutes ses bordures de case de allumee a eteinte (`SWITCH_BLINK_MS`) et s'arrete avec la fenetre."""
+    if root.__dict__.get("_switch_blink"):
+        return
+    root._switch_blink = True
+
+    def tick() -> None:
+        try:
+            if not root.winfo_exists():
+                return
+            blink_step(root)
+            root.after(SWITCH_BLINK_MS, tick)
+        except tk.TclError:
+            pass
+
+    root.after(SWITCH_BLINK_MS, tick)
+
+
+def blink_step(root: tk.Misc) -> None:
+    """Un pas de clignotement (aussi appele par les tests) : chaque bordure active change de phase."""
+    for border in root.__dict__.get("_switch_borders", []):
+        if border.active:
+            border.lit = not border.lit
+            try:
+                border.refresh()
+            except tk.TclError:
+                pass
+
+
 def apply(root: tk.Misc) -> int:
     """Habille `root` et tous ses descendants. Rend le nombre de widgets habilles."""
     install()
