@@ -23386,7 +23386,7 @@ FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandi
 SCREEN_MIN = (1500, 900)
 SCREEN_DEPENDENT = ("fenetre large", "fenetre moyenne", "retour a une grande fenetre", "fenetre sous 700 px", "le bouton agrandit la fenetre",
                     "reduire rend sa taille d'origine", "bibliotheque a gauche du set", "une poignee sur son bord droit l'etire", "une poignee sur le bord gauche de l'espace de controle",
-                    "la bande des touches garde au moins 300 px")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
+                    "la bande des touches garde au moins 300 px", "poignee LIVE | OVERLAY (#487)")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
 
 
 def drop_screen_dependent() -> None:
