@@ -1270,15 +1270,34 @@ def check_gui() -> None:
             s.scene_requests.put(7)
             sc["poll"]()
             out["sc_f8"] = sc["msg"].get()
-            sc["start_adding"]()
-            sc["entry_var"].set("Scene C")
-            sc["new_from_entry"]()
+            asks = []                                          # « + Scene » (#490) : la modale de sauvegarde de scene, remplacee par une reponse toute faite
+
+            def ask_for(scene_name, fond="", overlay="", a2w_name=""):
+                def ask(defaults, fond_ok, validate, a2w_mode=None, **kw):
+                    names = {"fond": fond, "overlay": overlay, "a2w": a2w_name, "scene": scene_name}
+                    err = validate(names)
+                    asks.append((dict(defaults), fond_ok, a2w_mode, kw.get("title"), kw.get("focus"), err))
+                    return None if err else names
+                return ask
+            sc["ui"]["ask_keep"] = ask_for("Scene C")
+            sc["new_scene"]()
             out["sc_names"] = sbook.names()
-            sc["entry_var"].set("scene a")
-            sc["start_adding"]()
-            sc["entry_var"].set("scene a")
-            sc["new_from_entry"]()
-            out["sc_dup"] = (sc["msg"].get(), sbook.names())
+            sc["ui"]["ask_keep"] = ask_for("scene a")
+            sc["new_scene"]()
+            out["sc_dup"] = (asks[-1][-1] or "", sbook.names())
+            out["sc_ask"] = (asks[0][0].get("scene"), asks[0][3], asks[0][4], asks[0][5])
+            ov_before = c["overlay_var"].get()
+            c["overlay_var"].set("Mon overlay")                # un preset overlay est choisi : le champ en est prerempli
+            sc["ui"]["ask_keep"] = ask_for("Scene D", overlay="Mon overlay")                # laisse tel quel : la scene cite le preset, rien n'est reecrit
+            sc["new_scene"]()
+            same_ = (asks[-1][0].get("overlay"), "Mon overlay" in c["overlay_presets"]["book"].all(), sbook.get("Scene D")["presets"].get("overlay"))
+            sc["ui"]["ask_keep"] = ask_for("Scene E", overlay="Overlay neuf")              # autre nom : l'etat actuel est enregistre sous ce preset, la scene le cite
+            sc["new_scene"]()
+            out["sc_presets"] = (same_, ("Overlay neuf" in c["overlay_presets"]["book"].all(), sbook.get("Scene E")["presets"].get("overlay")))
+            c["overlay_var"].set(ov_before)
+            c["overlay_presets"]["book"].delete("Overlay neuf")
+            sc["delete"]("Scene D")
+            sc["delete"]("Scene E")
             params["holo_intensity"] = 1.7
             sc["capture"]("Scene A")
             out["sc_update"] = (sbook.names()[0], sbook.get("Scene A")["overlay"]["holo_intensity"])
@@ -1582,6 +1601,10 @@ def check_gui() -> None:
           "scenes: F1 / F2 (file de demandes du fil GL) appliquent la scene de ce rang", str((out.get("sc_f1"), out.get("sc_f2"))))
     check("aucune scene" in out.get("sc_f8", ""), "scenes: F8 sans scene = message, rien ne casse")
     check(out.get("sc_names") == ["Scene A", "Scene B", "Scene C"], "scenes (GUI): nouvelle scene depuis la barre", str(out.get("sc_names")))
+    check(out.get("sc_ask", (None,))[0] == "Scene 3" and out["sc_ask"][1:] == ("Nouvelle scene", "scene", None),
+          "scenes (GUI): « + Scene » ouvre la modale « Nouvelle scene » avec un nom libre (Scene N) et le curseur sur le champ Scene (#490)", str(out.get("sc_ask")))
+    check(out.get("sc_presets") == (("Mon overlay", False, "Mon overlay"), (True, "Overlay neuf")),
+          "scenes (GUI): « + Scene » prerempli le preset overlay choisi ; laisse tel quel il n'est pas reecrit, change il enregistre l'etat sous le nouveau nom (#490)", str(out.get("sc_presets")))
     dm = out.get("sc_dup", ("", []))
     check("existe deja" in dm[0] and len(dm[1]) == 3, "scenes (GUI): un nom deja pris est refuse", str(dm))
     check(out.get("sc_update") == ("Scene A", 1.7), "scenes (GUI): mettre a jour garde le rang", str(out.get("sc_update")))

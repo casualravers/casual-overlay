@@ -21,7 +21,6 @@ def install(c):
     after = c.after
     apply_entry = c.apply_entry
     ask_delete_set = c.ask_delete_set
-    cancel_adding = c.cancel_adding
     console_window = c.console_window
     current_index = c.current_index
     do_panic = c.do_panic
@@ -29,7 +28,7 @@ def install(c):
     fill_entry_menu = c.fill_entry_menu
     help_window = c.help_window
     import_set_now = c.import_set_now
-    new_scene_from_entry = c.new_scene_from_entry
+    new_scene_dialog = c.new_scene_dialog
     new_set_dialog = c.new_set_dialog
     proj_text = c.proj_text
     proj_ui = c.proj_ui
@@ -42,14 +41,12 @@ def install(c):
     s = c.s
     scene_bar = c.scene_bar
     scene_book = c.scene_book
-    scene_entry_var = c.scene_entry_var
     scene_msg = c.scene_msg
     scene_state = c.scene_state
     scene_top = c.scene_top
     set_expanded = c.set_expanded
     set_vj_option = c.set_vj_option
     stage_ref = c.stage_ref
-    start_adding = c.start_adding
     switch_set = c.switch_set
     toggle_projection = c.toggle_projection
     toggle_scene_lock = c.toggle_scene_lock
@@ -232,31 +229,13 @@ def install(c):
         Tooltip(set_btn, "Set = un enchainement de scenes (les memes scenes peuvent servir dans plusieurs sets, chacune avec son "
                          "propre media). Changer de set change la rangee, F1..F9 et le VJ (qui redemarre). "
                          "Exporter / importer : un seul fichier a partager.")
-        if scene_state["adding"]:
-            entry = tk.Entry(scene_bar, textvariable=scene_entry_var, width=16)
-            entry.pack(side="left", padx=(6, 2), pady=5)
-            entry.bind("<Return>", new_scene_from_entry)
-            entry.bind("<Escape>", cancel_adding)
-            entry.focus_set()
-            entry.select_range(0, "end")
-            tk.Button(scene_bar, text="Enregistrer", command=new_scene_from_entry, padx=8).pack(side="left", padx=2)
-            tk.Button(scene_bar, text="Annuler", command=cancel_adding, padx=8).pack(side="left", padx=2)
-        else:
-            add = tk.Menubutton(scene_bar, text="+ Scene \u25be", relief="flat", bd=0, padx=10, pady=3, cursor="hand2",
-                                bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, activebackground=a2w.GUI_BG,
-                                activeforeground=SCENE_COLOR, font=("Segoe UI", 9, "bold"))
-            add.pack(side="left", padx=6, pady=5)
-            add_menu = tk.Menu(add, tearoff=0)
-            add_menu.add_command(label="Nouvelle scene depuis l'etat actuel...", command=start_adding)
-            library = scene_book.names()
-            if library:
-                add_menu.add_separator()
-                for name in library:
-                    add_menu.add_command(label=f"Ajouter au set : {name}", command=lambda n=name: add_entry_now(n))
-            add["menu"] = add_menu
-            Tooltip(add, "Nouvelle scene = l'etat actuel (fond audio2wave ou motif genere + overlay), ajoute au set. "
-                         "Ou ajoute au set une scene deja enregistree (autant de fois que tu veux, par exemple avec un autre "
-                         "media). Reglages a part des presets : retouche d'abord ce que tu veux.")
+        # « + Scene » (#490) : un simple bouton (largeur fixe : rien ne bouge) qui ouvre la modale de sauvegarde de scene
+        add = tk.Button(scene_bar, text="+ Scene", width=8, relief="flat", bd=0, padx=10, pady=3, cursor="hand2",
+                        bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, activebackground=a2w.GUI_BG,
+                        activeforeground=SCENE_COLOR, font=("Segoe UI", 9, "bold"), command=new_scene_dialog)
+        add.pack(side="left", padx=6, pady=5)
+        Tooltip(add, "Nouvelle scene = l'etat actuel (fond audio2wave ou motif genere + overlay), ajoute au set. La fenetre propose les noms des presets "
+                     "choisis et celui de la scene. Pour ajouter une scene deja enregistree : la bibliotheque du panneau etendu (double-clic ou glisser-deposer).")
         # Touches des scenes : une bande qui defile (molette, fleches, ou « ◀ ▶ »), posee EN DERNIER avec expand : elle prend la place
         # que les autres boutons laissent, et un set de 40 scenes ne repousse plus rien hors de la barre.
         strip_bg = a2w.GUI_PANEL_BG

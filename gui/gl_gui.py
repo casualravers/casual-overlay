@@ -535,18 +535,20 @@ def choice_dialog(parent, title: str, text: str, buttons: list[str]) -> str | No
     return answer[0]
 
 
-def keep_dialog(parent, defaults: dict, fond_ok: bool, validate, a2w_mode: str | None = None) -> dict | None:
+def keep_dialog(parent, defaults: dict, fond_ok: bool, validate, a2w_mode: str | None = None, title: str = "Garder ce tirage",
+                intro: str = "Enregistre ce tirage. Laisse un champ vide pour ne pas l'enregistrer.", focus: str | None = None) -> dict | None:
     """Modale « Garder ce tirage » : les noms du preset de fond, du preset overlay, du preset audio2wave (seulement si le fond du
     tirage est un visuel audio2wave : `a2w_mode` = son mode) et de la scene, un champ vide = ne pas l'enregistrer.
-    `validate(noms)` rend un message d'erreur (la fenetre reste ouverte) ou None. Rend `{"fond", "overlay", "a2w", "scene"}` ou None."""
+    `validate(noms)` rend un message d'erreur (la fenetre reste ouverte) ou None. Rend `{"fond", "overlay", "a2w", "scene"}` ou None.
+    `title`, `intro` et `focus` (le champ qui prend le curseur) servent aussi a « + Scene » (#490)."""
     import audio2wave as a2w
     top = tk.Toplevel(parent)
-    top.title("Garder ce tirage")
+    top.title(title)
     top.configure(bg=a2w.GUI_BG)
     top.transient(parent.winfo_toplevel())
     top.resizable(False, False)
     answer: list = [None]
-    tk.Label(top, text="Enregistre ce tirage. Laisse un champ vide pour ne pas l'enregistrer.", bg=a2w.GUI_BG, fg=a2w.GUI_FG,
+    tk.Label(top, text=intro, bg=a2w.GUI_BG, fg=a2w.GUI_FG,
              justify="left", padx=18, pady=12).pack(anchor="w")
     form = tk.Frame(top, bg=a2w.GUI_BG)
     form.pack(padx=18)
@@ -585,7 +587,7 @@ def keep_dialog(parent, defaults: dict, fond_ok: bool, validate, a2w_mode: str |
     top.bind("<Escape>", lambda _e: top.destroy())
     top.bind("<Return>", ok)
     skin.apply(top)
-    first = entries["fond"] if fond_ok else entries["overlay"]
+    first = entries.get(focus) or (entries["fond"] if fond_ok else entries["overlay"])
     first.focus_set()
     try:
         top.grab_set()
@@ -1937,7 +1939,6 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     scene_msg_label.bind("<Button-1>", hide_scene_msg)
     scene_msg.trace_add("write", show_scene_msg)
     scene_state = {"adding": False}
-    scene_entry_var = tk.StringVar(value="")
 
     def apply_values(values: dict) -> None:
         values = dict(values)
@@ -2015,7 +2016,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if panel["ctrl"] is not None:
             panel["ctrl"].commit_pending()          # leurs champs de fichier / texte (video de Snap...) et leur redemarrage differe
 
-    def capture_scene_now(name: str) -> None:
+    def capture_scene_now(name: str, presets: dict | None = None, extra: str = "") -> None:
         flush_pending_inputs()
         sync_automation_now()
         overrides = None
@@ -2024,7 +2025,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             overrides = capture_live_overrides()
             if overrides is None:
                 note = " (reglages du panneau audio2wave non retenus)"
-        shown = {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}      # « No preset » n'est pas un nom (#451)
+        shown = presets if presets is not None else {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}      # « No preset » n'est pas un nom (#451)
         scene = scenes.capture_scene(name, params, s.mode, overrides, presets=shown)
         if float(params.get("scene_auto_folder", 1.0)) >= 0.5 and scene_book.get(scene["name"]) is None:
             scene["name"] = scenes.auto_name(scene["name"], scene)       # nouvelle scene sans dossier : rangee par type de fond (#241) ; une mise a jour ne bouge pas
@@ -2032,7 +2033,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         scene_book.put(scene)                          # nouvelle : bibliotheque + fin du set actif ; sinon mise a jour partout
         s.active_scene = scene["name"]
         s.active_entry = current_index(scene_book.rows())
-        scene_msg.set(f"Scene '{name}' enregistree" + note)
+        scene_msg.set(f"Scene '{name}' enregistree" + note + extra)
         refresh_scene_bar()
         panel_ops.request_preview(scene["name"])      # apercu = ce qu'on voit a l'ecran au moment de l'enregistrement
 
@@ -2491,25 +2492,73 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             else:
                 scene_msg.set(f"F{index + 1}: aucune scene a ce rang")
 
-    def new_scene_from_entry(_evt=None) -> None:
-        name = scene_entry_var.get().strip()[:scenes.MAX_NAME]
-        if not name:
-            scene_msg.set("Donne un nom a la scene")
-            return
-        if scene_book.index_of(name) is not None:
-            scene_msg.set(f"'{name}' existe deja dans la bibliotheque : '+ Scene' > Ajouter, ou clic droit > Mettre a jour")
-            return
-        scene_state["adding"] = False
-        capture_scene_now(name)
-        refresh_scene_bar()
+    def new_scene_dialog() -> None:
+        """« + Scene » (#490) : la modale de sauvegarde de scene (celle de « Garder ce tirage »). Les champs sont preremplis avec ce qui est choisi
+        (preset fond, preset overlay, preset d'audio2wave du panneau courant) et un nom de scene libre. Un preset laisse tel quel n'est PAS reecrit (la
+        scene le cite deja) ; un autre nom enregistre l'etat actuel sous un nouveau preset ; vide = rien. La scene est ajoutee au set comme avant."""
+        flush_pending_inputs()
+        sync_automation_now()
+        a2w_mode = s.mode if params["bg_mode"] not in ("pattern", "video") else None          # fond audio2wave : son reglage va dans son propre preset
+        shown = {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}
+        a2w_now = ""
+        if a2w_mode and panel["ctrl"] is not None:
+            try:
+                a2w_now = str(panel["ctrl"].widgets["preset_menu"].cget("text")).strip()       # le menu d'audio2wave affiche le preset choisi
+            except (KeyError, tk.TclError):
+                a2w_now = ""
+        defaults = {"fond": shown["fond"] if a2w_mode is None else "", "overlay": shown["overlay"], "a2w": a2w_now,
+                    "scene": scenes.unique_name(f"Scene {len(scene_book.names()) + 1}", scene_book.names())}
 
-    def start_adding() -> None:
-        scene_state["adding"] = True
-        scene_entry_var.set(scenes.unique_name(f"Scene {len(scene_book.names()) + 1}", scene_book.names()))
-        refresh_scene_bar()
+        def cleaned(names: dict) -> dict:
+            return {k: (names.get(k) or "").strip()[:scenes.MAX_NAME] for k in ("fond", "overlay", "a2w", "scene")}
 
-    def cancel_adding(_evt=None) -> None:
-        scene_state["adding"] = False
+        def check(names: dict) -> str | None:
+            names = cleaned(names)
+            if not names["scene"]:
+                return "Donne un nom a la scene"
+            if scene_book.index_of(names["scene"]) is not None:
+                return f"scene '{names['scene']}' existe deja : choisis un autre nom"
+            try:
+                a2w_taken = list(mode_store(live, s.mode).all())
+            except Exception:
+                a2w_taken = []
+            for key, taken, label in (("fond", gl.BACKGROUND_BOOK.names(), "preset de fond"), ("overlay", gl.OVERLAY_BOOK.names(), "preset overlay"),
+                                      ("a2w", a2w_taken, f"preset {s.mode} d'audio2wave")):
+                name = names[key]
+                if not name or name == defaults[key]:
+                    continue                                              # vide, ou inchange : la scene cite deja ce preset
+                if name.lower() == "default" or name.lower() in (x.lower() for x in taken):
+                    return f"{label} '{name}' existe deja : choisis un autre nom"
+            return None
+
+        names = scene_ui["ask_keep"](defaults, a2w_mode is None, check, a2w_mode, title="Nouvelle scene",
+                                     intro="Enregistre l'etat actuel. Laisse un preset vide pour ne pas l'enregistrer.", focus="scene")
+        if names is None:
+            return
+        names = cleaned(names)
+        new = {k: v for k, v in names.items() if k != "scene" and v and v != defaults[k]}
+        final, saved = dict(shown), []
+        if new:
+            import preset_registry
+            if "a2w" in new:
+                stored = save_live_preset(preset_registry.normalize_name(new["a2w"]) or new["a2w"])
+                if stored is None:
+                    scene_msg.set(f"Preset {s.mode} d'audio2wave non enregistre : leur panneau l'a refuse (rien n'a ete ecrit)")
+                    return
+                saved.append(f"preset {s.mode} '{stored}'")
+            if "fond" in new or "overlay" in new:
+                snap = scenes.capture_scene(names["scene"], params, s.mode, None, presets=shown)           # l'etat actuel, comme la scene
+                if "fond" in new:
+                    gl.BACKGROUND_BOOK.save(new["fond"], json.loads(json.dumps(snap["fond"])))
+                    bg_presets["refresh"]()
+                    final["fond"] = new["fond"]
+                    saved.append(f"preset fond '{new['fond']}'")
+                if "overlay" in new:
+                    gl.OVERLAY_BOOK.save(new["overlay"], json.loads(json.dumps(snap["overlay"])))
+                    overlay_presets["refresh"]()
+                    final["overlay"] = new["overlay"]
+                    saved.append(f"preset overlay '{new['overlay']}'")
+        capture_scene_now(names["scene"], presets=final, extra=(" + " + ", ".join(saved)) if saved else "")
         refresh_scene_bar()
 
     # ---- SETS : un enchainement de scenes (de la bibliotheque) enregistre sous un nom, exportable / importable.
@@ -2717,7 +2766,6 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         after=after,
         apply_entry=apply_entry,
         ask_delete_set=ask_delete_set,
-        cancel_adding=cancel_adding,
         console_window=console_window,
         current_index=current_index,
         do_panic=do_panic,
@@ -2725,7 +2773,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         fill_entry_menu=fill_entry_menu,
         help_window=help_window,
         import_set_now=import_set_now,
-        new_scene_from_entry=new_scene_from_entry,
+        new_scene_dialog=new_scene_dialog,
         new_set_dialog=new_set_dialog,
         proj_text=proj_text,
         proj_ui=proj_ui,
@@ -2738,14 +2786,12 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         s=s,
         scene_bar=scene_bar,
         scene_book=scene_book,
-        scene_entry_var=scene_entry_var,
         scene_msg=scene_msg,
         scene_state=scene_state,
         scene_top=scene_top,
         set_expanded=set_expanded,
         set_vj_option=set_vj_option,
         stage_ref=stage_ref,
-        start_adding=start_adding,
         switch_set=switch_set,
         toggle_projection=toggle_projection,
         toggle_scene_lock=toggle_scene_lock,
@@ -3039,8 +3085,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "random": {"draw": random_draw, "draw_now": random_draw_now, "keep": random_keep, "save": random_save, "check": random_keep_check, "bank": random_bank,
                        "option": set_random_option, "state": rnd},
             "scenes": {"capture": capture_scene_now, "apply": apply_scene, "apply_entry": apply_entry, "delete": delete_scene_now,
-                       "poll": poll_scene_requests, "msg": scene_msg, "start_adding": start_adding, "entry_var": scene_entry_var,
-                       "new_from_entry": new_scene_from_entry, "switch_set": switch_set, "create_set": create_set,
+                       "poll": poll_scene_requests, "msg": scene_msg, "new_scene": new_scene_dialog,
+                       "switch_set": switch_set, "create_set": create_set,
                        "rename_set": rename_set_now, "delete_set": delete_set_now, "export": export_set_now,
                        "import": import_set_now, "ui": scene_ui, "expand": set_expanded, "panel": scene_panel, "refresh_panel": refresh_scene_panel, "panel_state": panel_state,
                        "drop": drop_media, "a2w_clear": a2w_clear, "bg_clear": bg_clear, "add_random": add_random_scene, "add_random5": add_random_scenes, "duplicate": duplicate_last_scene, "flush": flush_pending_inputs, "dnd": dnd, "entry_vj": set_entry_vj, "rename_scene": rename_scene_now,
