@@ -1944,7 +1944,7 @@ def check_gui() -> None:
           "ascenseurs (#425) : invisibles au repos, visibles quand la souris est dans leur colonne, ils attendent avant de s'effacer, et rien ne se decale", str(lt.get("scrollbars")))
     check(lt.get("radios") == (True, True, True, True, True, True, True, True),
           "radios en boutons segmentes (#421, #461) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine, le choix actif garde le fond des autres (seuls le texte et l'icone se colorent)", str(lt.get("radios")))
-    check(lt.get("chips") == (True, True, True, True, True, True),
+    check(lt.get("chips") == (True,) * 7,
           "pastilles de couleur (#422) : rondes, taille fixe, un clic ouvre le selecteur et change la couleur, une couleur vide dessine un anneau creux", str(lt.get("chips")))
     check(lt.get("logo_tab") == (True, True, True, True, True, True),
           "onglet Logo (#426) : Text 1 et Text 2 sur une meme ligne, section Advanced fermee (planning et police), l'ouvrir ne decale rien au-dessus", str(lt.get("logo_tab")))
@@ -11367,6 +11367,10 @@ def gui_lot420_steps(c, s, out) -> None:
     empty = _skin.ColorChip(root, "")
     empty_ok = empty.itemcget(empty._disc, "fill") == ""
     border_ok = empty.itemcget(empty._disc, "width") in ("2", "2.0") and bool(chips) and all(w.itemcget(w._disc, "width") in ("2", "2.0") for w in chips)      # #452 : bordure de 2 px partout
+    chip_ring = chips[0].itemcget(chips[0]._disc, "outline") if chips else ""
+    lum = lambda h_: sum(w_ * (((c_ / 255.0) / 12.92) if (c_ / 255.0) <= 0.03928 else (((c_ / 255.0) + 0.055) / 1.055) ** 2.4) for w_, c_ in zip((0.2126, 0.7152, 0.0722), _th.hex_to_rgb(h_)))
+    contrast = (lum(chip_ring) + 0.05) / (lum(_th.PANEL) + 0.05) if chip_ring else 0.0
+    ring_ok = bool(chip_ring) and chip_ring.lower() == _th.CHIP_BORDER.lower() and lum(chip_ring) < lum(_th.MUTED) and contrast >= 1.5           # #475 : plus foncee que MUTED, contraste >= 1,5 avec le fond
     empty.destroy()
     if chip is not None:
         old = params["bg_color1"]
@@ -11381,7 +11385,7 @@ def gui_lot420_steps(c, s, out) -> None:
             pump(3)
         finally:
             _cc.askcolor = asked
-        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2, border_ok)
+        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2, border_ok, ring_ok)
     # ---- #426 : onglet Logo : Text 1 et Text 2 cote a cote, section « Advanced » fermee
     import gui_logo as _gl
     ov.select(names.index("Logo"))

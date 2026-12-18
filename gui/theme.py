@@ -76,3 +76,6 @@ def lighten(color: str, t: float = 0.14) -> str:
 
 def darken(color: str, t: float = 0.14) -> str:
     return mix(color, "#000000", t)
+
+
+CHIP_BORDER = darken(MUTED, 0.25)       # bordure des pastilles de couleur (#452, #475) : environ 25 % plus foncee que le gris neutre, encore visible sur le fond du panneau
