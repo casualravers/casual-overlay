@@ -36,7 +36,8 @@ def _set_icon(handle) -> bool:
             return False
         with PIL_Image.open(path) as im:
             base = im.convert("RGBA")
-        glfw.set_window_icon(handle, [base.resize((n, n), PIL_Image.LANCZOS) for n in appicon.GLFW_SIZES])
+        images = [base.resize((n, n), PIL_Image.LANCZOS) for n in appicon.GLFW_SIZES]
+        glfw.set_window_icon(handle, len(images), images)
         return True
     except Exception:
         return False
