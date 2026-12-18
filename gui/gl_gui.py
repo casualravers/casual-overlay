@@ -1027,7 +1027,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     page_canvas.grid(row=1, column=0, sticky="nsew")
     page = tk.Frame(page_canvas)
     page_item = page_canvas.create_window((0, 0), window=page, anchor="nw")
-    layout = {"name": "wide", "wide_need": 0, "settled": False}
+    layout = {"name": "wide", "wide_need": 0, "settled": False, "live_extra": 0}      # live_extra : largeur donnee en plus a LIVE par la poignee (#487)
 
     def on_switch(new_mode: str) -> None:
         root.after(30, lambda: request_mode(new_mode))     # hors du callback du bouton qu'on va detruire
@@ -1129,10 +1129,13 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         # largeur naturelle ; sans cela la colonne OVERLAY glissait a chaque changement de mode). Elle ne fait que grandir, une fois par mode.
         w = max(host.winfo_reqwidth(), pattern_holder.winfo_reqwidth(), layout.get("live_w", 0))
         layout["live_w"] = w
+        extra = int(layout.get("live_extra", 0)) if layout["name"] == "wide" else 0      # #487 : la poignee entre LIVE et OVERLAY donne de la largeur a LIVE (jamais en mise en page empilee)
         if layout["name"] == "wide":                # l'ascenseur du panneau apparait selon le mode : sa place est comptee, la colonne OVERLAY ne glisse pas
-            page.columnconfigure(0, minsize=w + vbar.winfo_reqwidth() + 6)
+            page.columnconfigure(0, minsize=w + vbar.winfo_reqwidth() + 6 + extra)
         h = active_panel().winfo_reqheight()
-        canvas.configure(width=w, height=min(host.winfo_reqheight(), cap_now()), scrollregion=(0, 0, w, h))
+        canvas.configure(width=w + extra, height=min(host.winfo_reqheight(), cap_now()), scrollregion=(0, 0, w + extra, h))
+        for item in (host_item, pattern_item):
+            canvas.itemconfigure(item, width=(w + extra) if extra else 0)             # 0 = largeur voulue du panneau ; sinon le panneau prend la largeur donnee
         update_scrollbar()
 
     def swap_live_panel() -> None:
@@ -1287,7 +1290,57 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 live_status["text"] = msg            # affiche dans la ligne de statut d'audio2wave
 
     # ------------------------------------------------------ 3. nos panneaux, a droite
-    separator = tk.Frame(page, bg=theme.SEPARATOR, width=2)     # frontiere LIVE | OVERLAY (mise en page cote a cote) : un trait neutre et fin (#424)
+    grip = tk.Frame(page, width=2 + 2 * (ROW_PADX + 4), bg=a2w.GUI_BG, cursor="sb_h_double_arrow", highlightthickness=0)      # #487 : zone de prise de la frontiere (la meme largeur que le trait et ses marges)
+    separator = tk.Frame(page, bg=theme.SEPARATOR, width=2, cursor="sb_h_double_arrow")     # frontiere LIVE | OVERLAY (mise en page cote a cote) : un trait neutre et fin (#424), au-dessus de sa zone de prise
+    grip_drag: dict = {}
+
+    def live_extra_max() -> int:
+        """Largeur que la poignee peut donner a LIVE : ce que la page a en plus de sa largeur naturelle cote a cote."""
+        return max(0, page_canvas.winfo_width() - int(layout.get("wide_need", 0)))
+
+    def set_live_extra(value: int, save: bool = False) -> None:
+        value = max(0, min(int(value), live_extra_max()))
+        if save:
+            params["live_extra_w"] = value            # le choix de l'utilisateur est retenu meme si la fenetre le borne un moment (elle retrouve sa valeur en s'agrandissant)
+        if value != layout.get("live_extra", 0):
+            layout["live_extra"] = value
+            fit()
+
+    def apply_grip() -> None:
+        grip_drag["job"] = None
+        if "want" in grip_drag:
+            set_live_extra(grip_drag["want"], save=True)
+
+    def grip_press(e) -> None:
+        grip_drag.update(x=e.x_root, extra=int(layout.get("live_extra", 0)), max=live_extra_max(), job=None)
+
+    def grip_move(e) -> None:
+        if "x" not in grip_drag:
+            return
+        grip_drag["want"] = max(0, min(grip_drag["extra"] + e.x_root - grip_drag["x"], grip_drag["max"]))
+        if not grip_drag.get("job"):                # un seul redimensionnement par passage de la boucle d'evenements : pas de scintillement
+            grip_drag["job"] = root.after_idle(apply_grip)
+        separator.configure(bg=a2w.GUI_ACCENT)
+
+    def grip_release(_e=None) -> None:
+        if "want" in grip_drag:
+            set_live_extra(grip_drag["want"], save=True)
+        grip_drag.clear()
+        try:
+            separator.configure(bg=theme.SEPARATOR)
+        except tk.TclError:
+            pass
+
+    def grip_reset(_e=None) -> None:
+        grip_drag.clear()
+        set_live_extra(0, save=True)                 # double-clic : retour a la repartition par defaut
+
+    for _w in (grip, separator):
+        _w.bind("<ButtonPress-1>", grip_press)
+        _w.bind("<B1-Motion>", grip_move)
+        _w.bind("<ButtonRelease-1>", grip_release)
+        _w.bind("<Double-Button-1>", grip_reset)
+    Tooltip(grip, "Glisse vers la gauche ou la droite pour partager la largeur entre LIVE et OVERLAY. Double-clic : repartition par defaut.")
     # Partie OVERLAY: les presets restent toujours visibles en haut, le reste est range en ONGLETS (Effets,
     # Logo, Aura...). Une seule colonne de reglages a la fois: la fenetre fait environ la moitie de la
     # hauteur qu'avec des colonnes empilees (qui depassait la hauteur d'un ecran des qu'un bloc s'ouvrait).
@@ -2964,7 +3017,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if layout["name"] == name and live_wrap.winfo_manager():
             return
         layout["name"] = name
-        for w in (banner_live, banner_overlay, live_wrap, separator, right_wrap):
+        for w in (banner_live, banner_overlay, live_wrap, grip, separator, right_wrap):
             w.grid_forget()
         for i in range(4):
             page.rowconfigure(i, weight=0)
@@ -2974,6 +3027,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             banner_live.grid(row=0, column=0, sticky="ew", padx=(6, 0), pady=(8, 2))
             banner_overlay.grid(row=0, column=2, sticky="ew", padx=(0, 10), pady=(8, 2))
             live_wrap.grid(row=1, column=0, sticky="nsw", padx=(6, 0))
+            grip.grid(row=0, column=1, rowspan=2, sticky="ns")
             separator.grid(row=0, column=1, rowspan=2, sticky="ns", padx=ROW_PADX + 4)      # #450 : du haut de la page (les bandeaux compris) jusqu'en bas, sans vide au-dessus
             right_wrap.grid(row=1, column=2, sticky="nsew", padx=(0, 10))
             page.rowconfigure(1, weight=1)
@@ -3004,6 +3058,11 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             # Tant que la fenetre n'a pas pris sa taille (premiers instants), une largeur transitoire plus etroite que la
             # taille voulue ne doit pas faire passer en mise en page empilee.
             set_layout("wide" if (w >= layout["wide_need"] or not layout["settled"]) else "stack")
+            if layout["settled"] and layout["name"] == "wide" and not grip_drag:
+                try:                                  # #487 : la repartition retenue, bornee a la place disponible (retrouvee quand la fenetre s'agrandit)
+                    set_live_extra(int(float(params.get("live_extra_w", 0))))
+                except (TypeError, ValueError):
+                    pass
             if layout["name"] != before:
                 root.after_idle(on_page_config)          # les tailles voulues ont change: on recalcule la hauteur de la page
         if want_h > h + 1 and w > 50 and layout["name"] != "wide":
@@ -3139,6 +3198,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
             "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
             "live_wrap": live_wrap, "right_panel": right_wrap, "overlay_var": overlay_var,
+            "live_grip": {"widget": grip, "press": grip_press, "move": grip_move, "release": grip_release, "reset": grip_reset, "extra": lambda: layout.get("live_extra", 0), "max": live_extra_max},
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,
             "save_overlay_preset": save_overlay_preset, "update_overlay_preset": update_overlay_preset,
             "overlay_store": overlay_store, "preset_msg": preset_msg, "overlay_menu": overlay_menu,

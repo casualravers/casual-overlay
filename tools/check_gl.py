@@ -1429,6 +1429,7 @@ def check_gui() -> None:
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
+                    gui_live_grip_steps(c, s, out)
                     gui_lib_btn_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
@@ -1717,6 +1718,9 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    lg_ = out.get("live_grip", {})
+    check(lg_.get("drag") == (True,) * 8 and lg_.get("reset") == (True,) * 3 and lg_.get("restore") == (True, True),
+          "poignee LIVE | OVERLAY (#487) : glisser donne la largeur a LIVE (OVERLAY prend le reste, la fenetre garde sa largeur), bornee a la place libre ; double-clic = defaut ; le reglage est retenu et borne", str(lg_))
     check(out.get("x_radio_icons", (False,))[:3] == (True, True, True), "radios (#461): chaque choix non chiffre a sa mini-icone, tous les radios sont en gras (comme les boutons de mode)", str(out.get("x_radio_icons")))
     check(all(out.get("x_win_icon", (False,))), "icone (#465): la fenetre de reglages porte l'icone de l'appli (barre de titre et barre des taches)", str(out.get("x_win_icon")))
     check(all(out.get("x_no_save_label", (False,))), "barres de presets (#489): plus aucun libelle « Sauvegarder sous » affiche dans la fenetre", str(out.get("x_no_save_label")))
@@ -11266,6 +11270,60 @@ def gui_rec_steps(c, s, out) -> None:
     ui["rec_dir_var"].set(saved["rec_dir"])
     nb.select(0)
     root.update()
+
+
+def gui_live_grip_steps(c, s, out) -> None:
+    """#487 : la frontiere LIVE | OVERLAY est une poignee. Glisser donne de la largeur a LIVE (OVERLAY prend le reste, la fenetre garde sa largeur), borne a la place
+    libre, un seul redimensionnement par passage de la boucle ; le double-clic revient a la repartition par defaut ; le choix est un reglage de salle retrouve."""
+    from types import SimpleNamespace as NS
+    root, g, lw, rp, params = c["root"], c["live_grip"], c["live_wrap"], c["right_panel"], s.params
+    geo0 = root.geometry()
+    root.geometry("1900x900")
+    for _ in range(8):
+        root.update()
+        time.sleep(0.05)
+
+    def widths():
+        return (lw.winfo_width(), rp.winfo_width(), root.winfo_width())
+
+    def pump():
+        for _ in range(3):
+            root.update()
+            time.sleep(0.03)
+    res = {}
+    mx, w0 = g["max"](), widths()
+    g["press"](NS(x_root=1000))
+    g["move"](NS(x_root=1100))
+    pump()
+    w1, e1 = widths(), g["extra"]()
+    g["move"](NS(x_root=1000 + 10 ** 5))
+    pump()
+    e2 = g["extra"]()
+    g["move"](NS(x_root=-10 ** 5))
+    pump()
+    e3 = g["extra"]()
+    g["move"](NS(x_root=1100))
+    pump()
+    g["release"](NS(x_root=1100))
+    e4, saved = g["extra"](), params.get("live_extra_w")
+    res["drag"] = (mx >= 150, e1 == 100, w1[0] - w0[0] == 100, w0[1] - w1[1] == 100, w1[2] == w0[2], e2 == mx, e3 == 0, e4 == 100 and saved == 100)
+    g["reset"]()
+    pump()
+    w5 = widths()
+    res["reset"] = (g["extra"]() == 0, w5 == w0, params.get("live_extra_w") == 0)
+    params["live_extra_w"] = 80                                # reglage retenu : retrouve a la prochaine mise en page (et borne a la place libre)
+    root.geometry("1901x900")
+    pump()
+    back = g["extra"]()
+    params["live_extra_w"] = 10 ** 6                           # un reglage trop grand est borne
+    root.geometry("1900x900")
+    pump()
+    res["restore"] = (back == 80, g["extra"]() == g["max"]())
+    params["live_extra_w"] = 0
+    g["reset"]()
+    root.geometry(geo0)
+    pump()
+    out["live_grip"] = res
 
 
 def gui_lib_btn_steps(c, s, out) -> None:
