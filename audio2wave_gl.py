@@ -198,6 +198,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    from core import appicon
+    appicon.set_app_id()                  # #465 : avant toute fenetre, pour que la barre des taches affiche l'icone de l'appli (et non celle de Python)
     args = parse_args()
     if args.diagnostic:
         sys.exit(diagnostics.run_cli(Path(args.a2w_dir), args.synthetic, args.gui))

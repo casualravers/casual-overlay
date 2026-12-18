@@ -657,10 +657,10 @@ def _render_button(w: tk.Misc) -> None:
     sk = w._sk
     text = str(_orig_cget(w, "text"))
     font = sk["font_obj"]
-    icon = sk.get("icon") or icons.for_text(text)
+    icon = sk.get("icon") or getattr(w, "_skin_icon", None) or icons.for_text(text)      # `_skin_icon` : l'icone choisie par l'ecran pour CE bouton (#486)
     if icon and "\n" in text:
         icon = None
-    icon_only = bool(icon) and " ".join(text.split()).lower() in ICON_ONLY
+    icon_only = bool(icon) and (bool(getattr(w, "_skin_icon_only", False)) or " ".join(text.split()).lower() in ICON_ONLY)
     sk["icon_only"] = icon_only
     extra = (ICON_PX + GAP) if icon else 0
     if icon_only:
@@ -743,7 +743,7 @@ def _render_pill(w: tk.Misc) -> bool:
     dis = str(_orig_cget(w, "state")) == "disabled"
     hover = bool(sk.get("hover")) and not dis
     accent = accent_for(w)
-    icon = icons.for_text(text) if " ".join(text.split()).lower() in ICON_TOGGLES else None
+    icon = icons.radio_icon(text)              # #461 : une mini-icone par choix (table `icons.RADIO_ICONS`) ; les choix chiffres n'en ont pas
     key = (dis, accent, icon, hover, text)
     if sk.get("key") == key:
         return True

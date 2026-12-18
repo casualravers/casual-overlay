@@ -18,7 +18,7 @@ rapporter ou refaire une synchronisation avec le depot d'origine.
 
 ## Modifications locales
 
-- `audio2wave_sphere.py` (`add_slider`) : le libelle d'un curseur automatable (Inclinaison, Rotation) est aligne sur le milieu du curseur ; le support, plus haut que le curseur (voyant d'automation dessous), le faisait flotter 13 px plus bas que les autres lignes (#474). A rapporter dans le depot d'origine.
+- `audio2wave_sphere.py` (`add_slider`) : le libelle d'un curseur automatable (Inclinaison, Rotation) est aligne sur le milieu du curseur ; le support, plus haut que le curseur (voyant d'automation dessous), le faisait flotter 13 px plus bas que les autres lignes (#474). Les curseurs non automatisables (Bandes, Finesse du maillage, Dynamique, epaisseur des lignes, taille des points) sont poses a gauche (sticky="w", comme le support des autres) : dans la vraie fenetre la colonne des curseurs est plus large qu'eux et ils s'y centraient, desalignes de Inclinaison et Rotation (#474, complement). A rapporter dans le depot d'origine.
 
 - `common.py` (`AUTOMATION_ROW_HOOK`, `automation_row_created`), `audio2wave_live.py` (`AutomationManager.register`, import), `audio2wave_snap.py` (`add_slider`, import), `check_contract.py` (une ligne) :
   un programme hote est prevenu quand un curseur automatable cree sa rangee « ~ » / « ∿ » (Live, Ridge et Sphere par `AutomationManager.register`, Snap par `add_slider`) et peut la remplacer.

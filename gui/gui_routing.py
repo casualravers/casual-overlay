@@ -172,9 +172,20 @@ class Routing:
         return mb
 
     def pill_after(self, zone, rid: str, column: int = 3, padx: int = 6, pady: int = 2) -> tk.Menubutton:
-        """Pastille sur la ligne que `param_slider` vient de poser dans `zone` (colonne libre a droite du curseur et de l'automation)."""
+        """Pastille sur la ligne que `param_slider` vient de poser dans `zone` : AVANT le curseur (#466), dans un emplacement de largeur fixe que tous les
+        curseurs de la zone reservent (avec ou sans pastille) ; elle est donc alignee a gauche, et les curseurs restent alignes entre eux.
+        Sans cadre de curseur sur la ligne (ne devrait pas arriver), l'ancien placement : colonne `column`, a droite."""
         mb = self.pill(zone.parent, rid)
-        mb.grid(row=zone.row - 1, column=column, sticky="w", padx=padx, pady=pady)
+        row = zone.row - 1
+        holder = next((h for h in zone.holders if h.winfo_exists() and int(h.grid_info().get("row", -1)) == row), None)
+        if holder is None:
+            mb.grid(row=row, column=column, sticky="w", padx=padx, pady=pady)
+            return mb
+        zone.reserve_slot(mb.winfo_reqwidth() + 6, max(mb.winfo_reqheight() + 2, holder.scale.winfo_reqheight()))
+        if getattr(holder, "slot", None) is None:                         # la zone avait deja un emplacement d'une autre taille (page) : on le cree pour ce curseur
+            zone._make_slot(holder)
+        mb.pack(in_=holder.slot, side="left", padx=(0, 6))
+        zone.equalize()
         return mb
 
     def paint(self, rid: str) -> None:

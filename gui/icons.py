@@ -7,6 +7,7 @@ Style : traits de 2 unites a bouts ronds, formes pleines pour les actions (lectu
 from __future__ import annotations
 
 import math
+import re
 
 from PIL import Image, ImageDraw
 
@@ -138,9 +139,74 @@ def _rec(p): p.circle(12, 12, 9.2); p.circle(12, 12, 4.2, True)
 def _cube(p): p.line([(12, 3), (20.5, 7.5), (20.5, 16.5), (12, 21), (3.5, 16.5), (3.5, 7.5)], closed=True); p.line([(3.5, 7.5), (12, 12), (20.5, 7.5)]); p.line([(12, 12), (12, 21)])
 
 
+# ---- icones des choix des boutons radio (#461) : une par choix qui a un sens visuel (les choix chiffres n'en ont pas)
+def _none(p): p.circle(12, 12, 8.5); p.line([(6, 18), (18, 6)])
+def _cursor(p): p.poly([(6, 3.5), (6, 18.5), (9.8, 15), (12.6, 21), (15, 19.8), (12.2, 14), (17.5, 14)])
+def _chip(p):
+    p.rect(6.5, 6.5, 17.5, 17.5, 2)
+    for t in (9.5, 14.5):
+        p.line([(t, 3), (t, 6.5)]); p.line([(t, 17.5), (t, 21)]); p.line([(3, t), (6.5, t)]); p.line([(17.5, t), (21, t)])
+def _stretch(p): p.line([(3.5, 12), (20.5, 12)]); p.line([(7.5, 8), (3.5, 12), (7.5, 16)]); p.line([(16.5, 8), (20.5, 12), (16.5, 16)])
+def _crop(p): p.line([(7, 3), (7, 17), (21, 17)]); p.line([(3, 7), (17, 7), (17, 21)])
+def _steps(p): p.line([(3, 20), (8, 20), (8, 14), (13, 14), (13, 8), (18, 8), (18, 4), (21, 4)])
+def _checker(p): p.rect(4, 4, 20, 20, 2); p.rect(4, 4, 12, 12, 1, True); p.rect(12, 12, 20, 20, 1, True)
+def _hbar(p): p.rect(3, 9, 21, 15, 2.5)
+def _vbar(p): p.rect(9, 3, 15, 21, 2.5)
+def _straight(p): p.line([(4, 20), (20, 4)])
+def _arc(p): p.arc(4, 20, 16, 270, 360)
+def _circle(p): p.circle(12, 12, 8.5)
+def _circles(p): p.circle(9, 12, 6); p.circle(15, 12, 6)
+def _duo(p): p.circle(7.5, 12, 3.5, True); p.circle(16.5, 12, 3.5, True)
+def _square(p): p.rect(5, 5, 19, 19, 2)
+def _zoom(p): p.circle(10.5, 10.5, 6.5); p.line([(15.5, 15.5), (21, 21)])
+def _left(p): p.line([(15, 6), (8.5, 12), (15, 18)])
+def _side(p): p.rect(4, 5, 20, 19, 2.5); p.line([(14, 5), (14, 19)])
+def _treble(p):
+    for x, h in ((6.5, 5), (12, 11), (17.5, 17)):
+        p.line([(x, 20), (x, 20 - h)])
+def _echo(p):
+    p.dot(5, 12, 1.6)
+    for r in (5, 9, 13):
+        p.arc(5, 12, r, -50, 50)
+def _invert(p):
+    p.circle(12, 12, 9)
+    p.poly([(12 + 9 * math.cos(math.radians(a)), 12 + 9 * math.sin(math.radians(a))) for a in range(90, 271, 15)])
+def _magnet(p): p.line([(6, 3), (6, 13), (8, 18), (12, 20), (16, 18), (18, 13), (18, 3)]); p.line([(6, 7), (10, 7)]); p.line([(14, 7), (18, 7)])
+def _mirror_h(p): p.line([(12, 3), (12, 21)]); p.poly([(9, 7), (3.5, 12), (9, 17)]); p.poly([(15, 7), (20.5, 12), (15, 17)])
+def _mirror_v(p): p.line([(3, 12), (21, 12)]); p.poly([(7, 9), (12, 3.5), (17, 9)]); p.poly([(7, 15), (12, 20.5), (17, 15)])
+def _rainbow(p):
+    for r in (9, 6, 3):
+        p.arc(12, 19, r, 180, 360)
+def _coral(p): p.line([(12, 21), (12, 12)]); p.line([(12, 12), (7, 6)]); p.line([(12, 12), (17, 5)]); p.line([(7, 6), (4, 9)]); p.line([(7, 6), (7.5, 3)]); p.line([(17, 5), (20.5, 7.5)])
+def _gradient(p):
+    for x, r in ((5, 1.0), (9.5, 1.7), (14.5, 2.5), (19.5, 3.3)):
+        p.dot(x, 12, r)
+def _flat(p): p.line([(3, 12), (21, 12)]); p.dot(12, 12, 2.6)
+def _pingpong(p): p.line([(3, 9), (21, 9)]); p.line([(17, 5), (21, 9), (17, 13)]); p.line([(21, 15), (3, 15)]); p.line([(7, 11), (3, 15), (7, 19)])
+def _dots(p):
+    for x in (6, 12, 18):
+        for y in (6, 12, 18):
+            p.dot(x, y, 1.6)
+def _ruler(p): p.line([(3, 17), (21, 17)]); [p.line([(x, 12), (x, 17)]) for x in (3, 9, 15, 21)]
+def _leaf(p): p.poly([(5, 19), (5, 11), (11, 5), (19, 5), (19, 13), (13, 19)]); p.line([(5, 19), (14, 10)])
+def _quadrants(p): p.rect(4, 4, 20, 20, 2.5); p.line([(12, 4), (12, 20)]); p.line([(4, 12), (20, 12)])
+
+
+# ---- boutons de la fenetre de courbe (#486) : les formes toutes faites en mini-courbes, les outils et le presse-papiers
+def _curve_sine(p): p.line([(3 + i * 18 / 24, 12 - 6.5 * math.sin(i / 24 * 2 * math.pi)) for i in range(25)])
+def _curve_triangle(p): p.line([(3, 17), (7.5, 7), (12, 17), (16.5, 7), (21, 17)])
+def _curve_square(p): p.line([(3, 17), (3, 7), (9, 7), (9, 17), (15, 17), (15, 7), (21, 7), (21, 17)])
+def _curve_saw(p): p.line([(3, 17), (9, 7), (9, 17), (15, 7), (15, 17), (21, 7)])
+def _updown(p): p.line([(8, 20), (8, 5)]); p.line([(4, 9), (8, 4.5), (12, 9)]); p.line([(16, 4), (16, 19)]); p.line([(12, 15), (16, 19.5), (20, 15)])
+def _fill(p): p.line([(5, 3.5), (19, 3.5)]); p.line([(5, 20.5), (19, 20.5)]); p.line([(12, 7), (12, 17)]); p.line([(8, 10), (12, 6.5), (16, 10)]); p.line([(8, 14), (12, 17.5), (16, 14)])
+def _paste(p): p.rect(5, 5, 19, 21, 2.5); p.rect(9, 3, 15, 7.5, 1.5, True); p.line([(8.5, 12), (15.5, 12)]); p.line([(8.5, 16), (13.5, 16)])
+
+
 _NAMES = ("play pause stop next prev bolt alert lock unlock tap save trash plus close edit folder image text video wave sliders monitor refresh undo "
           "up down right dice sparkle layers eye download check grid drop sun zigzag clock bookmark crosshair fullscreen bars code copy list menu "
-          "mic palette star cube minus mute shuffle sphere rec").split()
+          "mic palette star cube minus mute shuffle sphere rec none cursor chip stretch crop steps checker hbar vbar straight arc circle circles duo square "
+          "zoom left side treble echo invert magnet mirror_h mirror_v rainbow coral gradient flat pingpong dots ruler leaf quadrants "
+          "curve_sine curve_triangle curve_square curve_saw updown fill paste").split()
 ICONS = {n: globals()["_" + n] for n in _NAMES}
 
 
@@ -175,6 +241,42 @@ TEXT_ICONS = {
 }
 _PREFIX = (("lock", "lock"), ("strobe", "bolt"), ("build-up", "up"), ("set ", "list"), ("reglages vj", "sliders"), ("duree", "clock"),
            ("ordre", "shuffle"), ("recuperer les medias", "download"))
+
+
+# Boutons radio (#461) : une mini-icone par choix. Les libelles ne changent pas (les tests et le code les retrouvent par leur texte).
+RADIO_ICONS = {
+    # source du fond, du logo et des motifs
+    "image": "image", "logo": "image", "texte": "text", "video": "video", "audio2wave": "wave", "generative": "palette", "noise field": "zigzag",
+    "checker": "checker", "fixed checker (80 px)": "checker", "tiling": "grid", "zones": "layers", "quadrants": "quadrants", "coral": "coral",
+    "organique": "leaf", "degrade": "gradient", "rainbow": "rainbow", "duo": "duo", "bruit": "zigzag",
+    # formes et placement
+    "arc": "arc", "droit": "straight", "cercle": "circle", "cercles": "circles", "carre": "square", "horizontal": "hbar", "vertical": "vbar", "vertical hd": "vbar",
+    "centre": "crosshair", "center": "crosshair", "gauche": "left", "droite": "right", "cote": "side", "etirer": "stretch", "remplir (recadre)": "crop",
+    "zoom": "zoom", "rotation": "refresh", "pas fixe": "steps", "continu": "flat", "back and forth": "pingpong",
+    # effets de transition et de tirage
+    "crossfade": "circles", "echo": "echo", "freeze": "pause", "invert": "invert", "poster": "layers", "magnet": "magnet", "mirror l-r": "mirror_h",
+    "mirror t-b": "mirror_v", "random": "dice", "auto": "sparkle", "manuelle": "cursor", "materiel": "chip", "aucun": "none", "aucune": "none", "jamais": "none",
+    # son et rythme
+    "kick": "tap", "highs": "treble", "bandes": "bars", "onde sonore": "wave", "mesure": "ruler", "temps": "clock", "drop seul": "drop",
+    # styles des panneaux d'audio2wave (Live, Snap, Sphere)
+    "analyzer": "wave", "bar": "bars", "line": "zigzag", "radio": "mic", "pencil": "edit", "rekordbox": "wave", "simple": "minus",
+    "fil de fer": "cube", "surface eclairee": "layers", "nuage de points": "dots",
+}
+TEXT_ONLY = {"x264"}                                 # un codec : pas d'image qui l'illustre
+
+
+def is_text_only(text: str) -> bool:
+    """Un choix chiffre (1, 4, 1/2 mesure, 30 i/s, 1280x720...) ou un nom technique sans image : le bouton garde le gras et les marges, sans icone (#461)."""
+    t = " ".join(str(text).split()).lower()
+    if t in TEXT_ONLY:
+        return True
+    return bool(re.fullmatch(r"[\d.,/x ]+( ?(s|ms|i/s|px|bars?|mesures?|%|fps|hz))?", t))
+
+
+def radio_icon(text: str) -> str | None:
+    """Icone du choix d'un bouton radio : celle de la table, sinon celle d'un libelle connu (cases, onglets), sinon None."""
+    t = " ".join(str(text).split()).lower()
+    return RADIO_ICONS.get(t) or TEXT_ICONS.get(t)
 
 
 def for_text(text: str) -> str | None:

@@ -250,7 +250,7 @@ for _key in ("phase_tempo", "phase_react", "phase_fx", "phase_overlay", "phase_b
     NON_AUTOMATABLE[_key] = "phases du morceau : deja pilotees par la phase detectee"
 for _key in ("build", "text_fade",):
     NON_AUTOMATABLE[_key] = "etat du moment, ecrit par un bouton ou par le moteur"
-for _key in ("master_w", "library_w", "rec_fps", "rec_delay_ms", "qr_size",):
+for _key in ("master_w", "library_w", "live_extra_w", "rec_fps", "rec_delay_ms", "qr_size",):
     NON_AUTOMATABLE[_key] = "reglage de fenetre, de materiel ou d'enregistrement"
 for _key in ("rg_bg_wobble", "rg_bg_ripple", "rg_bg_glitch", "rg_bg_chroma", "rg_bg_flash", "rg_bg_scroll", "rg_bg_sparkle", "rg_lg_wobble", "rg_lg_ripple", "rg_lg_glitch", "rg_lg_chroma", "rg_lg_pulse", "rg_lg_jitter", "rg_lg_glow", "rg_lg_holo", "rg_lg_holo_intensity", "rg_lg_holo_reach", "rg_lg_holo_warp", "rg_lg_holo_dust", "rg_lg_holo_speed", "rg_lg_holo_wobble", "rg_lg_melt", "rg_lg_cells", "rg_breath", "rg_hue",):
     NON_AUTOMATABLE[_key] = "dosage de routage : il se regle dans la table de routage, hors perimetre des automations"

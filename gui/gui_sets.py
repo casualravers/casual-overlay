@@ -80,7 +80,7 @@ def install(c):
         "ask_save": lambda initial: filedialog.asksaveasfilename(
             parent=root, title="Exporter le set", initialfile=initial, defaultextension=".zip",
             filetypes=[("Archive de set avec medias (.zip)", "*.zip"), ("Set seul, sans medias (.json)", "*.json")]),
-        "ask_keep": lambda defaults, fond_ok, validate, a2w_mode=None: keep_dialog(root, defaults, fond_ok, validate, a2w_mode),
+        "ask_keep": lambda defaults, fond_ok, validate, a2w_mode=None, **kw: keep_dialog(root, defaults, fond_ok, validate, a2w_mode, **kw),
         "ask_dir": lambda: filedialog.askdirectory(parent=root, title="Dossier d'assets (images, videos, animations)"),
         "ask_open": lambda: filedialog.askopenfilename(
             parent=root, title="Importer un set", filetypes=[("Set casual-overlay (.zip ou .json)", "*.zip *.json"), ("Tous les fichiers", "*.*")]),

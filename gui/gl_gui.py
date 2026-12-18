@@ -73,7 +73,7 @@ from core import controls as core_controls
 from core import halo_types
 from core import params_schema
 from core import params as core_params
-from core import explain, safety, scenes, sessionlog, uistats
+from core import appicon, explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
 from core.labels import label as ui_name
 
@@ -95,11 +95,54 @@ class Zone:
     def __init__(self, parent, label_col: int = 0, ctrl_col: int = 1, first_row: int = 0):
         self.parent, self.label_col, self.ctrl_col = parent, label_col, ctrl_col
         self.row = first_row
+        self.holders: list = []                    # #466 : les cadres de curseur de la zone (chacun peut recevoir une pastille de routage avant son curseur)
+        self.slot_size: tuple[int, int] | None = None
         _ZONES.append(self)
 
     def next_row(self) -> int:
         self.row += 1
         return self.row - 1
+
+    def register_holder(self, holder) -> None:
+        """Un cadre de curseur de la zone. Quand la zone (ou une autre zone de la meme page) a des pastilles (`reserve_slot`), il recoit tout de suite son emplacement."""
+        self.holders.append(holder)
+        if self.slot_size is None:
+            self._inherit_slot()
+        if self.slot_size is not None:
+            self._make_slot(holder)
+
+    def equalize(self) -> None:
+        """Voir `equalize_pill_slots` : tous les curseurs de la page prennent le meme emplacement."""
+        equalize_pill_slots()
+
+    def _inherit_slot(self) -> None:
+        """Une zone de la meme page a deja des pastilles : meme emplacement ici (les curseurs de la page gardent la meme largeur)."""
+        try:
+            page = _page_of(self.parent)
+            if page is None:
+                return
+            for z in _ZONES:
+                if z is not self and z.slot_size is not None and _alive(z.parent) and _page_of(z.parent) is page:
+                    self.slot_size = z.slot_size
+                    return
+        except tk.TclError:
+            return
+
+    def reserve_slot(self, width: int, height: int) -> None:
+        """#466 : la zone a des pastilles de routage, placees AVANT le curseur : chaque curseur de la zone, avec ou sans pastille, reserve un emplacement de la
+        meme largeur (les curseurs restent alignes, la colonne ne grandit pas)."""
+        if self.slot_size is None:
+            self.slot_size = (int(width), int(height))
+            for holder in self.holders:
+                self._make_slot(holder)
+
+    def _make_slot(self, holder) -> None:
+        if getattr(holder, "slot", None) is not None or self.slot_size is None:
+            return
+        slot = tk.Frame(holder, width=self.slot_size[0], height=self.slot_size[1])
+        slot.pack_propagate(False)
+        slot.pack(side="left", before=holder.scale)
+        holder.slot = slot
 
 
 _LIVE_ROOTS: list = []       # #409 : la colonne LIVE de chaque fenetre construite (ses zones forment une « page » a part)
@@ -150,9 +193,27 @@ def zone_columns_report() -> dict:
     return pages
 
 
+def equalize_pill_slots() -> None:
+    """#466 : dans une page (onglet) ou une zone a des pastilles de routage, TOUTES les zones reservent le meme emplacement avant leurs curseurs : tous les
+    curseurs de la page gardent la meme largeur et commencent a la meme abscisse (#441, #443), avec ou sans pastille."""
+    by_page: dict = {}
+    for z in list(_ZONES):
+        if _alive(z.parent):
+            page = _page_of(z.parent)
+            if page is not None:
+                by_page.setdefault(str(page), []).append(z)
+    for zones in by_page.values():
+        sizes = [z.slot_size for z in zones if z.slot_size is not None]
+        if sizes:
+            size = (max(w for w, _h in sizes), max(h for _w, h in sizes))
+            for z in zones:
+                z.reserve_slot(*size)
+
+
 def align_zone_columns() -> list:
     """#409 : dans une meme page, la colonne des controles de toutes les zones commence a la meme abscisse ecran (la plus a droite) : on elargit la colonne
     des libelles des zones en retard, jamais l'inverse (la page ne s'etire que si une zone y etait deja). Rend [(zone, avant, apres)]."""
+    equalize_pill_slots()
     moved = []
     for items in zone_columns_report().values():
         target = max(x for _z, x in items)
@@ -320,6 +381,19 @@ def tidy_mode_gui(host, mode: str, widgets: dict) -> None:
         for label in titles:
             if str(label.cget("text")).upper() == "SORTIE":
                 label.grid_remove()
+    # #485 : la ligne « Mode VJ [Ouvrir...] » de Snap (enchainement de presets d'audio2wave) fait doublon avec le Mode VJ de casual-overlay : elle disparait.
+    # #489 : le libelle « Sauvegarder sous » des panneaux d'audio2wave disparait aussi (le champ de nom et le bouton suffisent). Les widgets restent
+    # construits (`widgets["save_name"]`, sauvegardes, reglages inchanges) : seul leur affichage est retire (`grid_remove`), jamais le widget.
+    gone = []
+    vj_label = gui_gates.find(host, "Label", "Mode VJ")
+    if vj_label is not None:
+        gone += gui_gates.row_widgets(host, vj_label)
+    save_label = gui_gates.find(host, "Label", "Sauvegarder sous")
+    if save_label is not None:
+        gone.append(save_label)
+    host._hidden_labels = gone               # une ligne retiree de la grille ne se retrouve plus par `row_widgets` (tests)
+    for w in gone:
+        w.grid_remove()
 
 
 def activate_mode(s, live, new: str) -> str | None:
@@ -522,18 +596,20 @@ def choice_dialog(parent, title: str, text: str, buttons: list[str]) -> str | No
     return answer[0]
 
 
-def keep_dialog(parent, defaults: dict, fond_ok: bool, validate, a2w_mode: str | None = None) -> dict | None:
+def keep_dialog(parent, defaults: dict, fond_ok: bool, validate, a2w_mode: str | None = None, title: str = "Garder ce tirage",
+                intro: str = "Enregistre ce tirage. Laisse un champ vide pour ne pas l'enregistrer.", focus: str | None = None) -> dict | None:
     """Modale « Garder ce tirage » : les noms du preset de fond, du preset overlay, du preset audio2wave (seulement si le fond du
     tirage est un visuel audio2wave : `a2w_mode` = son mode) et de la scene, un champ vide = ne pas l'enregistrer.
-    `validate(noms)` rend un message d'erreur (la fenetre reste ouverte) ou None. Rend `{"fond", "overlay", "a2w", "scene"}` ou None."""
+    `validate(noms)` rend un message d'erreur (la fenetre reste ouverte) ou None. Rend `{"fond", "overlay", "a2w", "scene"}` ou None.
+    `title`, `intro` et `focus` (le champ qui prend le curseur) servent aussi a « + Scene » (#490)."""
     import audio2wave as a2w
     top = tk.Toplevel(parent)
-    top.title("Garder ce tirage")
+    top.title(title)
     top.configure(bg=a2w.GUI_BG)
     top.transient(parent.winfo_toplevel())
     top.resizable(False, False)
     answer: list = [None]
-    tk.Label(top, text="Enregistre ce tirage. Laisse un champ vide pour ne pas l'enregistrer.", bg=a2w.GUI_BG, fg=a2w.GUI_FG,
+    tk.Label(top, text=intro, bg=a2w.GUI_BG, fg=a2w.GUI_FG,
              justify="left", padx=18, pady=12).pack(anchor="w")
     form = tk.Frame(top, bg=a2w.GUI_BG)
     form.pack(padx=18)
@@ -572,7 +648,7 @@ def keep_dialog(parent, defaults: dict, fond_ok: bool, validate, a2w_mode: str |
     top.bind("<Escape>", lambda _e: top.destroy())
     top.bind("<Return>", ok)
     skin.apply(top)
-    first = entries["fond"] if fond_ok else entries["overlay"]
+    first = entries.get(focus) or (entries["fond"] if fond_ok else entries["overlay"])
     first.focus_set()
     try:
         top.grab_set()
@@ -855,6 +931,20 @@ def is_maximized(root) -> bool:
         return False
 
 
+def apply_window_icon(root) -> bool:
+    """L'icone de l'appli (`asset/casual-overlay.ico`) sur la fenetre et sur toutes celles qui suivront (#465). Sans fichier, hors Windows ou en cas
+    d'erreur : rend False, l'appli demarre comme avant."""
+    path = appicon.icon_path()
+    if path is None or sys.platform != "win32":
+        return False
+    try:
+        root.iconbitmap(str(path))
+        root.iconbitmap(default=str(path))
+        return True
+    except tk.TclError:
+        return False
+
+
 def build_window(s, live, root, mode: str, on_ready=None) -> None:
     """(Re)construit tout le contenu de `root` pour le mode `mode` : le panneau d'audio2wave de ce mode
     (a gauche, dans un cadre defilant) et les panneaux de casual-overlay (a droite). Appelee a chaque
@@ -862,6 +952,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     le relisent a leur creation."""
     import audio2wave as a2w
 
+    apply_window_icon(root)
     Tooltip = live.Tooltip
     params = s.params
     manager = s.manager
@@ -936,7 +1027,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     page_canvas.grid(row=1, column=0, sticky="nsew")
     page = tk.Frame(page_canvas)
     page_item = page_canvas.create_window((0, 0), window=page, anchor="nw")
-    layout = {"name": "wide", "wide_need": 0, "settled": False}
+    layout = {"name": "wide", "wide_need": 0, "settled": False, "live_extra": 0}      # live_extra : largeur donnee en plus a LIVE par la poignee (#487)
 
     def on_switch(new_mode: str) -> None:
         root.after(30, lambda: request_mode(new_mode))     # hors du callback du bouton qu'on va detruire
@@ -1038,10 +1129,13 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         # largeur naturelle ; sans cela la colonne OVERLAY glissait a chaque changement de mode). Elle ne fait que grandir, une fois par mode.
         w = max(host.winfo_reqwidth(), pattern_holder.winfo_reqwidth(), layout.get("live_w", 0))
         layout["live_w"] = w
+        extra = int(layout.get("live_extra", 0)) if layout["name"] == "wide" else 0      # #487 : la poignee entre LIVE et OVERLAY donne de la largeur a LIVE (jamais en mise en page empilee)
         if layout["name"] == "wide":                # l'ascenseur du panneau apparait selon le mode : sa place est comptee, la colonne OVERLAY ne glisse pas
-            page.columnconfigure(0, minsize=w + vbar.winfo_reqwidth() + 6)
+            page.columnconfigure(0, minsize=w + vbar.winfo_reqwidth() + 6 + extra)
         h = active_panel().winfo_reqheight()
-        canvas.configure(width=w, height=min(host.winfo_reqheight(), cap_now()), scrollregion=(0, 0, w, h))
+        canvas.configure(width=w + extra, height=min(host.winfo_reqheight(), cap_now()), scrollregion=(0, 0, w + extra, h))
+        for item in (host_item, pattern_item):
+            canvas.itemconfigure(item, width=(w + extra) if extra else 0)             # 0 = largeur voulue du panneau ; sinon le panneau prend la largeur donnee
         update_scrollbar()
 
     def swap_live_panel() -> None:
@@ -1196,7 +1290,57 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 live_status["text"] = msg            # affiche dans la ligne de statut d'audio2wave
 
     # ------------------------------------------------------ 3. nos panneaux, a droite
-    separator = tk.Frame(page, bg=theme.SEPARATOR, width=2)     # frontiere LIVE | OVERLAY (mise en page cote a cote) : un trait neutre et fin (#424)
+    grip = tk.Frame(page, width=2 + 2 * (ROW_PADX + 4), bg=a2w.GUI_BG, cursor="sb_h_double_arrow", highlightthickness=0)      # #487 : zone de prise de la frontiere (la meme largeur que le trait et ses marges)
+    separator = tk.Frame(page, bg=theme.SEPARATOR, width=2, cursor="sb_h_double_arrow")     # frontiere LIVE | OVERLAY (mise en page cote a cote) : un trait neutre et fin (#424), au-dessus de sa zone de prise
+    grip_drag: dict = {}
+
+    def live_extra_max() -> int:
+        """Largeur que la poignee peut donner a LIVE : ce que la page a en plus de sa largeur naturelle cote a cote."""
+        return max(0, page_canvas.winfo_width() - int(layout.get("wide_need", 0)))
+
+    def set_live_extra(value: int, save: bool = False) -> None:
+        value = max(0, min(int(value), live_extra_max()))
+        if save:
+            params["live_extra_w"] = value            # le choix de l'utilisateur est retenu meme si la fenetre le borne un moment (elle retrouve sa valeur en s'agrandissant)
+        if value != layout.get("live_extra", 0):
+            layout["live_extra"] = value
+            fit()
+
+    def apply_grip() -> None:
+        grip_drag["job"] = None
+        if "want" in grip_drag:
+            set_live_extra(grip_drag["want"], save=True)
+
+    def grip_press(e) -> None:
+        grip_drag.update(x=e.x_root, extra=int(layout.get("live_extra", 0)), max=live_extra_max(), job=None)
+
+    def grip_move(e) -> None:
+        if "x" not in grip_drag:
+            return
+        grip_drag["want"] = max(0, min(grip_drag["extra"] + e.x_root - grip_drag["x"], grip_drag["max"]))
+        if not grip_drag.get("job"):                # un seul redimensionnement par passage de la boucle d'evenements : pas de scintillement
+            grip_drag["job"] = root.after_idle(apply_grip)
+        separator.configure(bg=a2w.GUI_ACCENT)
+
+    def grip_release(_e=None) -> None:
+        if "want" in grip_drag:
+            set_live_extra(grip_drag["want"], save=True)
+        grip_drag.clear()
+        try:
+            separator.configure(bg=theme.SEPARATOR)
+        except tk.TclError:
+            pass
+
+    def grip_reset(_e=None) -> None:
+        grip_drag.clear()
+        set_live_extra(0, save=True)                 # double-clic : retour a la repartition par defaut
+
+    for _w in (grip, separator):
+        _w.bind("<ButtonPress-1>", grip_press)
+        _w.bind("<B1-Motion>", grip_move)
+        _w.bind("<ButtonRelease-1>", grip_release)
+        _w.bind("<Double-Button-1>", grip_reset)
+    Tooltip(grip, "Glisse vers la gauche ou la droite pour partager la largeur entre LIVE et OVERLAY. Double-clic : repartition par defaut.")
     # Partie OVERLAY: les presets restent toujours visibles en haut, le reste est range en ONGLETS (Effets,
     # Logo, Aura...). Une seule colonne de reglages a la fois: la fenetre fait environ la moitie de la
     # hauteur qu'avec des colonnes empilees (qui depassait la hauteur d'un ecran des qu'un bloc s'ouvrait).
@@ -1478,6 +1622,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         holder = compact_scale(z.parent, lo, hi, step, var, length, curve, default)
         scale = holder.scale
         holder.grid(row=r, column=z.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+        z.register_holder(holder)                                  # #466 : pastille de routage eventuelle, avant le curseur
         z.parent.columnconfigure(z.ctrl_col, weight=1)             # #409 : la place libre de la colonne va aux curseurs (ils s'etirent, la colonne ne grandit pas)
         if tooltip:                                 # l'info-bulle suit aussi le curseur, pas seulement son libelle
             Tooltip(holder, tooltip)
@@ -1909,7 +2054,6 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     scene_msg_label.bind("<Button-1>", hide_scene_msg)
     scene_msg.trace_add("write", show_scene_msg)
     scene_state = {"adding": False}
-    scene_entry_var = tk.StringVar(value="")
 
     def apply_values(values: dict) -> None:
         values = dict(values)
@@ -1987,7 +2131,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if panel["ctrl"] is not None:
             panel["ctrl"].commit_pending()          # leurs champs de fichier / texte (video de Snap...) et leur redemarrage differe
 
-    def capture_scene_now(name: str) -> None:
+    def capture_scene_now(name: str, presets: dict | None = None, extra: str = "") -> None:
         flush_pending_inputs()
         sync_automation_now()
         overrides = None
@@ -1996,7 +2140,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             overrides = capture_live_overrides()
             if overrides is None:
                 note = " (reglages du panneau audio2wave non retenus)"
-        shown = {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}      # « No preset » n'est pas un nom (#451)
+        shown = presets if presets is not None else {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}      # « No preset » n'est pas un nom (#451)
         scene = scenes.capture_scene(name, params, s.mode, overrides, presets=shown)
         if float(params.get("scene_auto_folder", 1.0)) >= 0.5 and scene_book.get(scene["name"]) is None:
             scene["name"] = scenes.auto_name(scene["name"], scene)       # nouvelle scene sans dossier : rangee par type de fond (#241) ; une mise a jour ne bouge pas
@@ -2004,7 +2148,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         scene_book.put(scene)                          # nouvelle : bibliotheque + fin du set actif ; sinon mise a jour partout
         s.active_scene = scene["name"]
         s.active_entry = current_index(scene_book.rows())
-        scene_msg.set(f"Scene '{name}' enregistree" + note)
+        scene_msg.set(f"Scene '{name}' enregistree" + note + extra)
         refresh_scene_bar()
         panel_ops.request_preview(scene["name"])      # apercu = ce qu'on voit a l'ecran au moment de l'enregistrement
 
@@ -2463,25 +2607,73 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             else:
                 scene_msg.set(f"F{index + 1}: aucune scene a ce rang")
 
-    def new_scene_from_entry(_evt=None) -> None:
-        name = scene_entry_var.get().strip()[:scenes.MAX_NAME]
-        if not name:
-            scene_msg.set("Donne un nom a la scene")
-            return
-        if scene_book.index_of(name) is not None:
-            scene_msg.set(f"'{name}' existe deja dans la bibliotheque : '+ Scene' > Ajouter, ou clic droit > Mettre a jour")
-            return
-        scene_state["adding"] = False
-        capture_scene_now(name)
-        refresh_scene_bar()
+    def new_scene_dialog() -> None:
+        """« + Scene » (#490) : la modale de sauvegarde de scene (celle de « Garder ce tirage »). Les champs sont preremplis avec ce qui est choisi
+        (preset fond, preset overlay, preset d'audio2wave du panneau courant) et un nom de scene libre. Un preset laisse tel quel n'est PAS reecrit (la
+        scene le cite deja) ; un autre nom enregistre l'etat actuel sous un nouveau preset ; vide = rien. La scene est ajoutee au set comme avant."""
+        flush_pending_inputs()
+        sync_automation_now()
+        a2w_mode = s.mode if params["bg_mode"] not in ("pattern", "video") else None          # fond audio2wave : son reglage va dans son propre preset
+        shown = {k: ("" if v == gui_presets.NO_PRESET else v) for k, v in (("overlay", overlay_var.get()), ("fond", bg_presets["var"].get()))}
+        a2w_now = ""
+        if a2w_mode and panel["ctrl"] is not None:
+            try:
+                a2w_now = str(panel["ctrl"].widgets["preset_menu"].cget("text")).strip()       # le menu d'audio2wave affiche le preset choisi
+            except (KeyError, tk.TclError):
+                a2w_now = ""
+        defaults = {"fond": shown["fond"] if a2w_mode is None else "", "overlay": shown["overlay"], "a2w": a2w_now,
+                    "scene": scenes.unique_name(f"Scene {len(scene_book.names()) + 1}", scene_book.names())}
 
-    def start_adding() -> None:
-        scene_state["adding"] = True
-        scene_entry_var.set(scenes.unique_name(f"Scene {len(scene_book.names()) + 1}", scene_book.names()))
-        refresh_scene_bar()
+        def cleaned(names: dict) -> dict:
+            return {k: (names.get(k) or "").strip()[:scenes.MAX_NAME] for k in ("fond", "overlay", "a2w", "scene")}
 
-    def cancel_adding(_evt=None) -> None:
-        scene_state["adding"] = False
+        def check(names: dict) -> str | None:
+            names = cleaned(names)
+            if not names["scene"]:
+                return "Donne un nom a la scene"
+            if scene_book.index_of(names["scene"]) is not None:
+                return f"scene '{names['scene']}' existe deja : choisis un autre nom"
+            try:
+                a2w_taken = list(mode_store(live, s.mode).all())
+            except Exception:
+                a2w_taken = []
+            for key, taken, label in (("fond", gl.BACKGROUND_BOOK.names(), "preset de fond"), ("overlay", gl.OVERLAY_BOOK.names(), "preset overlay"),
+                                      ("a2w", a2w_taken, f"preset {s.mode} d'audio2wave")):
+                name = names[key]
+                if not name or name == defaults[key]:
+                    continue                                              # vide, ou inchange : la scene cite deja ce preset
+                if name.lower() == "default" or name.lower() in (x.lower() for x in taken):
+                    return f"{label} '{name}' existe deja : choisis un autre nom"
+            return None
+
+        names = scene_ui["ask_keep"](defaults, a2w_mode is None, check, a2w_mode, title="Nouvelle scene",
+                                     intro="Enregistre l'etat actuel. Laisse un preset vide pour ne pas l'enregistrer.", focus="scene")
+        if names is None:
+            return
+        names = cleaned(names)
+        new = {k: v for k, v in names.items() if k != "scene" and v and v != defaults[k]}
+        final, saved = dict(shown), []
+        if new:
+            import preset_registry
+            if "a2w" in new:
+                stored = save_live_preset(preset_registry.normalize_name(new["a2w"]) or new["a2w"])
+                if stored is None:
+                    scene_msg.set(f"Preset {s.mode} d'audio2wave non enregistre : leur panneau l'a refuse (rien n'a ete ecrit)")
+                    return
+                saved.append(f"preset {s.mode} '{stored}'")
+            if "fond" in new or "overlay" in new:
+                snap = scenes.capture_scene(names["scene"], params, s.mode, None, presets=shown)           # l'etat actuel, comme la scene
+                if "fond" in new:
+                    gl.BACKGROUND_BOOK.save(new["fond"], json.loads(json.dumps(snap["fond"])))
+                    bg_presets["refresh"]()
+                    final["fond"] = new["fond"]
+                    saved.append(f"preset fond '{new['fond']}'")
+                if "overlay" in new:
+                    gl.OVERLAY_BOOK.save(new["overlay"], json.loads(json.dumps(snap["overlay"])))
+                    overlay_presets["refresh"]()
+                    final["overlay"] = new["overlay"]
+                    saved.append(f"preset overlay '{new['overlay']}'")
+        capture_scene_now(names["scene"], presets=final, extra=(" + " + ", ".join(saved)) if saved else "")
         refresh_scene_bar()
 
     # ---- SETS : un enchainement de scenes (de la bibliotheque) enregistre sous un nom, exportable / importable.
@@ -2689,7 +2881,6 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         after=after,
         apply_entry=apply_entry,
         ask_delete_set=ask_delete_set,
-        cancel_adding=cancel_adding,
         console_window=console_window,
         current_index=current_index,
         do_panic=do_panic,
@@ -2697,7 +2888,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         fill_entry_menu=fill_entry_menu,
         help_window=help_window,
         import_set_now=import_set_now,
-        new_scene_from_entry=new_scene_from_entry,
+        new_scene_dialog=new_scene_dialog,
         new_set_dialog=new_set_dialog,
         proj_text=proj_text,
         proj_ui=proj_ui,
@@ -2710,14 +2901,12 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         s=s,
         scene_bar=scene_bar,
         scene_book=scene_book,
-        scene_entry_var=scene_entry_var,
         scene_msg=scene_msg,
         scene_state=scene_state,
         scene_top=scene_top,
         set_expanded=set_expanded,
         set_vj_option=set_vj_option,
         stage_ref=stage_ref,
-        start_adding=start_adding,
         switch_set=switch_set,
         toggle_projection=toggle_projection,
         toggle_scene_lock=toggle_scene_lock,
@@ -2828,7 +3017,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if layout["name"] == name and live_wrap.winfo_manager():
             return
         layout["name"] = name
-        for w in (banner_live, banner_overlay, live_wrap, separator, right_wrap):
+        for w in (banner_live, banner_overlay, live_wrap, grip, separator, right_wrap):
             w.grid_forget()
         for i in range(4):
             page.rowconfigure(i, weight=0)
@@ -2838,6 +3027,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             banner_live.grid(row=0, column=0, sticky="ew", padx=(6, 0), pady=(8, 2))
             banner_overlay.grid(row=0, column=2, sticky="ew", padx=(0, 10), pady=(8, 2))
             live_wrap.grid(row=1, column=0, sticky="nsw", padx=(6, 0))
+            grip.grid(row=0, column=1, rowspan=2, sticky="ns")
             separator.grid(row=0, column=1, rowspan=2, sticky="ns", padx=ROW_PADX + 4)      # #450 : du haut de la page (les bandeaux compris) jusqu'en bas, sans vide au-dessus
             right_wrap.grid(row=1, column=2, sticky="nsew", padx=(0, 10))
             page.rowconfigure(1, weight=1)
@@ -2868,6 +3058,11 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             # Tant que la fenetre n'a pas pris sa taille (premiers instants), une largeur transitoire plus etroite que la
             # taille voulue ne doit pas faire passer en mise en page empilee.
             set_layout("wide" if (w >= layout["wide_need"] or not layout["settled"]) else "stack")
+            if layout["settled"] and layout["name"] == "wide" and not grip_drag:
+                try:                                  # #487 : la repartition retenue, bornee a la place disponible (retrouvee quand la fenetre s'agrandit)
+                    set_live_extra(int(float(params.get("live_extra_w", 0))))
+                except (TypeError, ValueError):
+                    pass
             if layout["name"] != before:
                 root.after_idle(on_page_config)          # les tailles voulues ont change: on recalcule la hauteur de la page
         if want_h > h + 1 and w > 50 and layout["name"] != "wide":
@@ -3003,6 +3198,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
             "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
             "live_wrap": live_wrap, "right_panel": right_wrap, "overlay_var": overlay_var,
+            "live_grip": {"widget": grip, "press": grip_press, "move": grip_move, "release": grip_release, "reset": grip_reset, "extra": lambda: layout.get("live_extra", 0), "max": live_extra_max},
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,
             "save_overlay_preset": save_overlay_preset, "update_overlay_preset": update_overlay_preset,
             "overlay_store": overlay_store, "preset_msg": preset_msg, "overlay_menu": overlay_menu,
@@ -3011,8 +3207,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "random": {"draw": random_draw, "draw_now": random_draw_now, "keep": random_keep, "save": random_save, "check": random_keep_check, "bank": random_bank,
                        "option": set_random_option, "state": rnd},
             "scenes": {"capture": capture_scene_now, "apply": apply_scene, "apply_entry": apply_entry, "delete": delete_scene_now,
-                       "poll": poll_scene_requests, "msg": scene_msg, "start_adding": start_adding, "entry_var": scene_entry_var,
-                       "new_from_entry": new_scene_from_entry, "switch_set": switch_set, "create_set": create_set,
+                       "poll": poll_scene_requests, "msg": scene_msg, "new_scene": new_scene_dialog,
+                       "switch_set": switch_set, "create_set": create_set,
                        "rename_set": rename_set_now, "delete_set": delete_set_now, "export": export_set_now,
                        "import": import_set_now, "ui": scene_ui, "expand": set_expanded, "panel": scene_panel, "refresh_panel": refresh_scene_panel, "panel_state": panel_state,
                        "drop": drop_media, "a2w_clear": a2w_clear, "bg_clear": bg_clear, "add_random": add_random_scene, "add_random5": add_random_scenes, "duplicate": duplicate_last_scene, "flush": flush_pending_inputs, "dnd": dnd, "entry_vj": set_entry_vj, "rename_scene": rename_scene_now,

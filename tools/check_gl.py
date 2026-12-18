@@ -1270,15 +1270,34 @@ def check_gui() -> None:
             s.scene_requests.put(7)
             sc["poll"]()
             out["sc_f8"] = sc["msg"].get()
-            sc["start_adding"]()
-            sc["entry_var"].set("Scene C")
-            sc["new_from_entry"]()
+            asks = []                                          # « + Scene » (#490) : la modale de sauvegarde de scene, remplacee par une reponse toute faite
+
+            def ask_for(scene_name, fond="", overlay="", a2w_name=""):
+                def ask(defaults, fond_ok, validate, a2w_mode=None, **kw):
+                    names = {"fond": fond, "overlay": overlay, "a2w": a2w_name, "scene": scene_name}
+                    err = validate(names)
+                    asks.append((dict(defaults), fond_ok, a2w_mode, kw.get("title"), kw.get("focus"), err))
+                    return None if err else names
+                return ask
+            sc["ui"]["ask_keep"] = ask_for("Scene C")
+            sc["new_scene"]()
             out["sc_names"] = sbook.names()
-            sc["entry_var"].set("scene a")
-            sc["start_adding"]()
-            sc["entry_var"].set("scene a")
-            sc["new_from_entry"]()
-            out["sc_dup"] = (sc["msg"].get(), sbook.names())
+            sc["ui"]["ask_keep"] = ask_for("scene a")
+            sc["new_scene"]()
+            out["sc_dup"] = (asks[-1][-1] or "", sbook.names())
+            out["sc_ask"] = (asks[0][0].get("scene"), asks[0][3], asks[0][4], asks[0][5])
+            ov_before = c["overlay_var"].get()
+            c["overlay_var"].set("Mon overlay")                # un preset overlay est choisi : le champ en est prerempli
+            sc["ui"]["ask_keep"] = ask_for("Scene D", overlay="Mon overlay")                # laisse tel quel : la scene cite le preset, rien n'est reecrit
+            sc["new_scene"]()
+            same_ = (asks[-1][0].get("overlay"), "Mon overlay" in c["overlay_presets"]["book"].all(), sbook.get("Scene D")["presets"].get("overlay"))
+            sc["ui"]["ask_keep"] = ask_for("Scene E", overlay="Overlay neuf")              # autre nom : l'etat actuel est enregistre sous ce preset, la scene le cite
+            sc["new_scene"]()
+            out["sc_presets"] = (same_, ("Overlay neuf" in c["overlay_presets"]["book"].all(), sbook.get("Scene E")["presets"].get("overlay")))
+            c["overlay_var"].set(ov_before)
+            c["overlay_presets"]["book"].delete("Overlay neuf")
+            sc["delete"]("Scene D")
+            sc["delete"]("Scene E")
             params["holo_intensity"] = 1.7
             sc["capture"]("Scene A")
             out["sc_update"] = (sbook.names()[0], sbook.get("Scene A")["overlay"]["holo_intensity"])
@@ -1410,6 +1429,7 @@ def check_gui() -> None:
                     gui_look_steps(c, s, out)
                     gui_msg_steps(c, s, out)
                     gui_bar_etroite_steps(c, s, out)
+                    gui_live_grip_steps(c, s, out)
                     gui_lib_btn_steps(c, s, out)
                     gui_autofolder_steps(c, s, out)
                 except Exception:
@@ -1582,6 +1602,10 @@ def check_gui() -> None:
           "scenes: F1 / F2 (file de demandes du fil GL) appliquent la scene de ce rang", str((out.get("sc_f1"), out.get("sc_f2"))))
     check("aucune scene" in out.get("sc_f8", ""), "scenes: F8 sans scene = message, rien ne casse")
     check(out.get("sc_names") == ["Scene A", "Scene B", "Scene C"], "scenes (GUI): nouvelle scene depuis la barre", str(out.get("sc_names")))
+    check(out.get("sc_ask", (None,))[0] == "Scene 3" and out["sc_ask"][1:] == ("Nouvelle scene", "scene", None),
+          "scenes (GUI): « + Scene » ouvre la modale « Nouvelle scene » avec un nom libre (Scene N) et le curseur sur le champ Scene (#490)", str(out.get("sc_ask")))
+    check(out.get("sc_presets") == (("Mon overlay", False, "Mon overlay"), (True, "Overlay neuf")),
+          "scenes (GUI): « + Scene » prerempli le preset overlay choisi ; laisse tel quel il n'est pas reecrit, change il enregistre l'etat sous le nouveau nom (#490)", str(out.get("sc_presets")))
     dm = out.get("sc_dup", ("", []))
     check("existe deja" in dm[0] and len(dm[1]) == 3, "scenes (GUI): un nom deja pris est refuse", str(dm))
     check(out.get("sc_update") == ("Scene A", 1.7), "scenes (GUI): mettre a jour garde le rang", str(out.get("sc_update")))
@@ -1694,11 +1718,22 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    lg_ = out.get("live_grip", {})
+    check(lg_.get("drag") == (True,) * 8 and lg_.get("reset") == (True,) * 3 and lg_.get("restore") == (True, True),
+          "poignee LIVE | OVERLAY (#487) : glisser donne la largeur a LIVE (OVERLAY prend le reste, la fenetre garde sa largeur), bornee a la place libre ; double-clic = defaut ; le reglage est retenu et borne", str(lg_))
+    check(out.get("x_radio_icons", (False,))[:3] == (True, True, True), "radios (#461): chaque choix non chiffre a sa mini-icone, tous les radios sont en gras (comme les boutons de mode)", str(out.get("x_radio_icons")))
+    check(all(out.get("x_win_icon", (False,))), "icone (#465): la fenetre de reglages porte l'icone de l'appli (barre de titre et barre des taches)", str(out.get("x_win_icon")))
+    check(all(out.get("x_no_save_label", (False,))), "barres de presets (#489): plus aucun libelle « Sauvegarder sous » affiche dans la fenetre", str(out.get("x_no_save_label")))
+    check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq faders, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
     check(out.get("x_strobe_lightning_ui") == (True,) * 4,
           "strobe + lightning (#472, GUI) : deux interrupteurs cote a cote, les deux allumes = tous les reglages actifs", str(out.get("x_strobe_lightning_ui")))
+    fwv_ = [v_ for v_ in (out.get("x_fader_w") or {}).values()]
+    dark_w_ = [v_[0] for v_ in fwv_ if v_]                                          # le premier curseur de la liste est « Dark » (toujours affiche une fois la section Strobe ouverte)
+    check(bool(dark_w_) and max(a_[0] for a_ in dark_w_) - min(a_[0] for a_ in dark_w_) <= 1 and max(a_[1] for a_ in dark_w_) - min(a_[1] for a_ in dark_w_) <= 1,
+          "strobe (#488): le curseur Dark garde la meme largeur (plaque et widget, <= 1 px) quelle que soit la combinaison Strobe / Lightning et le texte du voyant", str(out.get("x_fader_w")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteurs Strobe / Lightning au-dessus du bouton, reglages de la foudre actifs ou grises selon l'interrupteur, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
     from core import foudre_styles as fs_
@@ -1713,7 +1748,7 @@ def check_gui() -> None:
     check(out.get("x_panic_key") == (True, True), "panique (touche X): la demande du fil GL est suivie par la GUI", str(out.get("x_panic_key")))
     check(out.get("x_rhythm") == (True,) * 4,
           "rythme (GUI): tempo auto = BPM detecte / 120 (et cadence du strobe), montee auto sur la cassure, drop auto = effet du Drop (drop_fx)", str(out.get("x_rhythm")))
-    check(out.get("x_kick_led") == (True,) * 4, "rythme (GUI): voyant de kick + BPM (valeur en clair, gardee 4 s si la detection decroche) dans la barre ; curseur de tempo en BPM (0 a 240)", str(out.get("x_kick_led")))
+    check(out.get("x_kick_led") == (True,) * 4, "rythme (GUI): voyant de kick + BPM (valeur en clair, gardee 4 s si la detection decroche) dans la barre ; plus de curseur de tempo (#467)", str(out.get("x_kick_led")))
     check(out.get("x_rhythm_manual") == (True,), "rythme (GUI): montee / drop auto decoche = rien ne part tout seul", str(out.get("x_rhythm_manual")))
     check(out.get("x_stage") == (True,) * 8, "mode scene (GUI): une touche par scene, la scene active en ambre, un clic applique la scene, les masters ecrivent les reglages, la PANIQUE marche",
           str(out.get("x_stage")))
@@ -1939,8 +1974,8 @@ def check_gui() -> None:
           "radios (#461) : police grasse comme les boutons de mode, meme image choisis ou non (taille et fond), lettres jamais rognees, meme hauteur partout", str(l4.get("radio461")))
     check(l4.get("sortie") == (True, True, True, True),
           "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
-    check(l4.get("fill", (False,))[:4] == (True, True, True, True),
-          "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
+    check(l4.get("fill", (False,))[:5] == (True, True, True, True, True),
+          "curseurs de l'overlay (#441, #443, #466) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, a gauche de leur curseur (avant lui), curseurs alignes avec ou sans pastille, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
     check(l4.get("presets_row") == [(True,) * 5] * 2, "barres de presets (#470) : plus de ligne d'info (texte en infobulle du menu), « Filtre » a droite de Renommer, plus de « Chercher », rien de coupe", str(l4.get("presets_row")))
@@ -5044,6 +5079,12 @@ def check_gates() -> None:
           "Snap, style pencil: trait et videos actifs, echelle / filtre / crossover (rekordbox, simple) grises", str(pencil))
     check(pencil["Rayon du halo"] == off and pencil["Gain manuel"] == off,
           "Snap: rayon du halo grise tant que le halo n'est pas coche, gain manuel grise en gain automatique")
+    vj_lbl_, vj_btn_ = gg.find(host, "Label", "Mode VJ"), gg.find(host, "Button", "Ouvrir...")
+    save_lbl_ = gg.find(host, "Label", "Sauvegarder sous")
+    check(vj_lbl_ is not None and vj_btn_ is not None and not vj_lbl_.winfo_manager() and not vj_btn_.winfo_manager()
+          and save_lbl_ is not None and not save_lbl_.winfo_manager() and gg.find(host, "Label", "Epaisseur du trait").winfo_manager() == "grid",
+          "Snap (#485, #489): la ligne « Mode VJ / Ouvrir... » et le libelle « Sauvegarder sous » sont retires de la grille (widgets gardes), les autres lignes restent",
+          f"{vj_lbl_ and vj_lbl_.winfo_manager()!r} {vj_btn_ and vj_btn_.winfo_manager()!r} {save_lbl_ and save_lbl_.winfo_manager()!r}")
     gg.find(host, "Checkbutton", "Halo sur les kicks").invoke()
     gg.find(host, "Checkbutton", "Gain automatique").invoke()
     root.update()
@@ -9634,12 +9675,19 @@ def gui_expand_steps(c, s, out) -> None:
     root.update()
     rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Checkbutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
     both_ = (rb["Strobe"].winfo_rootx() < rb[ui_name("fx.lightning")].winfo_rootx() and abs(rb["Strobe"].winfo_rooty() - rb[ui_name("fx.lightning")].winfo_rooty()) <= 2)      # #472 : cote a cote
+    fw_ = lambda: tuple((w.winfo_width(), w.drawn_width()) for w in list(ui["strobe_widgets"]) + list(ui["foudre_widgets"]) if w.winfo_class() == "Scale" and w.winfo_ismapped())      # #488 : largeur de chaque curseur grise / reactive par sync_kind
+    geo_488 = root.geometry()
+    root.geometry(f"{root.winfo_width() + 260}x{root.winfo_height()}")
+    root.update()
+    fader_w = {"depart": fw_()}
     rb[ui_name("fx.lightning")].invoke()                                                  # Lightning s'ajoute au Strobe (les deux allumes)
     root.update()
+    fader_w["les deux"] = fw_()
     st = lambda ws: {str(w.cget("state")) for w in ws}
     together = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"normal"}, both_)
     rb["Strobe"].invoke()                                                                 # Strobe coupe : Lightning seul (l'ancien mode Foudre)
     root.update()
+    fader_w["lightning"] = fw_()
     in_foudre = ((params["strobe_enabled"], params["lightning_enabled"]) == (0.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
     scales = [w for w in ui["foudre_widgets"] if w.winfo_class() == "Scale"]
     scales[1].set(120)                                                                    # Intensite
@@ -9668,6 +9716,20 @@ def gui_expand_steps(c, s, out) -> None:
     rb[ui_name("fx.lightning")].invoke()                                                  # ...et Lightning s'eteint : Strobe seul
     root.update()
     in_strobe = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 0.0), st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    fader_w["strobe"] = fw_()
+    rb["Strobe"].invoke()                                                                 # plus aucun des deux
+    root.update()
+    fader_w["aucun"] = fw_()
+    rb["Strobe"].invoke()                                                                 # Strobe seul, comme avant
+    root.update()
+    for txt_ in ("strobe auto : coupe", "strobe auto : dernier eclair = accent groove (le 1 de la mesure), il y a 12 s", "foudre : 312 segments, 14 pointes, pouls 2"):
+        ui["strobe_info"].configure(text=txt_)                                          # le texte du voyant change a chaque eclair : le curseur Dark ne doit pas suivre
+        root.update()
+        fader_w["texte " + txt_[:12]] = fw_()
+    ui["strobe_info"].configure(text="strobe auto : -")
+    root.geometry(geo_488)
+    root.update()
+    out["x_fader_w"] = fader_w
     out["x_strobe_lightning_ui"] = together
     lv = ui.get("folds") or {}
     out["x_live_folds"] = (sorted(k for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning"))) == sorted(["Build and Drop", "Strobe", ui_name("fx.lightning")]),
@@ -9742,9 +9804,21 @@ def gui_expand_steps(c, s, out) -> None:
     else:
         out["x_bpm_fit"] = [("voyant introuvable",)]
     knobs =[w for w in walk_(mpanel) if w.winfo_class() == "Scale"]
-    keys = ("react_master", "tempo", "overlay_master", "bg_master", "hue_master")
+    keys = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master")      # #467 : plus de fader Tempo (cinq faders, 3 + 2)
     before = {k: params[k] for k in keys}
-    for w, v in zip(knobs[:5], (150, 60, 40, 30, 90)):                       # onglet « Masters »
+    page0_ = [w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].nametowidget([w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].tabs()[0])
+    import gl_gui as _gg465                                                       # Tk ne relit pas l'icone (`wm_iconbitmap()` rend toujours '') : on verifie que la pose reussit
+    import icons as _ic461
+    radios_ = [w_ for w_ in walk_(root) if w_.winfo_class() == "Radiobutton" and getattr(w_, "_sk", {}).get("kind") == "radio" and "imgs" in w_._sk]
+    nu_ = sorted({str(w_.cget("text")) for w_ in radios_ if not _ic461.is_text_only(str(w_.cget("text"))) and w_._sk["key"][2] is None})      # #461 : un choix non chiffre sans icone
+    out["x_radio_icons"] = (len(radios_) >= 40, not nu_, all(w_._sk.get("bold_font") is not None for w_ in radios_), nu_[:10])
+    out["x_win_icon"] = (sys.platform != "win32" or _gg465.apply_window_icon(root) is True,)      # #465 : l'icone de l'appli sur la fenetre de reglages
+    out["x_no_save_label"] = (not [w for w in walk_(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Sauvegarder sous" and w.winfo_manager()],
+                              any(w.winfo_class() == "Entry" for w in walk_(root)))
+    out["x_no_tempo_fader"] = (sum(1 for w in walk_(page0_) if type(w).__name__ == "FaderScale") == 5,
+                               not any(w.winfo_class() == "Label" and str(w.cget("text")).strip() == "Tempo" for w in walk_(page0_)),
+                               not any(w.readout_text().endswith("BPM") for w in walk_(page0_) if type(w).__name__ == "FaderScale"))
+    for w, v in zip(knobs[:5], (150, 40, 30, 90, 50)):                       # onglet « Masters »
         w.set(v)
     root.update()
     got = tuple(round(params[k], 2) for k in keys)
@@ -9757,7 +9831,7 @@ def gui_expand_steps(c, s, out) -> None:
     tab_names = [tabs[0].tab(i, "text") for i in range(tabs[0].index("end"))] if tabs else []
     bar_texts = [w.cget("text") for w in walk_(c["scene_bar"]) if w.winfo_class() in ("Button", "Menubutton")]
     out["x_master_panel"] = (tab_names == ["Masters", "Live", ui_name("tab.sound"), "Look", ui_name("tab.recall"), ui_name("tab.display"), "Rec"] and len(knobs) >= 18,
-                             got == (1.5, 0.5, 0.4, 0.3, 90.0), list_right,
+                             got == (1.5, 0.4, 0.3, 90.0, 0.5), list_right,
                              not any(t.startswith(("Strobe", ui_name("ui.lock"), ui_name("fx.hue"), "Reac", "Tempo", "Overlay", ui_name("ui.background"), ui_name("vj.build_up"))) for t in bar_texts),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith("Strobe") for w in walk_(mpanel)),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith(ui_name("ui.lock")) for w in walk_(mpanel)))
@@ -10143,7 +10217,7 @@ def gui_expand_steps(c, s, out) -> None:
         time.sleep(0.03)
     shown_held = "128 BPM" in kick_lbl[0].cget("text")              # detection perdue depuis moins de 4 s : la valeur reste affichee
     fake_rhythm.bpm = 128.0
-    out["x_kick_led"] = (len(kick_lbl) == 1, tempo_knob is not None, shown_bpm, shown_held)
+    out["x_kick_led"] = (len(kick_lbl) == 1, tempo_knob is None, shown_bpm, shown_held)
     out["x_rhythm_manual"] = (params["build"] == 0.0 and s.commands.empty(),)                # drop_auto coupe : rien ne part tout seul
     book_ = book
     book_.set_vj(on_drop=True, order="seq")
@@ -11198,6 +11272,60 @@ def gui_rec_steps(c, s, out) -> None:
     root.update()
 
 
+def gui_live_grip_steps(c, s, out) -> None:
+    """#487 : la frontiere LIVE | OVERLAY est une poignee. Glisser donne de la largeur a LIVE (OVERLAY prend le reste, la fenetre garde sa largeur), borne a la place
+    libre, un seul redimensionnement par passage de la boucle ; le double-clic revient a la repartition par defaut ; le choix est un reglage de salle retrouve."""
+    from types import SimpleNamespace as NS
+    root, g, lw, rp, params = c["root"], c["live_grip"], c["live_wrap"], c["right_panel"], s.params
+    geo0 = root.geometry()
+    root.geometry("1900x900")
+    for _ in range(8):
+        root.update()
+        time.sleep(0.05)
+
+    def widths():
+        return (lw.winfo_width(), rp.winfo_width(), root.winfo_width())
+
+    def pump():
+        for _ in range(3):
+            root.update()
+            time.sleep(0.03)
+    res = {}
+    mx, w0 = g["max"](), widths()
+    g["press"](NS(x_root=1000))
+    g["move"](NS(x_root=1100))
+    pump()
+    w1, e1 = widths(), g["extra"]()
+    g["move"](NS(x_root=1000 + 10 ** 5))
+    pump()
+    e2 = g["extra"]()
+    g["move"](NS(x_root=-10 ** 5))
+    pump()
+    e3 = g["extra"]()
+    g["move"](NS(x_root=1100))
+    pump()
+    g["release"](NS(x_root=1100))
+    e4, saved = g["extra"](), params.get("live_extra_w")
+    res["drag"] = (mx >= 150, e1 == 100, w1[0] - w0[0] == 100, w0[1] - w1[1] == 100, w1[2] == w0[2], e2 == mx, e3 == 0, e4 == 100 and saved == 100)
+    g["reset"]()
+    pump()
+    w5 = widths()
+    res["reset"] = (g["extra"]() == 0, w5 == w0, params.get("live_extra_w") == 0)
+    params["live_extra_w"] = 80                                # reglage retenu : retrouve a la prochaine mise en page (et borne a la place libre)
+    root.geometry("1901x900")
+    pump()
+    back = g["extra"]()
+    params["live_extra_w"] = 10 ** 6                           # un reglage trop grand est borne
+    root.geometry("1900x900")
+    pump()
+    res["restore"] = (back == 80, g["extra"]() == g["max"]())
+    params["live_extra_w"] = 0
+    g["reset"]()
+    root.geometry(geo0)
+    pump()
+    out["live_grip"] = res
+
+
 def gui_lib_btn_steps(c, s, out) -> None:
     """#327 partie 2 : le bouton « Bibliotheque ◀ / ▶ » (barre des lignes cochees du panneau etendu) reste visible et cliquable dans une fenetre etroite
     (960 px). Il etait pose en dernier : les autres boutons de la barre le repoussaient hors de la fenetre, la bibliotheque ne se repliait plus."""
@@ -11757,7 +11885,7 @@ def gui_lot441_steps(c, s, out) -> None:
     from core import routing as _rt
     nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
     win_w0 = root.winfo_width()
-    fills, cols, bad = [], [], []
+    fills, cols, bad, lefts = [], [], [], []
     for i in range(nbk.index("end")):
         name = nbk.tab(i, "text")
         if name == "Routing":
@@ -11771,11 +11899,22 @@ def gui_lot441_steps(c, s, out) -> None:
         xs = {w.winfo_rootx() for w in pil}
         fills.append(len(widths) <= 1)
         cols.append(len(xs) <= 1)
+        # #466 : la pastille est AVANT son curseur (a sa gauche, sur la meme ligne) et tous les curseurs de l'onglet commencent a la meme abscisse (avec ou sans pastille)
+        fad_c = [(w.winfo_rooty() + w.winfo_height() / 2, w.winfo_rootx()) for w in fad]
+        before = []
+        for p_ in pil:
+            pc_ = p_.winfo_rooty() + p_.winfo_height() / 2
+            near_ = [fx_ for fy_, fx_ in fad_c if abs(fy_ - pc_) <= 14 and fx_ > p_.winfo_rootx()]
+            before.append(bool(near_) and p_.winfo_rootx() + p_.winfo_width() <= min(near_) + 1)
+        starts_ = {fx_ for _fy, fx_ in fad_c}
+        lefts.append(all(before) and (max(starts_) - min(starts_) <= 2 if starts_ else True))
+        if not lefts[-1]:
+            bad.append((name, "pastille avant le curseur", before[:6], sorted(starts_)[:4]))
         if len(widths) > 1 or len(xs) > 1:
             bad.append((name, sorted(widths)[:4], sorted(xs)[:4]))
     nbk.select(0)
     pump()
-    res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, bad[:3])
+    res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, all(lefts), bad[:3])
     # ---- #444 : la ligne « Render size » + « Plein ecran » (doublon des reglages de projection / VJ) et le titre « SORTIE » du panneau Live ne sont plus affiches
     prev_bg = c["params"]["bg_mode"] if "params" in c else s.params["bg_mode"]
     rb = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Audio2wave"), None)
@@ -14935,6 +15074,27 @@ def check_strobe_lightning_pure() -> None:
           "les deux interrupteurs sont des reglages de salle (ni scenes ni presets)")
 
 
+def check_icone_appli_pure() -> None:
+    """Icone des fenetres et identifiant d'application (#465, pur) : chemins, appel Windows injecte, aucun echec quand l'icone manque."""
+    print("-- icone des fenetres et identifiant d'application (pur)")
+    import tempfile
+    from core import appicon
+    ico_, png_ = appicon.icon_path(), appicon.icon_path(appicon.PNG_NAME)
+    check(ico_ is not None and ico_.name == "casual-overlay.ico" and png_ is not None and png_.name == "casual-overlay-icone.png",
+          "icone des fenetres: le .ico (Tk) et le PNG (glfw) sont trouves dans asset/", f"{ico_} {png_}")
+    with tempfile.TemporaryDirectory() as td_:
+        check(appicon.icon_path(base=td_) is None, "icone des fenetres: fichier absent -> None, sans erreur")
+    calls_ = []
+    check(appicon.set_app_id(platform="win32", setter=lambda i: calls_.append(i) or 0) and calls_ == ["casualravers.casual-overlay"],
+          "identifiant d'application: Windows, l'appel recoit casualravers.casual-overlay", str(calls_))
+    calls_.clear()
+    check(appicon.set_app_id(platform="linux", setter=lambda i: calls_.append(i) or 0) is False and not calls_,
+          "identifiant d'application: hors Windows, aucun appel et aucun echec", str(calls_))
+    check(appicon.set_app_id(platform="win32", setter=lambda i: 5) is False
+          and appicon.set_app_id(platform="win32", setter=lambda i: (_ for _ in ()).throw(OSError("refus"))) is False,
+          "identifiant d'application: HRESULT d'echec ou exception -> False, jamais d'erreur")
+
+
 def check_icone_pure() -> None:
     """Icone et raccourci du lanceur (#465, pur) : .ico valide avec toutes les tailles, script de raccourci (essai, creation, remplacement sans doublon), portable."""
     print("-- icone et raccourci du lanceur (pur)")
@@ -15187,7 +15347,7 @@ def check_curve_gestes() -> None:
                         if c.winfo_rootx() + c.winfo_width() > right + 1:
                             bad.append(("sort de la fenetre", text))
                         wrapped = c.winfo_class() == "Label" and int(str(c.cget("wraplength")) or 0) > 0       # un texte qui passe a la ligne n'est pas coupe
-                        if text and not wrapped:
+                        if text and not wrapped and not getattr(c, "_sk", {}).get("icon_only"):                  # un bouton-icone (#486) garde son libelle comme texte du widget, mais l'image seule est affichee
                             need = tkfont.Font(font=c.cget("font")).measure(text)
                             if need > c.winfo_width():
                                 bad.append(("texte coupe", text, need, c.winfo_width()))
@@ -15542,6 +15702,11 @@ def check_curve_gestes() -> None:
                 check(labels[:len(cl.factory())] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
                       "bibliotheque : le menu liste les formes d'origine, les formes de l'utilisateur, Save current... et Delete", str(labels))
                 check({"Copy", "Paste"} <= set(win.buttons), "boutons Copy et Paste presents", str(list(win.buttons)))
+                ico_names = ("Sine", "Triangle", "Square", "Saw", "Random", "Invert", "Fill 0-100", "Copy", "Paste", "Close")
+                win.win.update()
+                ico_ = {n: (getattr(win.buttons.get(n), "_skin_icon", None), bool(getattr(win.buttons.get(n), "_sk", {}).get("icon_only"))) for n in ico_names}
+                check(all(v[0] and v[1] for v in ico_.values()) and all(win.buttons[n].cget("text") == n for n in ico_names),
+                      "fenetre de courbe (#486) : formes, outils, copier / coller et fermeture sont des boutons-icone (le libelle reste le texte du widget, donc l'info-bulle)", str(ico_))
                 win2.buttons["Close"].invoke()
             finally:
                 cl.LIBRARY_PATH, gc.CLIPBOARD = old_lib, old_clip
@@ -23174,13 +23339,20 @@ def check_sphere_mode() -> None:
         _skin474.install()
         host474 = tk.Frame(root2)
         host474.pack()
-        ctl2 = mod.build_gui(mod.parse_args(["--gui"]), (1280, 720), {}, threading.Event(), threading.Event(), parent=host474, **gl_gui.PANEL_OPTIONS)
+        import faderscale as _fs474
+        with _fs474.faders_for_panels():                                     # comme la vraie fenetre : les curseurs sont des faders (#403)
+            ctl2 = mod.build_gui(mod.parse_args(["--gui"]), (1280, 720), {}, threading.Event(), threading.Event(), parent=host474, **gl_gui.PANEL_OPTIONS)
         gl_gui.tidy_mode_gui(host474, "sphere", ctl2.widgets)
         _skin474.apply(host474)
         root2.update()
         right = [ctl2.widgets[k] for k in ("bands", "detail", "db_range", "tilt", "spin", "line_width", "point_size") if k in ctl2.widgets]
         xs_ = {w_.winfo_rootx() for w_ in right}
         ws_ = {w_.winfo_width() for w_ in right}
+        # dans la vraie fenetre la colonne des curseurs est PLUS LARGE que le curseur (la partie LIVE prend la largeur du mode le plus large, #409) : un curseur
+        # pose sans `sticky` (Bandes, Finesse, Dynamique, epaisseur, taille de point) s'y centre, ceux du support automatisable restent a gauche
+        host474.grid_columnconfigure(int(right[0].grid_info().get("column", 4)), minsize=right[0].winfo_width() + 120)
+        root2.update()
+        xs_wide = {w_.winfo_rootx() for w_ in right}
         # et le libelle de chaque ligne est a la hauteur de son curseur (un curseur automatisable est plus haut : le libelle ne doit pas flotter)
         def walk474(w_):
             yield w_
@@ -23192,8 +23364,9 @@ def check_sphere_mode() -> None:
             sc_ = ctl2.widgets.get(key_)
             if lab_w is not None and sc_ is not None:
                 dy_.append(abs((lab_w.winfo_rooty() + lab_w.winfo_height() / 2) - (sc_.winfo_rooty() + sc_.winfo_height() / 2)))
-        check(len(right) == 7 and max(xs_) - min(xs_) <= 1 and max(ws_) - min(ws_) <= 1 and len(dy_) == 5 and max(dy_) <= 3,
-              "sphere (#474) : Inclinaison, Rotation et les autres curseurs du panneau de droite sont alignes (meme abscisse, meme longueur, libelle a la hauteur du curseur)", f"{sorted(xs_)} {sorted(ws_)} {[round(d_) for d_ in dy_]}")
+        check(len(right) == 7 and max(xs_) - min(xs_) <= 1 and max(ws_) - min(ws_) <= 1 and len(dy_) == 5 and max(dy_) <= 3 and max(xs_wide) - min(xs_wide) <= 1,
+              "sphere (#474) : Inclinaison, Rotation et les autres curseurs du panneau de droite sont alignes (meme abscisse, meme longueur, libelle a la hauteur du curseur), meme dans une colonne plus large que le curseur",
+              f"{sorted(xs_)} {sorted(ws_)} {[round(d_) for d_ in dy_]} large : {sorted(xs_wide)}")
     finally:
         root2.destroy()
 
@@ -23213,7 +23386,7 @@ FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandi
 SCREEN_MIN = (1500, 900)
 SCREEN_DEPENDENT = ("fenetre large", "fenetre moyenne", "retour a une grande fenetre", "fenetre sous 700 px", "le bouton agrandit la fenetre",
                     "reduire rend sa taille d'origine", "bibliotheque a gauche du set", "une poignee sur son bord droit l'etire", "une poignee sur le bord gauche de l'espace de controle",
-                    "la bande des touches garde au moins 300 px")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
+                    "la bande des touches garde au moins 300 px", "poignee LIVE | OVERLAY (#487)")          # #327 : la largeur des boutons suit les polices et l'echelle de l'ecran (CI : 25 px a 960 px, ici ~359)
 
 
 def drop_screen_dependent() -> None:
@@ -23245,7 +23418,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -23258,7 +23431,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )
