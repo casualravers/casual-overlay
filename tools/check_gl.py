@@ -11509,7 +11509,8 @@ def gui_lot441_steps(c, s, out) -> None:
     clipped = []
     for w in radios:
         pf = _sk461._pil_font(w._sk["bold_font"], w)
-        top, bottom = pf.getbbox(str(w.cget("text")) + "gpqyjÉ", anchor="lm")[1], pf.getbbox(str(w.cget("text")) + "gpqyjÉ", anchor="lm")[3]
+        box = pf.getbbox(str(w.cget("text")) + "gpqyj", anchor="lm")
+        top, bottom = box[1] - _sk461.PILL_TEXT_UP, box[3] - _sk461.PILL_TEXT_UP
         half = (w._sk["imgs"][0].height() - 2 * _sk461.BTN_MARGIN[1]) / 2
         if -top > half or bottom > half:
             clipped.append(str(w.cget("text")))

@@ -713,7 +713,7 @@ def _pill_image(width: int, height: int, fill: str, fg: str, icon: str | None, t
             base.paste(ico, (round(x0), round(cy - ICON_PX / 2)), ico)
             x0 += ICON_PX + GAP
         if text:
-            d.text((x0, cy), text, font=pf, fill=_rgb(fg) + (255,), anchor="lm")
+            d.text((x0, cy - PILL_TEXT_UP), text, font=pf, fill=_rgb(fg) + (255,), anchor="lm")      # le bloc « haut des capitales -> pied des lettres » est centre, les jambages (g, p, y) restent dans la forme
         if nudge != (0, 0):                   # Tk decale d'un pixel (bas, droite) l'image d'un radio SELECTIONNE sans indicateur (relief « enfonce ») : on la dessine decalee d'autant en sens inverse (#461 : rien ne bouge au choix)
             shifted = Image.new("RGBA", base.size, (0, 0, 0, 0))
             shifted.paste(base, nudge, base)
@@ -723,7 +723,8 @@ def _pill_image(width: int, height: int, fill: str, fg: str, icon: str | None, t
 
 
 PILL_PADX = 12                         # marge interne gauche / droite d'un bouton segmente (px) : celle des boutons (#461)
-PILL_PADY = 1                          # marge interne haut / bas (les boutons de mode : 3)
+PILL_TEXT_UP = 1                       # pixels dont le libelle est remonte pour etre centre (l'ancrage "lm" le laissait 1 px trop bas : jambages rognes)
+PILL_PADY = 0                          # marge interne haut / bas (les boutons de mode : 3)
 
 
 def _render_pill(w: tk.Misc) -> bool:
