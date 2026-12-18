@@ -1935,6 +1935,8 @@ def check_gui() -> None:
     check(l398.get("resume") == (True, True, True, True) and l398.get("cut") == (True, True, True) and l398.get("remove") == (True, True, True, True) and l398.get("layout") == (True, True),
           "case a cocher (#398) : couper, reprendre (courbe gardee) et retirer par le clic droit ; la bordure est posee (place), la case garde sa place", str((l398.get("resume"), l398.get("cut"), l398.get("remove"), l398.get("layout"))))
     l4 = out.get("lot441_gui") or {}
+    check(l4.get("radio461", (False,))[:7] == (True, True, True, True, True, True, True),
+          "radios (#461) : police grasse comme les boutons de mode, meme image choisis ou non (taille et fond), lettres jamais rognees, meme hauteur partout", str(l4.get("radio461")))
     check(l4.get("sortie") == (True, True, True, True),
           "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
     check(l4.get("fill", (False,))[:4] == (True, True, True, True),
@@ -11790,6 +11792,23 @@ def gui_lot441_steps(c, s, out) -> None:
             pump(12)
     else:
         res["sortie"] = ("pas de bouton Audio2wave",)
+    # ---- #461 : les radios ont le style des boutons de mode (police grasse, memes marges), la meme taille choisis ou non, des lettres jamais rognees
+    import skin as _sk461
+    radios = [w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and getattr(w, "_sk", {}).get("kind") == "radio" and "imgs" in w._sk and w.winfo_ismapped()]
+    modes = [w for w in gg_walk(root) if w.winfo_class() == "Button" and str(w.cget("text")) in ("Snap", "Ridge", "Sphere") and getattr(w, "_sk", {}).get("kind") == "button"]
+    clipped = []
+    for w in radios:
+        pf = _sk461._pil_font(w._sk["bold_font"], w)
+        box = pf.getbbox(str(w.cget("text")) + "gpqyj", anchor="lm")
+        top, bottom = box[1] - _sk461.PILL_TEXT_UP, box[3] - _sk461.PILL_TEXT_UP
+        half = (w._sk["imgs"][0].height() - 2 * _sk461.BTN_MARGIN[1]) / 2
+        if -top > half or bottom > half:
+            clipped.append(str(w.cget("text")))
+    res["radio461"] = (len(radios) >= 4, all(w._sk["bold_font"].actual("weight") == "bold" for w in radios),
+                       all(w._sk["imgs"][0].width() == w._sk["imgs"][1].width() and w._sk["imgs"][0].height() == w._sk["imgs"][1].height() for w in radios),
+                       all(w._sk["colors"][0][0] == w._sk["colors"][1][0] for w in radios), not clipped,
+                       len({w._sk["imgs"][0].height() for w in radios}) == 1,
+                       bool(modes) and all(str(w.cget("font")).endswith("bold") for w in modes), clipped[:3])
     out["lot441_gui"] = res
 
 

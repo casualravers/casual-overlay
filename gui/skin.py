@@ -698,9 +698,9 @@ def _render_button(w: tk.Misc) -> None:
                     width=natural[0] if stretch else 0, height=natural[1] if stretch else 0)
 
 
-def _pill_image(width: int, height: int, fill: str, fg: str, icon: str | None, text: str, pf) -> Image.Image:
+def _pill_image(width: int, height: int, fill: str, fg: str, icon: str | None, text: str, pf, nudge: tuple = (0, 0)) -> Image.Image:
     """Bouton segmente (#421) : forme arrondie + icone facultative + libelle, dessines ensemble ; marge transparente autour (deux boutons voisins ne se touchent pas)."""
-    key = ("pill", width, height, fill, fg, icon, text, id(pf))
+    key = ("pill", width, height, fill, fg, icon, text, id(pf), nudge)
     if key not in _pil_cache:
         base = round_rect_image(width, height, fill, T.RADIUS, margin=BTN_MARGIN).copy()
         d = ImageDraw.Draw(base)
@@ -713,12 +713,18 @@ def _pill_image(width: int, height: int, fill: str, fg: str, icon: str | None, t
             base.paste(ico, (round(x0), round(cy - ICON_PX / 2)), ico)
             x0 += ICON_PX + GAP
         if text:
-            d.text((x0, cy), text, font=pf, fill=_rgb(fg) + (255,), anchor="lm")
+            d.text((x0, cy - PILL_TEXT_UP), text, font=pf, fill=_rgb(fg) + (255,), anchor="lm")      # le bloc « haut des capitales -> pied des lettres » est centre, les jambages (g, p, y) restent dans la forme
+        if nudge != (0, 0):                   # Tk decale d'un pixel (bas, droite) l'image d'un radio SELECTIONNE sans indicateur (relief « enfonce ») : on la dessine decalee d'autant en sens inverse (#461 : rien ne bouge au choix)
+            shifted = Image.new("RGBA", base.size, (0, 0, 0, 0))
+            shifted.paste(base, nudge, base)
+            base = shifted
         _pil_cache[key] = base
     return _pil_cache[key]
 
 
-PILL_PADX = 11                         # marge interne gauche / droite d'un bouton segmente (px)
+PILL_PADX = 12                         # marge interne gauche / droite d'un bouton segmente (px) : celle des boutons (#461)
+PILL_TEXT_UP = 1                       # pixels dont le libelle est remonte pour etre centre (l'ancrage "lm" le laissait 1 px trop bas : jambages rognes)
+PILL_PADY = 0                          # marge interne haut / bas (les boutons de mode : 3)
 
 
 def _render_pill(w: tk.Misc) -> bool:
@@ -727,7 +733,10 @@ def _render_pill(w: tk.Misc) -> bool:
     images ont la MEME taille (changer de choix ne decale rien). Rend False si le libelle ne s'y prete pas (plusieurs lignes, police introuvable) : l'ancien anneau sert alors."""
     sk = w._sk
     text = str(_orig_cget(w, "text"))
-    font = sk["font_obj"]
+    if "bold_font" not in sk:                         # #461 : meme police grasse que les boutons de mode (Live / Snap / Ridge / Sphere) : toujours grasse, donc la largeur ne change jamais au choix
+        sk["bold_font"] = tkfont.Font(font=sk["font_obj"])
+        sk["bold_font"].configure(weight="bold")
+    font = sk["bold_font"]
     pf = _pil_font(font, w)
     if pf is None or "\n" in text:
         return False
@@ -742,7 +751,7 @@ def _render_pill(w: tk.Misc) -> bool:
     parent = sk["parent"]
     text_w = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(text, font=pf) if text else 0
     width = int(text_w + (ICON_PX + GAP if icon else 0) + 2 * PILL_PADX + 0.999)
-    height = max(15, font.metrics("linespace"))      # compact : meme encombrement qu'un ancien radio (19 px avec la marge), les fenetres a hauteur comptee ne grandissent pas
+    height = font.metrics("linespace") + 2 * PILL_PADY      # #461 : la hauteur suit la police grasse (le bas des lettres n'est jamais rogne), un peu plus basse que les boutons de mode (compacte : les fenetres a hauteur comptee ne grandissent pas)
     if dis:
         off_fill, off_fg = T.mix(T.CARD, parent, 0.55), T.FAINT
         on_fill, on_fg = off_fill, T.mix(accent, parent, 0.55)
@@ -750,7 +759,7 @@ def _render_pill(w: tk.Misc) -> bool:
         off_fill, off_fg = (T.HOVER if hover else T.CARD), T.FG
         on_fill, on_fg = off_fill, T.lighten(accent, 0.15)          # #461 : meme fond, texte et icone a l'accent (un peu eclairci : lisible sur le fond sombre)
     img_off = photo(w, _pill_image(width, height, off_fill, off_fg, icon, text, pf))
-    img_on = photo(w, _pill_image(width, height, on_fill, on_fg, icon, text, pf))
+    img_on = photo(w, _pill_image(width, height, on_fill, on_fg, icon, text, pf, nudge=(-1, -1)))
     sk["imgs"] = (img_off, img_on)
     sk["colors"] = ((off_fill, off_fg), (on_fill, on_fg))      # pour les tests : (fond, texte) du choix libre et du choix actif (#461 : meme fond)
     _orig_configure(w, image=img_off, selectimage=img_on, compound="none", disabledforeground=T.FAINT, activeforeground=accent if not dis else T.FAINT)
