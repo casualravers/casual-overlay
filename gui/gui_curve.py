@@ -309,6 +309,20 @@ class CurveWindow:
         self._apply_grid()
         self.sync_ui()
 
+    def _apply_shape(self, key: str, choice, make) -> None:
+        """Pose une forme des menus Stairs / Pulses. Pulses (#479) : de vrais creneaux demandent assez de points pour que le front soit net (au moins 100,
+        voir `curvelib.pulse_point_count`) : le nombre de points monte si besoin (jamais ailleurs que dans l'editeur de casual-overlay : un panneau
+        d'audio2wave garde ses 12 points) ; les points restent deplacables un a un."""
+        n = len(self.state["points"])
+        if key == "pulses" and self.has_unit:
+            target = curvelib.pulse_point_count(choice[0], n)
+            if target != n:
+                self.grid_mode = "free"
+                self._resample(target)
+                n = target
+        self.set_points(make(n, choice))
+        self.sync_ui()
+
     def set_point_count(self, n: int) -> None:
         """Nombre de points de la courbe (2..128) : la courbe est re-echantillonnee, sa forme est gardee. Repasse la grille en Free."""
         self.grid_mode = "free"
@@ -670,7 +684,7 @@ class CurveWindow:
             mb.pack(side="left", padx=(0, 4))
             menu = tk.Menu(mb, tearoff=0)
             for choice in choices:
-                menu.add_command(label=text_of(choice), command=lambda c=choice, mk=make: self.set_points(mk(len(self.state["points"]), c)))
+                menu.add_command(label=text_of(choice), command=lambda c=choice, mk=make, k=key: self._apply_shape(k, c, mk))
             mb["menu"] = menu
             self.Tooltip(mb, tip)
             self.shape_menus[key] = mb

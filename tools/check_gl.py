@@ -15392,6 +15392,7 @@ def check_curve_gestes() -> None:
 def check_curve_formes() -> None:
     """Formes Stairs et Pulses dans la fenetre de courbe (#383) : deux menus dans la rangee SHAPE, la forme pose les points voulus, la fenetre ne change pas de taille."""
     print("fenetre de courbe : Stairs et Pulses (#383)")
+    import types as types_
     import tkinter as tk
     import tkinter.font as tkfont
     from core import curvelib as cl
@@ -15414,8 +15415,9 @@ def check_curve_formes() -> None:
         down = list(st["points"])
         menus["pulses"].invoke(3)
         pulse = list(st["points"])
-        check(up == cl.stairs_points(n0, 4, False) and down == cl.stairs_points(n0, 4, True) and pulse == cl.pulses_points(n0, 4, 0.25),
-              "choisir une entree pose exactement les points de la forme, sur le nombre de points actuel", f"{n0} points")
+        n_p = cl.pulse_point_count(4, n0)
+        check(up == cl.stairs_points(n0, 4, False) and down == cl.stairs_points(n0, 4, True) and pulse == cl.pulses_points(n_p, 4, 0.25) and n_p >= 100,
+              "choisir une entree pose exactement les points de la forme (Stairs : sur le nombre de points actuel ; Pulses : assez de points pour un front net)", f"{n0} -> {n_p} points")
         check(all(0.0 <= v <= 1.0 for v in pulse) and bool(st["enabled"].get()) == enabled0 and win.gesture() == gesture0,
               "la forme ne change ni l'interrupteur de l'automation ni le geste, les points restent dans 0..1")
         for n_ in (24, 48):
@@ -15425,8 +15427,8 @@ def check_curve_formes() -> None:
             a_ = list(st["points"])
             menus["pulses"].invoke(5)
             b_ = list(st["points"])
-            check(len(a_) == n_ and a_ == cl.stairs_points(n_, 8, False) and len(b_) == n_ and b_ == cl.pulses_points(n_, 8, 0.25),
-                  f"{n_} points : les deux formes suivent le nombre de points", f"{len(a_)} / {len(b_)}")
+            check(len(a_) == n_ and a_ == cl.stairs_points(n_, 8, False) and len(b_) == cl.pulse_point_count(8, n_) and b_ == cl.pulses_points(len(b_), 8, 0.25),
+                  f"{n_} points : Stairs suit le nombre de points, Pulses en prend assez pour un front net", f"{len(a_)} / {len(b_)}")
         check((win.win.winfo_reqwidth(), win.win.winfo_reqheight()) == size0, "la fenetre garde sa taille (aucune rangee de plus, rien ne bouge)",
               str((size0, (win.win.winfo_reqwidth(), win.win.winfo_reqheight()))))
         bad = []
@@ -15448,7 +15450,27 @@ def check_curve_formes() -> None:
         saved = mgr.capture()["bg_rd_void"]["points"]
         st["points"] = [0.5] * len(st["points"])
         mgr.apply({"bg_rd_void": dict(mgr.capture()["bg_rd_void"], points=saved)})
-        check(len(saved) == 48 and list(st["points"]) == b_, "la forme se sauve et se recharge avec la scene (capture / apply)", f"{len(saved)} points")
+        check(len(saved) == len(b_) and list(st["points"]) == b_, "la forme se sauve et se recharge avec la scene (capture / apply)", f"{len(saved)} points")
+        # creneaux nets et points independants (#479) : un point deplace n'en modifie aucun autre, en Free loop comme en Bars loop
+        indep = {}
+        for g_ in ("sec", "bars"):
+            win.set_gesture(g_)
+            menus["pulses"].invoke(1)
+            root.update()
+            pts0 = list(st["points"])
+            n_i = len(pts0)
+            k_ = n_i // 3
+            for cand in range(k_, n_i):                                   # un point sur un plateau haut, loin d'un front
+                if pts0[cand] > 0.5 and pts0[cand - 1] > 0.5 and pts0[(cand + 1) % n_i] > 0.5:
+                    k_ = cand
+                    break
+            x_ = win.x_of(k_, n_i, win._loop())
+            win.on_press(types_.SimpleNamespace(x=x_, y=win.y_of(0.2), state=0))
+            win.on_release()
+            changed = [i for i, (a_, b2_) in enumerate(zip(pts0, st["points"])) if abs(a_ - b2_) > 1e-9]
+            indep[g_] = (n_i >= 100, changed == [k_], abs(st["points"][k_] - 0.2) < 0.06)
+        check(all(v == (True, True, True) for v in indep.values()),
+              "Pulses : au moins 100 points, un point deplace n'en modifie aucun autre (Free loop et Bars loop)", str(indep))
         # curseur Cycle (#476) : la duree par defaut de l'automation est a mi-course, le double-clic y revient, une duree hors plage reste representable
         from core import automation as au_
         dflt = float(au_.AUTOMATION_SPECS["bg_rd_void"][4])
@@ -15459,7 +15481,6 @@ def check_curve_formes() -> None:
         root.update()
         fast = float(st["period"].get())
         fader = [w for w in win.speed_value.master.winfo_children() if type(w).__name__ == "FaderScale"][0]
-        import types as types_
         fader.on_double(types_.SimpleNamespace(x=40, y=6))
         root.update()
         back = float(st["period"].get())
@@ -15476,7 +15497,7 @@ def check_curve_formes() -> None:
             cv_ = win.canvas
             return [i for i in cv_.find_withtag("bar_line") if cv_.itemcget(i, "fill") == th_.BAR_LINE]
         counts = {}
-        for g_ in ("free", "bars", "gate"):
+        for g_ in ("sec", "bars", "gate"):
             win.set_gesture(g_)
             if g_ == "bars":
                 win.set_loop(2.0)
@@ -15489,7 +15510,7 @@ def check_curve_formes() -> None:
         counts["bars4"] = len(red_lines())
         beats_ = [i for i in win.canvas.find_all() if win.canvas.type(i) == "line" and "bar_line" not in win.canvas.gettags(i)
                   and win.canvas.itemcget(i, "fill") not in (th_.BAR_LINE,)]
-        check(counts["free"] == 0 and counts["gate"] == 0 and counts["bars"] == 3 and counts["bars4"] == 5 and len(beats_) >= 16
+        check(counts["sec"] == 0 and counts["gate"] == 0 and counts["bars"] == 3 and counts["bars4"] == 5 and len(beats_) >= 16
               and th_.BAR_LINE.lower() != "#d92b2b",
               "Bars loop : un trait rouge a chaque debut de mesure (N + 1), les temps restent des traits fins neutres, aucun rouge en Free loop ni Phrase hit",
               str(counts))
@@ -24238,6 +24259,22 @@ def check_curve_shapes_pure() -> None:
     check(ok, "Pulses : toujours 2 niveaux dans chaque creneau (jamais une ligne plate), valeurs dans 0..1, nombre de points respecte")
     check(edges(cl.pulses_points(48, 8, 0.25)) == 8 and edges(cl.pulses_points(12, 99, 0.5)) == 6, "Pulses : le nombre de creneaux est plafonne a la moitie des points")
     check(ui_("curve.stairs") == "Stairs" and ui_("curve.pulses") == "Pulses", "libelles anglais : Stairs et Pulses")
+    # vrais creneaux (#479) : front d'au plus 1 % du tour, plateaux plats, au moins 4 points par creneau, un front montant et un descendant par creneau
+    bad = []
+    for p_, d_ in ((2, 0.5), (4, 0.5), (8, 0.5), (4, 0.25), (4, 0.75), (8, 0.25)):
+        for cur in (2, 12, 48, 128):
+            n_ = cl.pulse_point_count(p_, cur)
+            v_ = cl.pulses_points(n_, p_, d_)
+            rises = sum(1 for k in range(n_) if v_[k - 1] < 0.5 <= v_[k])             # k = 0 compare au dernier point : la courbe boucle
+            falls = sum(1 for k in range(n_) if v_[k - 1] >= 0.5 > v_[k])
+            front = 1.0 / n_                                                           # un front = un intervalle entre deux points voisins
+            highs = sum(1 for x in v_ if x >= 0.5) / n_
+            if not (n_ >= max(cur, 4 * p_) and n_ <= 128 and front <= 0.01 + 1e-9 and set(v_) <= {0.0, 1.0} and rises == p_ and falls == p_
+                    and n_ // p_ >= 4 and abs(highs - d_) <= 1.5 / (n_ / p_) + 0.01):
+                bad.append((p_, d_, cur, n_, rises, falls, round(highs, 3)))
+    check(not bad, "Pulses : de vrais creneaux (front <= 1 % du tour, plateaux plats, un front montant et un descendant par creneau, rapport cyclique respecte)", str(bad[:3]))
+    check(cl.pulse_point_count(4, 128) == 128 and cl.pulse_point_count(8, 12) >= 100 and cl.pulse_point_count(1, 2) >= 100,
+          "Pulses : le nombre de points ne baisse jamais (au moins 100 pour un front d'1 %, 128 au plus)")
 
 
 def check_curvelib_pure() -> None:
