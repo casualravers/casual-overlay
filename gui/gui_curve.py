@@ -889,7 +889,7 @@ class CurveWindow:
         trigger = clean_trigger(state.get("trigger")) if self.can_events else None
         self._draw_marks(cv, grid_marks(self.gesture(), float(state["bars"].get()) if self.has_unit else 0.0, 8,
                                         float(trigger["length"]) if (trigger and self.gesture() == "evt") else float(state["period"].get())),
-                         left, right, bottom)
+                         left, right, bottom, strong_color=T.BAR_LINE if self.gesture() == "bars" else None)
         loop = self._loop()
         coords = []
         for i, v in enumerate(points):
@@ -915,12 +915,16 @@ class CurveWindow:
             x = left + min(max(self.phase, 0.0), 1.0) * (right - left)
             cv.create_line(x, self.y_of(1.0), x, bottom, fill=T.FG, width=1, tags="playhead")
 
-    def _draw_marks(self, cv, marks, left: float, right: float, bottom: float) -> None:
-        """Traits verticaux de la grille (fort : un temps de mesure ou une borne) et leur etiquette en bas du trace."""
+    def _draw_marks(self, cv, marks, left: float, right: float, bottom: float, strong_color: str | None = None) -> None:
+        """Traits verticaux de la grille (fort : un temps de mesure ou une borne) et leur etiquette en bas du trace. `strong_color` : couleur
+        des reperes forts (Bars loop : debuts de mesure en rouge, #478) ; les temps restent des traits fins neutres."""
         top, width = self.y_of(1.0), right - left
         for frac, strong, text in marks:
             x = left + frac * width
-            cv.create_line(x, top, x, bottom, fill=T.LINE if strong else _mix(T.TROUGH, T.LINE, 0.5))
+            if strong and strong_color:
+                cv.create_line(x, top, x, bottom, fill=strong_color, width=2, tags="bar_line")
+            else:
+                cv.create_line(x, top, x, bottom, fill=T.LINE if strong else _mix(T.TROUGH, T.LINE, 0.5))
             if text:
                 cv.create_text(x + 4, bottom - 8, anchor="w", fill=T.MUTED, font=T.FONT_SMALL, text=text)
 

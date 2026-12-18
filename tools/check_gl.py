@@ -15469,6 +15469,30 @@ def check_curve_formes() -> None:
               and float(win.speed_pos.get()) < 500.0,
               "curseur Cycle : la duree par defaut est a mi-course, le double-clic y revient, une longue duree reste affichee telle quelle",
               f"mi-course {mid:.1f}, rapide {fast:.2f} s, retour {back:.2f} s (defaut {dflt:g} s)")
+        # traits rouges aux debuts de mesure en Bars loop (#478) : N mesures = N + 1 traits (bornes comprises), aucun dans les autres gestes
+        import theme as th_
+
+        def red_lines():
+            cv_ = win.canvas
+            return [i for i in cv_.find_withtag("bar_line") if cv_.itemcget(i, "fill") == th_.BAR_LINE]
+        counts = {}
+        for g_ in ("free", "bars", "gate"):
+            win.set_gesture(g_)
+            if g_ == "bars":
+                win.set_loop(2.0)
+            win.redraw()
+            root.update()
+            counts[g_] = len(red_lines())
+        win.set_gesture("bars")
+        win.set_loop(4.0)
+        win.redraw()
+        counts["bars4"] = len(red_lines())
+        beats_ = [i for i in win.canvas.find_all() if win.canvas.type(i) == "line" and "bar_line" not in win.canvas.gettags(i)
+                  and win.canvas.itemcget(i, "fill") not in (th_.BAR_LINE,)]
+        check(counts["free"] == 0 and counts["gate"] == 0 and counts["bars"] == 3 and counts["bars4"] == 5 and len(beats_) >= 16
+              and th_.BAR_LINE.lower() != "#d92b2b",
+              "Bars loop : un trait rouge a chaque debut de mesure (N + 1), les temps restent des traits fins neutres, aucun rouge en Free loop ni Phrase hit",
+              str(counts))
         win.win.destroy()
     finally:
         _curve_cleanup(tk, root)
