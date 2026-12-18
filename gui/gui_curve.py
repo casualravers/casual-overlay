@@ -544,14 +544,17 @@ class CurveWindow:
         """Free loop : la duree d'un cycle (curseur logarithmique d'audio2wave)."""
         live, state, bg = self.live, self.state, T.PANEL
         speed = self._row(frame, ui_name("curve.cycle").upper(), (12, 0))
-        self.Tooltip(speed.winfo_children()[0], "Vers la droite = plus rapide (cycle court), vers la gauche = plus lent (cycle long). "
-                                                "Le chiffre est la duree d'un cycle complet.")
+        cycle_tip = ("Vers la droite = plus rapide (cycle court), vers la gauche = plus lent (cycle long). "
+                     "Le chiffre est la duree d'un cycle complet a tempo 100 % ; le master Tempo et le tempo des phases (Phases auto) "
+                     "l'etirent ou le compriment comme le reste de l'animation (tempo 50 % : un cycle de 8 s dure 16 s).")
+        self.Tooltip(speed.winfo_children()[0], cycle_tip)
         self.speed_pos = tk.DoubleVar(value=live.period_to_pos(state["period"].get()))
         self._syncing = False
         self.speed_pos.trace_add("write", self._pos_changed)
         faderscale.FaderScale(speed, from_=0, to=1000, resolution=0.1, variable=self.speed_pos, length=SPEED_LEN, readout=False).pack(side="left")      # le chiffre est l'etiquette a droite (duree du cycle)
         self.speed_value = tk.Label(speed, text=live.period_text(state["period"].get()), bg=bg, fg=T.FG, width=12, anchor="w")
         self.speed_value.pack(side="left", padx=(10, 0))
+        self.Tooltip(self.speed_value, cycle_tip)
         self.trace_id = state["period"].trace_add("write", self._period_changed)
 
     def _build_bars(self, frame) -> None:
