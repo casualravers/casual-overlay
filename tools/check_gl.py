@@ -6902,6 +6902,39 @@ def check_claude_md() -> None:
     check(not bad, "pointeurs: core/, engine/, gui/, tools/, gl_shaders/ ont leur CLAUDE.md, qui ne pointe (par des liens qui se resolvent) que vers des fiches existantes", str(bad))
 
 
+def check_commandes_claude() -> None:
+    """Issue #482 : les commandes /affiner et /dev sont suivies par git, bien formees, et leurs ids de board sont dans la doc du depot."""
+    print("Commandes Claude Code (/affiner, /dev)")
+    import re
+    import subprocess
+    base = Path(__file__).resolve().parent.parent
+    cmds = base / ".claude" / "commands"
+    names = ("affiner", "dev")
+    for n_ in names:
+        f_ = cmds / f"{n_}.md"
+        txt = f_.read_text(encoding="utf-8") if f_.is_file() else ""
+        head = txt.split("---")[1] if txt.startswith("---") and txt.count("---") >= 2 else ""
+        check(bool(txt) and "description:" in head and "argument-hint:" in head and "$ARGUMENTS" in txt, f"commande /{n_} : fichier present, en-tete description + argument-hint, $ARGUMENTS dans le corps")
+        check(not re.search(r"memoire du projet", txt), f"commande /{n_} : ne renvoie pas a la memoire locale de l'utilisateur (les ids sont dans la doc)")
+    doc = (base / "docs" / "fonctions" / "outillage.md").read_text(encoding="utf-8")
+    sec = re.search(r"^## Commandes Claude Code \(/affiner, /dev\).*?(?=^## )", doc, re.S | re.M)
+    sec_txt = sec.group(0) if sec else ""
+    ids = ("PVT_kwHOEw9WQs4BpCf9", "PVTSSF_lAHOEw9WQs4BpCf9zhnf32o", "a4ece2f3", "1ce18a56", "212b6db2", "IS_kgAD", "IS_kgAE", "IS_kgAI", "IS_kgAF")
+    check(bool(sec_txt) and all(i_ in sec_txt for i_ in ids), "doc : la section des commandes donne les ids du projet, du champ Status, des cartes et des statuts natifs", str([i_ for i_ in ids if i_ not in sec_txt]))
+    check("/affiner" in sec_txt and "/dev" in sec_txt and "--sans-merge" in sec_txt and "--maquettes" in sec_txt, "doc : la section decrit /affiner, /dev et leurs options")
+    gi = (base / ".gitignore").read_text(encoding="utf-8")
+    check(".claude/settings.local.json" in gi, ".gitignore : les reglages personnels de Claude Code (settings.local.json) sont ignores")
+    try:
+        tracked = subprocess.run(["git", "ls-files", ".claude"], cwd=base, capture_output=True, text=True, timeout=20).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        tracked = None
+    if tracked is not None and (base / ".git").exists():
+        check(all(t_.startswith(".claude/commands/") for t_ in tracked) and all(f".claude/commands/{n_}.md" in tracked for n_ in names),
+              "git : seules les commandes de .claude/commands/ sont suivies (pas de reglages personnels)", str(tracked))
+    bp = (base / "tools" / "build_portable.py").read_text(encoding="utf-8")
+    check('".claude"' not in bp and "'.claude'" not in bp, "portable : le dossier .claude (outil de developpement) n'est pas embarque")
+
+
 def check_highlights() -> None:
     """Extraits automatiques (issue #148) : choix des moments forts a partir de la serie d'energie du son enregistre (core/highlights.py, pur)."""
     print("Extraits automatiques : choix des moments")
@@ -22687,7 +22720,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -22702,7 +22735,7 @@ SUITE = (
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python

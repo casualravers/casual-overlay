@@ -117,6 +117,23 @@ But : essayer une fonctionnalite plus vite (ce qui grossit avec l'appli n'est pa
 | Capture sounddevice | latence rapportee ~22 ms (blocs de 512, WASAPI, 48 kHz) |
 | Detection du kick (logicielle) | 25 ms mediane, 29 ms max (hop 10,7 ms + fenetre 2048), sur un vrai kick a attaque instantanee |
 
+## Commandes Claude Code (/affiner, /dev) (#482)
+
+Deux commandes du depot, dans `.claude/commands/` (suivies par git : presentes dans chaque copie et chaque worktree ; `.claude/settings.local.json`, personnel, est ignore). Elles supposent `gh` connecte au depot et l'outil de formulaire (questions a choix) de Claude Code.
+
+- **`/affiner`** : `numeros` (`405 397`), `intervalle` (`448-461`) ou `notes brutes` (texte libre) ; option `--maquettes`. Lit les tickets, verifie le code, pose ses questions dans un formulaire, reecrit (ou cree) des tickets **prets** (contexte, criteres testables, decisions, `Depend de`, pistes, pieges connus, hors perimetre, verification), pose un label d'effort `effort-s` / `effort-m` / `effort-l`, met le board a jour, propose des lots de PR. Ne code rien.
+- **`/dev`** : memes numeros et intervalles ; option `--sans-merge`. Verifie d'abord que les tickets sont **prets** (sinon demande confirmation dans un formulaire), puis travaille en autonomie sur tous, un commit par ticket (`Refs #N`), **une seule PR**, fusion par `gh pr merge --merge` (**jamais de squash**, jamais `--admin`), puis `a-tester` + issue fermee + « Done » + carte « A tester ».
+- Toute proposition ou tout choix soumis a l'utilisateur passe par un **formulaire**, pas par une liste dans le texte.
+- Ajouter une commande : un fichier `.claude/commands/<nom>.md` avec un en-tete `description` et `argument-hint` et `$ARGUMENTS` dans le corps ; le test `check_commandes_claude` verifie ces points.
+
+### Ids du board et statuts
+
+- **Projet** : numero `1`, proprietaire `casualravers`, id `PVT_kwHOEw9WQs4BpCf9`. **Champ Status** : `PVTSSF_lAHOEw9WQs4BpCf9zhnf32o`.
+- **Cartes** (option du champ Status) : Vrac `0c755561`, A specifier `868a76c4`, Spec a valider `4d585940`, Pret `a4ece2f3`, En cours `1ce18a56`, A tester `212b6db2`, Fait `dcaac743`.
+- **Ajouter un ticket** : `gh project item-add 1 --owner casualravers --url <issue> --format json` (champ `id`) ; **deplacer** : `gh project item-edit --id <item> --project-id PVT_kwHOEw9WQs4BpCf9 --field-id PVTSSF_lAHOEw9WQs4BpCf9zhnf32o --single-select-option-id <option>`.
+- **Statut natif des issues** (a tenir a jour en plus de la carte) : Backlog `IS_kgAC`, Todo `IS_kgAD`, In progress `IS_kgAE`, In review `IS_kgAI`, Done `IS_kgAF`. Mutation GraphQL `updateIssue(input:{id:$id,statusId:$s})` avec `$id` = `gh issue view N --json id`.
+- Sous PowerShell 5.1, passer les requetes GraphQL par un **fichier** (`-F query=@fichier`) : les guillemets d'une requete en ligne sont avales.
+
 ## Hors POC
 
 Presets combines live + overlay (les deux se chargent separement), automation des reglages live via le moteur GL (ils gardent celle d'audio2wave, qui
