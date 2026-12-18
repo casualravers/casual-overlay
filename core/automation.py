@@ -19,6 +19,29 @@ def coral(key: str) -> str:
     return f"{ui_name('bg.coral')}: {ui_name(key).lower()}"
 
 MIN_PERIOD_S = 0.3              # periode de courbe la plus courte (curseur « Vitesse » de l'editeur)
+CYCLE_FALLBACK_MAX_S = 400.0    # plage du curseur Cycle sans duree par defaut connue (reglages d'audio2wave) : l'ancienne, 0,3 a 400 s
+
+
+def cycle_range(default: float | None, saved: float | None = None) -> tuple[float, float]:
+    """Plage (basse, haute) en secondes du curseur Cycle d'une automation (#476), echelle logarithmique : sa duree par defaut tombe a mi-course
+    (milieu geometrique : haute = defaut^2 / basse). Une duree enregistree plus longue que la plage l'elargit (elle reste representable) ; sans duree
+    par defaut exploitable, l'ancienne plage."""
+    lo = MIN_PERIOD_S
+    hi = float(default) ** 2 / lo if default is not None and float(default) > lo else CYCLE_FALLBACK_MAX_S
+    if saved is not None and float(saved) > hi:
+        hi = float(saved)
+    return lo, hi
+
+
+def cycle_to_pos(period: float, lo: float, hi: float) -> float:
+    """Position 0..1000 du curseur Cycle pour une duree : 0 = la plus lente (haute), 1000 = la plus rapide (basse)."""
+    p = min(max(float(period), lo), hi)
+    return 1000.0 * math.log(hi / p) / math.log(hi / lo)
+
+
+def pos_to_cycle(pos: float, lo: float, hi: float) -> float:
+    """Duree en secondes d'une position 0..1000 du curseur Cycle (l'inverse de `cycle_to_pos`)."""
+    return hi * (lo / hi) ** (min(max(float(pos), 0.0), 1000.0) / 1000.0)
 
 # --- Automations de reglages ------------------------------------------------------------
 # Meme principe que "Variation automatique" d'audio2wave (voir son CLAUDE.md): chaque reglage

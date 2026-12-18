@@ -23,7 +23,8 @@ import tkinter as tk
 import faderscale
 import skin
 import theme as T
-from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, clean_gate, gesture_of, merge_fields, resample_points
+from core.automation import AUTOMATION_SPECS, CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, clean_gate, gesture_of, merge_fields, resample_points
+from core.automation import cycle_range, cycle_to_pos, pos_to_cycle
 from core import curvelib
 from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value, loop_value
 from core.barclock import gate_value
@@ -548,10 +549,13 @@ class CurveWindow:
                      "Le chiffre est la duree d'un cycle complet a tempo 100 % ; le master Tempo et le tempo des phases (Phases auto) "
                      "l'etirent ou le compriment comme le reste de l'animation (tempo 50 % : un cycle de 8 s dure 16 s).")
         self.Tooltip(speed.winfo_children()[0], cycle_tip)
-        self.speed_pos = tk.DoubleVar(value=live.period_to_pos(state["period"].get()))
+        spec = AUTOMATION_SPECS.get(self.attr) if self.has_unit else None             # les panneaux d'audio2wave gardent leur curseur (et sa plage)
+        self.cycle_span = cycle_range(spec[4], float(state["period"].get())) if spec else None     # (basse, haute) en s ; None = la loi d'audio2wave
+        self.speed_pos = tk.DoubleVar(value=self._period_pos(state["period"].get()))
         self._syncing = False
         self.speed_pos.trace_add("write", self._pos_changed)
-        faderscale.FaderScale(speed, from_=0, to=1000, resolution=0.1, variable=self.speed_pos, length=SPEED_LEN, readout=False).pack(side="left")      # le chiffre est l'etiquette a droite (duree du cycle)
+        faderscale.FaderScale(speed, from_=0, to=1000, resolution=0.1, variable=self.speed_pos, length=SPEED_LEN, readout=False,
+                              default=500.0 if self.cycle_span else None).pack(side="left")      # le chiffre est l'etiquette a droite (duree du cycle)
         self.speed_value = tk.Label(speed, text=live.period_text(state["period"].get()), bg=bg, fg=T.FG, width=12, anchor="w")
         self.speed_value.pack(side="left", padx=(10, 0))
         self.Tooltip(self.speed_value, cycle_tip)
@@ -685,9 +689,9 @@ class CurveWindow:
     # ---- copier / coller / bibliotheque (les methodes sans dialogue sont celles que testent les verifications)
     def _apply_entry(self, entry: dict) -> bool:
         entry = dict(entry)
-        if "period" in entry:                                            # la periode reste dans la plage du curseur d'audio2wave
-            entry["period"] = min(max(float(entry["period"]), float(getattr(self.live, "AUTOMATE_PERIOD_MIN_S", 0.3))),
-                                  float(getattr(self.live, "AUTOMATE_PERIOD_MAX_S", 400.0)))
+        if "period" in entry:                                            # la periode reste dans la plage du curseur
+            lo_, hi_ = self.cycle_span or (float(getattr(self.live, "AUTOMATE_PERIOD_MIN_S", 0.3)), float(getattr(self.live, "AUTOMATE_PERIOD_MAX_S", 400.0)))
+            entry["period"] = min(max(float(entry["period"]), lo_), hi_)
         if not apply_entry(self.state, entry, hooks=self.has_hook):
             return False
         self.grid_mode = "free"
@@ -828,11 +832,18 @@ class CurveWindow:
             return f"Suit le BPM ({bpm:g}), sans grille : la duree est juste, le sommet n'est pas cale sur le temps."
         return f"Tempo perdu : la courbe continue a {bpm:g} BPM, sans s'arreter."
 
+    def _period_pos(self, period: float) -> float:
+        """Position du curseur Cycle pour une duree : la plage recentree de l'automation (#476), ou la loi d'audio2wave."""
+        return cycle_to_pos(period, *self.cycle_span) if self.cycle_span else self.live.period_to_pos(period)
+
+    def _pos_period(self, pos: float) -> float:
+        return pos_to_cycle(pos, *self.cycle_span) if self.cycle_span else self.live.pos_to_period(pos)
+
     def _pos_changed(self, *_a) -> None:
         if not self._syncing:
             self._syncing = True
             try:
-                self.state["period"].set(self.live.pos_to_period(self.speed_pos.get()))
+                self.state["period"].set(self._pos_period(self.speed_pos.get()))
             finally:
                 self._syncing = False
 
@@ -840,7 +851,7 @@ class CurveWindow:
         if not self._syncing:
             self._syncing = True
             try:
-                self.speed_pos.set(self.live.period_to_pos(self.state["period"].get()))
+                self.speed_pos.set(self._period_pos(self.state["period"].get()))
             finally:
                 self._syncing = False
         try:

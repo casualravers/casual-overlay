@@ -14775,6 +14775,24 @@ def check_cycle_duree_pure() -> None:
     check(abs(half - 16.0) <= 0.4, "le master Tempo a 50 % etire le cycle (8 s -> 16 s) : le cycle suit le tempo", f"{half:.3f} s")
     amb = tour(8.0, phase_tempo=0.25)
     check(abs(amb - 32.0) <= 0.8, "le tempo d'une phase lente (ambiance) etire le cycle de la meme facon", f"{amb:.3f} s")
+    # ---- plage du curseur Cycle recentree sur la duree par defaut (#476)
+    for key_, spec_ in au_.AUTOMATION_SPECS.items():
+        lo_, hi_ = au_.cycle_range(spec_[4])
+        mid_ = au_.cycle_to_pos(float(spec_[4]), lo_, hi_)
+        if abs(mid_ - 500.0) > 5.0 or lo_ != au_.MIN_PERIOD_S:
+            check(False, f"curseur Cycle de {key_} : le defaut ({spec_[4]} s) est a mi-course", f"{mid_:.1f} sur 1000, plage {lo_:g}-{hi_:g}")
+            break
+    else:
+        check(True, f"curseur Cycle : pour chacune des {len(au_.AUTOMATION_SPECS)} automations, la duree par defaut est a mi-course (1 % pres), borne basse {au_.MIN_PERIOD_S:g} s")
+    lo9, hi9 = au_.cycle_range(9.0)
+    back = [au_.pos_to_cycle(au_.cycle_to_pos(p_, lo9, hi9), lo9, hi9) for p_ in (0.3, 1.0, 9.0, 120.0, hi9)]
+    check(all(abs(b_ - p_) <= p_ * 1e-6 for b_, p_ in zip(back, (0.3, 1.0, 9.0, 120.0, hi9))), "curseur Cycle : aller-retour position <-> duree exact", str(back))
+    check(au_.cycle_to_pos(lo9, lo9, hi9) == 1000.0 and abs(au_.cycle_to_pos(hi9, lo9, hi9)) < 1e-9, "curseur Cycle : tout a droite = le plus rapide, tout a gauche = le plus lent")
+    lo_s, hi_s = au_.cycle_range(9.0, saved=5000.0)
+    check(hi_s == 5000.0 and au_.pos_to_cycle(0.0, lo_s, hi_s) == 5000.0 and au_.cycle_range(9.0, saved=40.0) == au_.cycle_range(9.0),
+          "une duree deja enregistree hors plage reste representable (la plage s'elargit) ; une duree dans la plage ne la change pas")
+    check(au_.cycle_range(None) == (au_.MIN_PERIOD_S, 400.0) and au_.cycle_range(0.1)[1] == 400.0, "sans duree par defaut exploitable : l'ancienne plage 0,3 a 400 s")
+    check(au_.AUTOMATION_SPECS["fx_int0"][4] == 19, "les durees par defaut ne changent pas (fx_int0 : 19 s)")
 
 
 def check_masters_auto_pure() -> None:
@@ -15431,6 +15449,26 @@ def check_curve_formes() -> None:
         st["points"] = [0.5] * len(st["points"])
         mgr.apply({"bg_rd_void": dict(mgr.capture()["bg_rd_void"], points=saved)})
         check(len(saved) == 48 and list(st["points"]) == b_, "la forme se sauve et se recharge avec la scene (capture / apply)", f"{len(saved)} points")
+        # curseur Cycle (#476) : la duree par defaut de l'automation est a mi-course, le double-clic y revient, une duree hors plage reste representable
+        from core import automation as au_
+        dflt = float(au_.AUTOMATION_SPECS["bg_rd_void"][4])
+        st["period"].set(dflt)
+        root.update()
+        mid = float(win.speed_pos.get())
+        win.speed_pos.set(900.0)
+        root.update()
+        fast = float(st["period"].get())
+        fader = [w for w in win.speed_value.master.winfo_children() if type(w).__name__ == "FaderScale"][0]
+        import types as types_
+        fader.on_double(types_.SimpleNamespace(x=40, y=6))
+        root.update()
+        back = float(st["period"].get())
+        st["period"].set(dflt * 50)
+        root.update()
+        check(abs(mid - 500.0) <= 5.0 and fast < dflt and abs(back - dflt) <= dflt * 0.02 and abs(float(st["period"].get()) - dflt * 50) < 1e-9
+              and float(win.speed_pos.get()) < 500.0,
+              "curseur Cycle : la duree par defaut est a mi-course, le double-clic y revient, une longue duree reste affichee telle quelle",
+              f"mi-course {mid:.1f}, rapide {fast:.2f} s, retour {back:.2f} s (defaut {dflt:g} s)")
         win.win.destroy()
     finally:
         _curve_cleanup(tk, root)
