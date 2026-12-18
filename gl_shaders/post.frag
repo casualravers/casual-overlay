@@ -59,8 +59,9 @@ uniform float u_trans;          // transition de scene : progression 0 -> 1 (-1 
 uniform float u_trans_kind;     // 0 = fondu enchaine, 1 = zoom avec aberration
 uniform sampler2D u_trans_tex;  // image finale d'avant le changement de scene
 uniform float u_flash;        // transition du VJ : 1 -> 0 en ~0,5 s (flash blanc + bandes de glitch)
-uniform vec4  u_drop_uv;      // Drop (core/drop.py) : zoom (> 0 grossit), secousse x, y (uv), aspiration (> 0 vers le centre, < 0 expulsion)
-uniform vec4  u_drop_fx;      // Drop : tranches decalees 0..1, negatif 0..1, graine des tranches, -
+uniform vec4  u_drop_uv;      // Drop (core/drop.py) : -, -, -, aspiration (> 0 vers le centre, < 0 expulsion)
+uniform vec4  u_drop_fx;      // Drop : tranches decalees 0..1, negatif 0..1, graine des tranches, taille des blocs de la mosaique (px a 1080 de haut, 0 = rien)
+uniform vec4  u_drop_light;   // Drop : assombrissement du blackout 0..1, explosion de lumiere coloree 0..1, sa teinte (radians), -
 
 // Effets complementaires (#429 a #432, core/xfx.py) : onze effets sur TOUTE l'image composee. u_x_on = 0 : rien n'est calcule, l'image est identique a celle d'avant.
 uniform float u_x_on;
@@ -719,18 +720,21 @@ vec2 comp_uv(vec2 uv, bool sym) {
     return clamp(p, 0.0, 1.0);
 }
 
-vec2 drop_uv(vec2 p) {                       // Drop : coup de zoom, secousse, aspiration, tranches (rien quand tout est a 0)
-    if (abs(u_drop_uv.x) + abs(u_drop_uv.y) + abs(u_drop_uv.z) + abs(u_drop_uv.w) + u_drop_fx.x < 1e-5) return p;
+vec2 drop_uv(vec2 p) {                       // Drop : aspiration, tranches, mosaique (rien quand tout est a 0)
+    if (abs(u_drop_uv.w) + u_drop_fx.x + u_drop_fx.w < 1e-5) return p;
     float aspect = u_res.x / u_res.y;
     vec2 q = (p - 0.5) * vec2(aspect, 1.0);
-    q /= 1.0 + u_drop_uv.x;                                  // zoom : on lit plus pres du centre, l'image grossit
     float r = length(q);
     q *= 1.0 + u_drop_uv.w * (1.0 - smoothstep(0.0, 0.9, r)) * 1.6;   // aspiration : le centre de l'image est etire vers l'exterieur, le pourtour reste
-    p = q / vec2(aspect, 1.0) + 0.5 + u_drop_uv.yz;
+    p = q / vec2(aspect, 1.0) + 0.5;
     if (u_drop_fx.x > 0.001) {                                // fracture : 12 grandes tranches decalees, chacune dans son sens
         float band = floor(p.y * 12.0);
         float h = hash(vec2(band, u_drop_fx.z));
         p.x += (h - 0.5) * 0.32 * u_drop_fx.x * step(0.25, h);
+    }
+    if (u_drop_fx.w > 1.0) {                                  // mosaique (#303) : l'image est lue par gros blocs (taille donnee a 1080 de haut, mise a l'echelle du rendu)
+        float b = max(u_drop_fx.w * u_res.y / 1080.0, 1.0);
+        p = (floor(p * u_res / b) + 0.5) * b / u_res;
     }
     return clamp(p, 0.0, 1.0);
 }
@@ -862,6 +866,12 @@ void main() {
     }
     if (u_drop_fx.y > 0.001) {                              // Drop « negatif »
         col = mix(col, 1.0 - col, u_drop_fx.y);
+    }
+    if (u_drop_light.x > 0.001) col *= 1.0 - u_drop_light.x;      // Drop « blackout » (#303) : coupure au noir
+    if (u_drop_light.y > 0.001) {                               // ... puis explosion de lumiere COLOREE (teinte saturee, jamais du blanc) partie du centre
+        vec3 tc = clamp(abs(mod(u_drop_light.z / 6.2831853 * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+        float rr = length((v_uv - 0.5) * vec2(u_res.x / u_res.y, 1.0));
+        col = min(col + tc * u_drop_light.y * (1.15 - 0.85 * smoothstep(0.0, 0.9, rr)), vec3(1.0));
     }
     if (u_trail > 0.001) {                                  // trainee : l'image precedente (finale) s'estompe de u_trail par image
         col = max(col, texture(u_prev, gl_FragCoord.xy / u_res).rgb * u_trail);

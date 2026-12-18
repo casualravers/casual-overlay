@@ -462,7 +462,7 @@ def install(c):
         build_tick()
 
     def fire_drop() -> None:
-        """L'impact du Drop (issue #89) : un style tire au hasard par le rendu (core/drop.py : onde, coup, fracture, negatif, implosion) + une
+        """L'impact du Drop (issue #89) : un style tire au hasard par le rendu (core/drop.py : onde, fracture, negatif, implosion, mosaique, blackout) + une
         rafale d'effets ~1,5 s ; le flash blanc est dose par le style (jamais en mode Foudre, ou la grande decharge part a la place)."""
         params["drop_fx"] = int(params.get("drop_fx", 0)) + 1
         params["foudre_drop"] = int(params.get("foudre_drop", 0)) + 1              # mode Foudre : grande decharge a pleine profondeur
@@ -823,7 +823,7 @@ def install(c):
                             "Un deuxieme appui (ou Drop) relache d'un coup : impact du Drop et retour aux reglages normaux.")
             
                 drop = button(rowb, "Drop", do_drop, row=0, column=1, sticky="w", padx=6, pady=(3, 0))
-                Tooltip(drop, "Drop : un impact qui change a chaque fois (onde de choc geante, coup de zoom, fracture, negatif ou implosion, jamais deux fois "
+                Tooltip(drop, "Drop : un impact qui change a chaque fois (onde de choc geante, fracture, negatif, implosion, mosaique qui s'effondre ou blackout + explosion de couleur, jamais deux fois "
                               "le meme de suite) + une rafale d'effets d'environ 1,5 s. Marche aussi sans montee en cours ; relache la montee s'il y en a une. "
                               "Mode Foudre : pas de flash blanc, grande decharge a la place.")
             
