@@ -1694,6 +1694,7 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    check(all(out.get("x_no_save_label", (False,))), "barres de presets (#489): plus aucun libelle « Sauvegarder sous » affiche dans la fenetre", str(out.get("x_no_save_label")))
     check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq faders, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
@@ -5045,6 +5046,12 @@ def check_gates() -> None:
           "Snap, style pencil: trait et videos actifs, echelle / filtre / crossover (rekordbox, simple) grises", str(pencil))
     check(pencil["Rayon du halo"] == off and pencil["Gain manuel"] == off,
           "Snap: rayon du halo grise tant que le halo n'est pas coche, gain manuel grise en gain automatique")
+    vj_lbl_, vj_btn_ = gg.find(host, "Label", "Mode VJ"), gg.find(host, "Button", "Ouvrir...")
+    save_lbl_ = gg.find(host, "Label", "Sauvegarder sous")
+    check(vj_lbl_ is not None and vj_btn_ is not None and not vj_lbl_.winfo_manager() and not vj_btn_.winfo_manager()
+          and save_lbl_ is not None and not save_lbl_.winfo_manager() and gg.find(host, "Label", "Epaisseur du trait").winfo_manager() == "grid",
+          "Snap (#485, #489): la ligne « Mode VJ / Ouvrir... » et le libelle « Sauvegarder sous » sont retires de la grille (widgets gardes), les autres lignes restent",
+          f"{vj_lbl_ and vj_lbl_.winfo_manager()!r} {vj_btn_ and vj_btn_.winfo_manager()!r} {save_lbl_ and save_lbl_.winfo_manager()!r}")
     gg.find(host, "Checkbutton", "Halo sur les kicks").invoke()
     gg.find(host, "Checkbutton", "Gain automatique").invoke()
     root.update()
@@ -9746,6 +9753,8 @@ def gui_expand_steps(c, s, out) -> None:
     keys = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master")      # #467 : plus de fader Tempo (cinq faders, 3 + 2)
     before = {k: params[k] for k in keys}
     page0_ = [w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].nametowidget([w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].tabs()[0])
+    out["x_no_save_label"] = (not [w for w in walk_(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Sauvegarder sous" and w.winfo_manager()],
+                              any(w.winfo_class() == "Entry" for w in walk_(root)))
     out["x_no_tempo_fader"] = (sum(1 for w in walk_(page0_) if type(w).__name__ == "FaderScale") == 5,
                                not any(w.winfo_class() == "Label" and str(w.cget("text")).strip() == "Tempo" for w in walk_(page0_)),
                                not any(w.readout_text().endswith("BPM") for w in walk_(page0_) if type(w).__name__ == "FaderScale"))

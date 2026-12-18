@@ -320,6 +320,19 @@ def tidy_mode_gui(host, mode: str, widgets: dict) -> None:
         for label in titles:
             if str(label.cget("text")).upper() == "SORTIE":
                 label.grid_remove()
+    # #485 : la ligne « Mode VJ [Ouvrir...] » de Snap (enchainement de presets d'audio2wave) fait doublon avec le Mode VJ de casual-overlay : elle disparait.
+    # #489 : le libelle « Sauvegarder sous » des panneaux d'audio2wave disparait aussi (le champ de nom et le bouton suffisent). Les widgets restent
+    # construits (`widgets["save_name"]`, sauvegardes, reglages inchanges) : seul leur affichage est retire (`grid_remove`), jamais le widget.
+    gone = []
+    vj_label = gui_gates.find(host, "Label", "Mode VJ")
+    if vj_label is not None:
+        gone += gui_gates.row_widgets(host, vj_label)
+    save_label = gui_gates.find(host, "Label", "Sauvegarder sous")
+    if save_label is not None:
+        gone.append(save_label)
+    host._hidden_labels = gone               # une ligne retiree de la grille ne se retrouve plus par `row_widgets` (tests)
+    for w in gone:
+        w.grid_remove()
 
 
 def activate_mode(s, live, new: str) -> str | None:

@@ -241,13 +241,12 @@ def install(c):
         Tooltip(find_entry, "Filtre le menu par nom. Un nom `dossier/preset` range le preset dans un dossier du menu.")
         filter_var.trace_add("write", lambda *_: refresh_menu())
 
-        save_row = tk.Frame(parent)         # « Sauvegarder sous » seul sur sa ligne (#470)
+        save_row = tk.Frame(parent)         # le champ de nom et le bouton, seuls sur leur ligne (#470) ; plus de libelle « Sauvegarder sous » (#489)
         save_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=1)
-        tk.Label(save_row, text="Sauvegarder sous").pack(side="left", padx=(0, 10))
         save_name_var = tk.StringVar(value="")
         save_entry = tk.Entry(save_row, textvariable=save_name_var, width=14)
         save_entry.pack(side="left")
-        Tooltip(save_entry, "Un nom `dossier/preset` range le preset dans un dossier (un seul niveau).")
+        Tooltip(save_entry, "Nom sous lequel sauvegarder le preset. Un nom `dossier/preset` range le preset dans un dossier (un seul niveau).")
 
         def save_preset(_evt=None) -> None:
             name = gl.normalize_preset_name(save_name_var.get())
@@ -265,7 +264,9 @@ def install(c):
             msg.set(f"preset '{name}' " + ("remplace" if existed else "sauvegarde") + f" ({book.path.name})")
 
         save_entry.bind("<Return>", save_preset)
-        tk.Button(save_row, text="Sauvegarder", command=save_preset).pack(side="left", padx=(6, 0))
+        save_btn = tk.Button(save_row, text="Sauvegarder", command=save_preset)
+        save_btn.pack(side="left", padx=(6, 0))
+        Tooltip(save_btn, "Sauvegarder sous ce nom.")
         # message : UNE ligne (tronquee avec des points de suspension ; le texte entier reste dans `msg`), la barre ne grandit plus quand un message long arrive
         msg_line = tk.StringVar(value=msg.get())
         msg.trace_add("write", lambda *_: msg_line.set(msg.get() if len(msg.get()) <= MSG_MAX else msg.get()[:MSG_MAX - 1] + "\u2026"))
