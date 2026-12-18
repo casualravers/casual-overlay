@@ -22778,6 +22778,36 @@ def check_sphere_mode() -> None:
               f"{any_button and any_button.winfo_rooty()} / {refresh and refresh.winfo_rooty() + refresh.winfo_height()}")
     finally:
         root.destroy()
+    # #474 : dans la fenetre de l'hote (panneau habille par le skin, options de l'hote), les curseurs du panneau de droite de Sphere (Inclinaison,
+    # Rotation et les autres) commencent a la meme abscisse et ont la meme longueur
+    root2 = tk.Tk()
+    try:
+        import skin as _skin474
+        _skin474.install()
+        host474 = tk.Frame(root2)
+        host474.pack()
+        ctl2 = mod.build_gui(mod.parse_args(["--gui"]), (1280, 720), {}, threading.Event(), threading.Event(), parent=host474, **gl_gui.PANEL_OPTIONS)
+        gl_gui.tidy_mode_gui(host474, "sphere", ctl2.widgets)
+        _skin474.apply(host474)
+        root2.update()
+        right = [ctl2.widgets[k] for k in ("bands", "detail", "db_range", "tilt", "spin", "line_width", "point_size") if k in ctl2.widgets]
+        xs_ = {w_.winfo_rootx() for w_ in right}
+        ws_ = {w_.winfo_width() for w_ in right}
+        # et le libelle de chaque ligne est a la hauteur de son curseur (un curseur automatisable est plus haut : le libelle ne doit pas flotter)
+        def walk474(w_):
+            yield w_
+            for ch_ in w_.winfo_children():
+                yield from walk474(ch_)
+        dy_ = []
+        for key_, lab_ in (("bands", "Bandes"), ("detail", "Finesse du maillage"), ("db_range", "Dynamique (dB)"), ("tilt", "Inclinaison (deg)"), ("spin", "Rotation (deg/s)")):
+            lab_w = next((w_ for w_ in walk474(host474) if w_.winfo_class() == "Label" and str(w_.cget("text")).startswith(lab_)), None)
+            sc_ = ctl2.widgets.get(key_)
+            if lab_w is not None and sc_ is not None:
+                dy_.append(abs((lab_w.winfo_rooty() + lab_w.winfo_height() / 2) - (sc_.winfo_rooty() + sc_.winfo_height() / 2)))
+        check(len(right) == 7 and max(xs_) - min(xs_) <= 1 and max(ws_) - min(ws_) <= 1 and len(dy_) == 5 and max(dy_) <= 3,
+              "sphere (#474) : Inclinaison, Rotation et les autres curseurs du panneau de droite sont alignes (meme abscisse, meme longueur, libelle a la hauteur du curseur)", f"{sorted(xs_)} {sorted(ws_)} {[round(d_) for d_ in dy_]}")
+    finally:
+        root2.destroy()
 
 
 # Verifications de taille / mise en page de la fenetre : elles dependent de l'etat de l'ecran (fenetre deja deplacee, focus, minuteurs de Tk) et
