@@ -1905,10 +1905,10 @@ def check_gui() -> None:
     check(lk.get("dot") == (True, True) and lk.get("dot_open") and lk.get("block_closed") == (True, True) and lk.get("block_back"),
           "onglet Look (#328) : un point ambre signale un reglage actif dans une section repliee (et disparait a l'ouverture), un bloc entier se replie et se rouvre", str(lk))
     ma = out.get("masters_auto_gui") or {}
-    check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("fixed")
+    check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("flip") == (True, True, True) and ma.get("fixed")
           and ma.get("windows") == 1 and ma.get("rows") == (5, 5) and ma.get("toggled_on") is True and ma.get("toggled_off") is False and ma.get("live")
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
-          "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
+          "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), le voyant d'automation sur le fader (clic = editeur, double-clic = bascule) a la place du point devant le nom, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
     l398 = out.get("lot398_gui") or {}
     check(l398.get("wired") == (True, True),
@@ -11195,13 +11195,18 @@ def gui_masters_auto_steps(c, s, out) -> None:
     res["inline_ticks"] = sum(1 for w in gg_walk(btn.master) if w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~")
     state = auto.state
     saved = {k: state[k]["enabled"].get() for k in keys}
+    hue_fader = ui["master_scales"]["hue_master"]
     state["hue_master"]["enabled"].set(True)
     pump(1.2)
-    on_text = names["hue_master"][0].cget("text")
+    on_text, led_on = names["hue_master"][0].cget("text"), hue_fader.led_on()
     state["hue_master"]["enabled"].set(False)
     pump(1.2)
-    off_text = names["hue_master"][0].cget("text")
-    res["dot"] = (on_text.startswith("\u25cf "), off_text == names["hue_master"][1], len(on_text) <= 12)
+    off_text, led_off = names["hue_master"][0].cget("text"), hue_fader.led_on()
+    res["dot"] = (led_on and not led_off, on_text == off_text == names["hue_master"][1], len(on_text) <= 12)       # #469 : le voyant du fader, plus de point devant le nom
+    hue_fader._auto_toggle()                                                  # double-clic sur l'afficheur : bascule dans les deux sens
+    flipped_on = state["hue_master"]["enabled"].get()
+    hue_fader._auto_toggle()
+    res["flip"] = (flipped_on, not state["hue_master"]["enabled"].get(), all(getattr(ui["master_scales"][k], "_auto_edit", None) is not None for k in keys))
     res["fixed"] = geo() == before
     fn = ui.get("master_auto_window")
     fn()

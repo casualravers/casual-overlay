@@ -252,13 +252,6 @@ def install(c):
                         text.set(want)
                 except tk.TclError:
                     pass
-        for key, (name, base) in vj_ui.get("master_names", {}).items():       # (#378) un point devant le nom d'un master qui bouge tout seul
-            try:
-                want = ("\u25cf " if automation.state[key]["enabled"].get() else "") + base
-                if name.cget("text") != want:
-                    name.configure(text=want)
-            except (tk.TclError, KeyError):
-                pass
         refresh_folds = vj_ui.get("fold_refresh")                  # (#328) le point ambre des sections repliees de l'onglet Look
         if refresh_folds is not None:
             refresh_folds()
@@ -559,7 +552,7 @@ def install(c):
                                           readout=lambda: shown.get())
             shown.trace_add("write", lambda *_a: scale.refresh() if scale.winfo_exists() else None)      # FollowKnob et `moved` ecrivent `shown` : l'afficheur suit
             scale.grid(row=row, column=col + 1, columnspan=2, sticky="ew", padx=(0, 6))
-            if key in gl.AUTOMATION_SPECS and key not in MASTER_AUTOMATION_KEYS:          # la courbe du reglage (#377) ; celle des masters a sa fenetre (#378)
+            if key in gl.AUTOMATION_SPECS:          # la courbe du reglage (#377), masters compris (#469) : le voyant du fader remplace le point devant le nom (#378)
                 st = automation.state[key]
 
                 def flip(st=st) -> None:                  # double-clic sur l'afficheur : bascule dans les deux sens (#417) ; une automation qui demarre repart de zero
@@ -568,14 +561,16 @@ def install(c):
                         st["start"] = time.monotonic()
 
                 scale.bind_auto(st["enabled"], flip, edit=lambda k=key: automation.open_editor(k))      # voyant + clic = editeur, comme dans les parties LIVE / OVERLAY (#403, #409)
-                Tooltip(scale, tip + " Clic sur la valeur : editeur de courbe (le reglage varie tout seul en suivant sa courbe) ; double-clic : coupe ou relance l'automation.")
+                Tooltip(scale, tip + " Clic sur la valeur : editeur de courbe (le reglage varie tout seul en suivant sa courbe) ; double-clic : coupe ou relance l'automation."
+                        + (" La panique (X) la coupe." if key in MASTER_AUTOMATION_KEYS else ""))
                 auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
-            if key in MASTER_AUTOMATION_KEYS:        # (#378) le curseur suit la courbe du master, et un point devant son nom dit qu'elle tourne
-                auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
+            if key in MASTER_AUTOMATION_KEYS:        # (#378) le curseur suit la courbe du master ; son voyant d'automation est celui du fader (#469)
                 master_names[key] = (name, label)
+                vj_ui.setdefault("master_scales", {})[key] = scale
             name.bind("<Double-Button-1>", lambda e, v=var, d=default: v.set(d))
             Tooltip(name, tip + " Double-clic sur le nom : valeur d'origine.")
-            Tooltip(scale, tip)
+            if key not in gl.AUTOMATION_SPECS:
+                Tooltip(scale, tip)
             knobs.append((key, var, factor, dec, shown, unit))
             return name, scale
 
