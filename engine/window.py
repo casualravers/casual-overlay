@@ -26,6 +26,22 @@ def _adapter(monitor) -> str:
         return ""
 
 
+def _set_icon(handle) -> bool:
+    """L'icone de l'appli sur la fenetre de rendu (#465) : le PNG de `asset/` a quatre tailles. Aucun echec si Pillow ou le fichier manquent."""
+    try:
+        from core import appicon
+        from engine.deps import PIL_Image
+        path = appicon.icon_path(appicon.PNG_NAME)
+        if path is None or PIL_Image is None:
+            return False
+        with PIL_Image.open(path) as im:
+            base = im.convert("RGBA")
+        glfw.set_window_icon(handle, [base.resize((n, n), PIL_Image.LANCZOS) for n in appicon.GLFW_SIZES])
+        return True
+    except Exception:
+        return False
+
+
 def toplevel_hwnd(widget_id: int) -> int | None:
     """Fenetre de premier niveau (HWND) qui porte le widget Tk `widget_id` (`winfo_id()`), None hors Windows."""
     if sys.platform != "win32":
@@ -180,6 +196,7 @@ class Window:
         if not self.handle:
             print("Impossible de creer la fenetre OpenGL 3.3 (pilote graphique ?).", file=sys.stderr)
             sys.exit(1)
+        _set_icon(self.handle)
         self._place()
         glfw.make_context_current(self.handle)
         glfw.swap_interval(1)

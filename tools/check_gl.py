@@ -1694,6 +1694,7 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    check(all(out.get("x_win_icon", (False,))), "icone (#465): la fenetre de reglages porte l'icone de l'appli (barre de titre et barre des taches)", str(out.get("x_win_icon")))
     check(all(out.get("x_no_save_label", (False,))), "barres de presets (#489): plus aucun libelle « Sauvegarder sous » affiche dans la fenetre", str(out.get("x_no_save_label")))
     check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq faders, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
@@ -9778,6 +9779,8 @@ def gui_expand_steps(c, s, out) -> None:
     keys = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master")      # #467 : plus de fader Tempo (cinq faders, 3 + 2)
     before = {k: params[k] for k in keys}
     page0_ = [w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].nametowidget([w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].tabs()[0])
+    import gl_gui as _gg465                                                       # Tk ne relit pas l'icone (`wm_iconbitmap()` rend toujours '') : on verifie que la pose reussit
+    out["x_win_icon"] = (sys.platform != "win32" or _gg465.apply_window_icon(root) is True,)      # #465 : l'icone de l'appli sur la fenetre de reglages
     out["x_no_save_label"] = (not [w for w in walk_(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Sauvegarder sous" and w.winfo_manager()],
                               any(w.winfo_class() == "Entry" for w in walk_(root)))
     out["x_no_tempo_fader"] = (sum(1 for w in walk_(page0_) if type(w).__name__ == "FaderScale") == 5,
@@ -14972,6 +14975,27 @@ def check_strobe_lightning_pure() -> None:
     check(on_ == (0.0, 1.0, True) and off_ == (1.0, 0.0, False), "pad Lightning de la telecommande : comme avant (Lightning seul, ou retour au Strobe seul)", f"{on_} {off_}")
     check("strobe_enabled" in ps_.OVERLAY_PRESET_EXCLUDED and "lightning_enabled" in ps_.OVERLAY_PRESET_EXCLUDED,
           "les deux interrupteurs sont des reglages de salle (ni scenes ni presets)")
+
+
+def check_icone_appli_pure() -> None:
+    """Icone des fenetres et identifiant d'application (#465, pur) : chemins, appel Windows injecte, aucun echec quand l'icone manque."""
+    print("-- icone des fenetres et identifiant d'application (pur)")
+    import tempfile
+    from core import appicon
+    ico_, png_ = appicon.icon_path(), appicon.icon_path(appicon.PNG_NAME)
+    check(ico_ is not None and ico_.name == "casual-overlay.ico" and png_ is not None and png_.name == "casual-overlay-icone.png",
+          "icone des fenetres: le .ico (Tk) et le PNG (glfw) sont trouves dans asset/", f"{ico_} {png_}")
+    with tempfile.TemporaryDirectory() as td_:
+        check(appicon.icon_path(base=td_) is None, "icone des fenetres: fichier absent -> None, sans erreur")
+    calls_ = []
+    check(appicon.set_app_id(platform="win32", setter=lambda i: calls_.append(i) or 0) and calls_ == ["casualravers.casual-overlay"],
+          "identifiant d'application: Windows, l'appel recoit casualravers.casual-overlay", str(calls_))
+    calls_.clear()
+    check(appicon.set_app_id(platform="linux", setter=lambda i: calls_.append(i) or 0) is False and not calls_,
+          "identifiant d'application: hors Windows, aucun appel et aucun echec", str(calls_))
+    check(appicon.set_app_id(platform="win32", setter=lambda i: 5) is False
+          and appicon.set_app_id(platform="win32", setter=lambda i: (_ for _ in ()).throw(OSError("refus"))) is False,
+          "identifiant d'application: HRESULT d'echec ou exception -> False, jamais d'erreur")
 
 
 def check_icone_pure() -> None:
@@ -23284,7 +23308,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -23297,7 +23321,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )

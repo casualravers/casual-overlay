@@ -73,7 +73,7 @@ from core import controls as core_controls
 from core import halo_types
 from core import params_schema
 from core import params as core_params
-from core import explain, safety, scenes, sessionlog, uistats
+from core import appicon, explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
 from core.labels import label as ui_name
 
@@ -868,6 +868,20 @@ def is_maximized(root) -> bool:
         return False
 
 
+def apply_window_icon(root) -> bool:
+    """L'icone de l'appli (`asset/casual-overlay.ico`) sur la fenetre et sur toutes celles qui suivront (#465). Sans fichier, hors Windows ou en cas
+    d'erreur : rend False, l'appli demarre comme avant."""
+    path = appicon.icon_path()
+    if path is None or sys.platform != "win32":
+        return False
+    try:
+        root.iconbitmap(str(path))
+        root.iconbitmap(default=str(path))
+        return True
+    except tk.TclError:
+        return False
+
+
 def build_window(s, live, root, mode: str, on_ready=None) -> None:
     """(Re)construit tout le contenu de `root` pour le mode `mode` : le panneau d'audio2wave de ce mode
     (a gauche, dans un cadre defilant) et les panneaux de casual-overlay (a droite). Appelee a chaque
@@ -875,6 +889,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     le relisent a leur creation."""
     import audio2wave as a2w
 
+    apply_window_icon(root)
     Tooltip = live.Tooltip
     params = s.params
     manager = s.manager

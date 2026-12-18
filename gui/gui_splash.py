@@ -37,6 +37,13 @@ SECTION_LABELS = {
 class Splash:
     def __init__(self) -> None:
         self.root = tk.Tk()
+        try:                                                 # #465 : l'icone de l'appli des l'ecran de chargement (barre des taches)
+            from core import appicon
+            path = appicon.icon_path()
+            if path is not None:
+                self.root.iconbitmap(default=str(path))
+        except Exception:
+            pass
         self.root.withdraw()                                 # rien d'affiche tant que l'ecran de chargement n'est pas pret
         self.root.attributes("-alpha", 0.0)
         self.frac = 0.0
