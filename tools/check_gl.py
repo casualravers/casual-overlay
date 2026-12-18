@@ -1819,6 +1819,7 @@ def check_gui() -> None:
           "medias (GUI): une image n'est pas une video d'audio2wave, une scene non Snap refuse leurs videos", str(ab))
     check(out.get("a2w_drop_overlay") == (True, "video"), "medias (GUI): le meme fichier peut aller a l'overlay (video du logo)",
           str(out.get("a2w_drop_overlay")))
+    check(out.get("set_name_once") == (True, True, True), "nom du set (#397) : une seule apparition avec le panneau etendu ouvert, dans le bouton de la barre, dont l'infobulle donne le nom complet", str(out.get("set_name_once")))
     ap = out.get("a2w_panel", ())
     check(len(ap) == 4 and ap[0] == ap[2] and ap[1] == 2 * ap[2] and ap[3] >= 2,
           "medias (GUI): panneau etendu = une zone OVERLAY et deux zones AUDIO2WAVE par entree (grisees hors Snap)", str(ap))
@@ -9461,6 +9462,10 @@ def gui_a2w_steps(c, s, out) -> None:
     n = len(book.rows())
     out["a2w_panel"] = (sum(1 for x in texts if x == "OVERLAY"), sum(1 for x in texts if x.startswith("AUDIO2WAVE")), n,
                         sum(1 for x in texts if x == "scene Snap seulement"))
+    set_name = book.active_set_name()
+    named = [w for w in walk_(root) if w.winfo_class() in ("Label", "Menubutton", "Button") and set_name in str(w.cget("text")) and "SET" in str(w.cget("text"))]
+    out["set_name_once"] = (len(named) == 1, named[0].winfo_class() == "Menubutton" if named else False,
+                            set_name in str(getattr(named[0], "_tip_text", "")) if named else False)          # #397 : une seule fois, dans le bouton de la barre, infobulle = nom complet
     sc["expand"](False)
     # 4. application : les videos de l'entree sont posees dans le panneau Snap, celles de la scene gardees
     s.pysrc.args.video = None
