@@ -95,11 +95,54 @@ class Zone:
     def __init__(self, parent, label_col: int = 0, ctrl_col: int = 1, first_row: int = 0):
         self.parent, self.label_col, self.ctrl_col = parent, label_col, ctrl_col
         self.row = first_row
+        self.holders: list = []                    # #466 : les cadres de curseur de la zone (chacun peut recevoir une pastille de routage avant son curseur)
+        self.slot_size: tuple[int, int] | None = None
         _ZONES.append(self)
 
     def next_row(self) -> int:
         self.row += 1
         return self.row - 1
+
+    def register_holder(self, holder) -> None:
+        """Un cadre de curseur de la zone. Quand la zone (ou une autre zone de la meme page) a des pastilles (`reserve_slot`), il recoit tout de suite son emplacement."""
+        self.holders.append(holder)
+        if self.slot_size is None:
+            self._inherit_slot()
+        if self.slot_size is not None:
+            self._make_slot(holder)
+
+    def equalize(self) -> None:
+        """Voir `equalize_pill_slots` : tous les curseurs de la page prennent le meme emplacement."""
+        equalize_pill_slots()
+
+    def _inherit_slot(self) -> None:
+        """Une zone de la meme page a deja des pastilles : meme emplacement ici (les curseurs de la page gardent la meme largeur)."""
+        try:
+            page = _page_of(self.parent)
+            if page is None:
+                return
+            for z in _ZONES:
+                if z is not self and z.slot_size is not None and _alive(z.parent) and _page_of(z.parent) is page:
+                    self.slot_size = z.slot_size
+                    return
+        except tk.TclError:
+            return
+
+    def reserve_slot(self, width: int, height: int) -> None:
+        """#466 : la zone a des pastilles de routage, placees AVANT le curseur : chaque curseur de la zone, avec ou sans pastille, reserve un emplacement de la
+        meme largeur (les curseurs restent alignes, la colonne ne grandit pas)."""
+        if self.slot_size is None:
+            self.slot_size = (int(width), int(height))
+            for holder in self.holders:
+                self._make_slot(holder)
+
+    def _make_slot(self, holder) -> None:
+        if getattr(holder, "slot", None) is not None or self.slot_size is None:
+            return
+        slot = tk.Frame(holder, width=self.slot_size[0], height=self.slot_size[1])
+        slot.pack_propagate(False)
+        slot.pack(side="left", before=holder.scale)
+        holder.slot = slot
 
 
 _LIVE_ROOTS: list = []       # #409 : la colonne LIVE de chaque fenetre construite (ses zones forment une « page » a part)
@@ -150,9 +193,27 @@ def zone_columns_report() -> dict:
     return pages
 
 
+def equalize_pill_slots() -> None:
+    """#466 : dans une page (onglet) ou une zone a des pastilles de routage, TOUTES les zones reservent le meme emplacement avant leurs curseurs : tous les
+    curseurs de la page gardent la meme largeur et commencent a la meme abscisse (#441, #443), avec ou sans pastille."""
+    by_page: dict = {}
+    for z in list(_ZONES):
+        if _alive(z.parent):
+            page = _page_of(z.parent)
+            if page is not None:
+                by_page.setdefault(str(page), []).append(z)
+    for zones in by_page.values():
+        sizes = [z.slot_size for z in zones if z.slot_size is not None]
+        if sizes:
+            size = (max(w for w, _h in sizes), max(h for _w, h in sizes))
+            for z in zones:
+                z.reserve_slot(*size)
+
+
 def align_zone_columns() -> list:
     """#409 : dans une meme page, la colonne des controles de toutes les zones commence a la meme abscisse ecran (la plus a droite) : on elargit la colonne
     des libelles des zones en retard, jamais l'inverse (la page ne s'etire que si une zone y etait deja). Rend [(zone, avant, apres)]."""
+    equalize_pill_slots()
     moved = []
     for items in zone_columns_report().values():
         target = max(x for _z, x in items)
@@ -1508,6 +1569,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         holder = compact_scale(z.parent, lo, hi, step, var, length, curve, default)
         scale = holder.scale
         holder.grid(row=r, column=z.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+        z.register_holder(holder)                                  # #466 : pastille de routage eventuelle, avant le curseur
         z.parent.columnconfigure(z.ctrl_col, weight=1)             # #409 : la place libre de la colonne va aux curseurs (ils s'etirent, la colonne ne grandit pas)
         if tooltip:                                 # l'info-bulle suit aussi le curseur, pas seulement son libelle
             Tooltip(holder, tooltip)

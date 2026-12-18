@@ -1969,8 +1969,8 @@ def check_gui() -> None:
           "radios (#461) : police grasse comme les boutons de mode, meme image choisis ou non (taille et fond), lettres jamais rognees, meme hauteur partout", str(l4.get("radio461")))
     check(l4.get("sortie") == (True, True, True, True),
           "panneau Live (#444) : la ligne « Render size » / « Plein ecran » (doublon des reglages VJ) et le titre « SORTIE » ne sont plus affiches, les autres reglages le sont", str(l4.get("sortie")))
-    check(l4.get("fill", (False,))[:4] == (True, True, True, True),
-          "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
+    check(l4.get("fill", (False,))[:5] == (True, True, True, True, True),
+          "curseurs de l'overlay (#441, #443, #466) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, a gauche de leur curseur (avant lui), curseurs alignes avec ou sans pastille, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
     check(l4.get("presets_row") == [(True,) * 5] * 2, "barres de presets (#470) : plus de ligne d'info (texte en infobulle du menu), « Filtre » a droite de Renommer, plus de « Chercher », rien de coupe", str(l4.get("presets_row")))
@@ -11822,7 +11822,7 @@ def gui_lot441_steps(c, s, out) -> None:
     from core import routing as _rt
     nbk = next(n for n in gg_walk(root) if n.winfo_class() == "TNotebook" and "Extra FX" in [n.tab(i, "text") for i in range(n.index("end"))])
     win_w0 = root.winfo_width()
-    fills, cols, bad = [], [], []
+    fills, cols, bad, lefts = [], [], [], []
     for i in range(nbk.index("end")):
         name = nbk.tab(i, "text")
         if name == "Routing":
@@ -11836,11 +11836,22 @@ def gui_lot441_steps(c, s, out) -> None:
         xs = {w.winfo_rootx() for w in pil}
         fills.append(len(widths) <= 1)
         cols.append(len(xs) <= 1)
+        # #466 : la pastille est AVANT son curseur (a sa gauche, sur la meme ligne) et tous les curseurs de l'onglet commencent a la meme abscisse (avec ou sans pastille)
+        fad_c = [(w.winfo_rooty() + w.winfo_height() / 2, w.winfo_rootx()) for w in fad]
+        before = []
+        for p_ in pil:
+            pc_ = p_.winfo_rooty() + p_.winfo_height() / 2
+            near_ = [fx_ for fy_, fx_ in fad_c if abs(fy_ - pc_) <= 14 and fx_ > p_.winfo_rootx()]
+            before.append(bool(near_) and p_.winfo_rootx() + p_.winfo_width() <= min(near_) + 1)
+        starts_ = {fx_ for _fy, fx_ in fad_c}
+        lefts.append(all(before) and (max(starts_) - min(starts_) <= 2 if starts_ else True))
+        if not lefts[-1]:
+            bad.append((name, "pastille avant le curseur", before[:6], sorted(starts_)[:4]))
         if len(widths) > 1 or len(xs) > 1:
             bad.append((name, sorted(widths)[:4], sorted(xs)[:4]))
     nbk.select(0)
     pump()
-    res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, bad[:3])
+    res["fill"] = (all(fills), all(cols), len(fills) >= 6, root.winfo_width() == win_w0, all(lefts), bad[:3])
     # ---- #444 : la ligne « Render size » + « Plein ecran » (doublon des reglages de projection / VJ) et le titre « SORTIE » du panneau Live ne sont plus affiches
     prev_bg = c["params"]["bg_mode"] if "params" in c else s.params["bg_mode"]
     rb = next((w for w in gg_walk(root) if w.winfo_class() == "Radiobutton" and str(w.cget("text")) == "Audio2wave"), None)

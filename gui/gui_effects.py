@@ -124,10 +124,11 @@ def install(c):
     routing = getattr(c, "routing", None)                 # routage audio par effet (#198) : pastille de source a cote de chaque effet
     ROUTE_OF_FX = ("wobble", "ripple", "chroma", "glitch")   # ordre des interrupteurs fx_on (different de audio_layers.EFFECTS)
 
-    def route_pill(parent, row, prefix, i):
+    def route_pill(zone, prefix, i):
+        """Pastille de la ligne que la zone vient de poser, AVANT son curseur (#466)."""
         rid = f"{prefix}_{ROUTE_OF_FX[i]}" if i < len(ROUTE_OF_FX) else None
         if routing is not None and rid in rt.FX_LINES:
-            routing.pill(parent, rid).grid(row=row, column=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+            routing.pill_after(zone, rid)
     fx_tips = ("Ondulation de l'image, amplitude = basses.",
                "Onde de choc depuis le centre : sur le 1er temps de chaque mesure (le « 1 » se cale sur la grille Temps 1, onglet Masters, touche "
                "virgule). Pour une autre cadence (chaque kick, frappes...) : sa pastille de source, a droite.",
@@ -148,7 +149,8 @@ def install(c):
         fx_holder = compact_scale(tab_fx, 0, 2, 0.05, int_var, 110)
         fx_holder.grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)       # #441 : le curseur remplit sa colonne
         add_auto(zone_fx, r, f"fx_int{i}", int_var, fx_holder.scale)
-        route_pill(tab_fx, r, "bg", i)
+        zone_fx.register_holder(fx_holder)
+        route_pill(zone_fx, "bg", i)
 
     accent_var = tk.DoubleVar(value=params.get("cycle_accent", 1.0))       # renforts de fin de cycle (#164)
     bind_param("cycle_accent", accent_var)
@@ -194,7 +196,8 @@ def install(c):
         fxl_holder = compact_scale(logo_fx_box, 0, 2, 0.05, int_var, 110)
         fxl_holder.grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
         add_auto(lz, r, f"fxl_int{i}", int_var, fxl_holder.scale)
-        route_pill(logo_fx_box, r, "lg", i)
+        lz.register_holder(fxl_holder)
+        route_pill(lz, "lg", i)
     # « Logo (pulse/contour) » (5e effet) n'a pas de pendant cote fond : fx_on[4] / fx_int[4] ne pilotent que le logo. Meme case et meme curseur
     # ici (variables partagees avec la liste du dessus, pas de nouvel etat) : sans elles, decocher toute cette section laissait le logo
     # pulser, trembler et briller au son sans que rien n'indique ou le couper (#197).
@@ -202,7 +205,9 @@ def install(c):
     cb = tk.Checkbutton(logo_fx_box, text=fx_labels[4], variable=fx_on_vars[4])
     cb.grid(row=r, column=0, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     Tooltip(cb, fx_tips[4] + " Meme case que dans la liste du dessus (cette reaction ne concerne que le logo).")
-    compact_scale(logo_fx_box, 0, 2, 0.05, fx_int_vars[4], 110).grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+    pulse_holder = compact_scale(logo_fx_box, 0, 2, 0.05, fx_int_vars[4], 110)
+    pulse_holder.grid(row=r, column=1, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+    lz.register_holder(pulse_holder)                        # #466 : meme emplacement avant le curseur que les lignes qui ont une pastille
 
     def on_link(*_a) -> None:
         linked = bool(link_var.get())
@@ -257,6 +262,7 @@ def install(c):
         bind_param(key, ab_var)
         ab_holder = compact_scale(cz.parent, 0.0, 1.0, 0.01, ab_var, 120)
         ab_holder.grid(row=r_ab, column=cz.ctrl_col, sticky="ew", padx=ROW_PADX, pady=ROW_PADY)
+        cz.register_holder(ab_holder)                          # #466
         Tooltip(ab_holder, tip)
         add_auto(cz, r_ab, key, ab_var, ab_holder.scale)                  # courbe d'automation du reglage (#377)
         holo_ab_labels.append((ab_label, which))
