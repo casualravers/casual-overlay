@@ -134,7 +134,8 @@ TABLE: tuple[Param, ...] = (
     _p("sync_lead_auto", 1.0, 0.0, 1.0, scope="room", doc="Avance automatique (1, defaut) : estimee en direct (core.latency : son mesure + detection + image + affichage suppose) ; 0 = le curseur sync_lead_ms."),
     _p("sync_lead_est", 0.0, 0.0, 200.0, scope="state", doc="Avance estimee (ms), ecrite par la boucle de rendu (core.latency.LeadEstimator) ; etat du moment, jamais sauve."),
     _p("strobe_dark", 0.15, 0.05, 1.0, scope="room", doc="Seuil de luminosite du strobe : il ne blanchit que les parties de l'image plus sombres que ce seuil (1 = toute l'image ; defaut 0,15 depuis 2026-11-28)."),
-    _p("strobe_kind", "strobe", choices=("strobe", "foudre"), scope="room", doc="Ce que fait le strobe : eclairs blancs (strobe) ou arbre de lumiere fractal declenche par les kicks (foudre)."),
+    _p("strobe_enabled", 1.0, 0.0, 1.0, scope="room", doc="Strobe (#472) : eclairs blancs (bouton, Strobe auto, montee, drop). Independant de Lightning : les deux, l'un, l'autre ou aucun. Remplace l'ancien strobe_kind = strobe."),
+    _p("lightning_enabled", 0.0, 0.0, 1.0, scope="room", doc="Lightning (#472) : arbre de lumiere fractal declenche par les kicks. Seul, il suit aussi le bouton, le Strobe auto, la montee et le drop (ancien mode Foudre) ; avec le Strobe, il ne suit que les kicks. Remplace l'ancien strobe_kind = foudre."),
     _p("foudre_amount", 0.7, 0.0, 1.5, scope="room", doc="Foudre : intensite de la lumiere."),
     _p("foudre_reach", 1.0, 0.4, 1.5, scope="room", doc="Foudre : portee des branches (1 = jusqu'au bord de l'image)."),
     _p("foudre_color", "#3a7bff", scope="room", doc="Foudre : couleur du halo (le coeur est toujours blanc)."),
@@ -454,6 +455,19 @@ def migrate_bg_palette(values: dict) -> dict:
     out = dict(values)
     out["bg_palette"] = "damier"
     out["bg_checker_style"] = LEGACY_BG_PALETTES[pal]
+    return out
+
+
+def migrate_strobe_kind(values: dict) -> dict:
+    """Copie de `values` ou l'ancien `strobe_kind` (strobe / foudre, exclusif) devient les deux interrupteurs `strobe_enabled` / `lightning_enabled` (#472) : foudre = Lightning
+    seul, strobe = Strobe seul, meme image qu'avant. Les nouveaux reglages, s'ils sont presents, priment ; une valeur inconnue ne change rien (les defauts)."""
+    kind = values.get("strobe_kind")
+    if kind not in ("strobe", "foudre"):
+        return values
+    out = dict(values)
+    out.pop("strobe_kind", None)
+    out.setdefault("strobe_enabled", 0.0 if kind == "foudre" else 1.0)
+    out.setdefault("lightning_enabled", 1.0 if kind == "foudre" else 0.0)
     return out
 
 

@@ -40,6 +40,10 @@ gl.DEFAULT_PARAMS["holo_on"] = 0.0
 failures: list[str] = []
 
 
+# Anciens modes du strobe (#472) : `strobe_kind` = foudre / strobe sont devenus deux interrupteurs ; ces deux jeux reproduisent les anciens modes (Lightning seul / Strobe seul)
+FOUDRE_ONLY = {"strobe_enabled": 0.0, "lightning_enabled": 1.0}
+STROBE_ONLY = {"strobe_enabled": 1.0, "lightning_enabled": 0.0}
+
 def check(ok: bool, label: str, detail: str = "") -> None:
     print(f"  [{'OK' if ok else 'ECHEC'}] {label}{(' - ' + detail) if detail else ''}")
     if not ok:
@@ -1693,7 +1697,9 @@ def check_gui() -> None:
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
-    check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
+    check(out.get("x_strobe_lightning_ui") == (True,) * 4,
+          "strobe + lightning (#472, GUI) : deux interrupteurs cote a cote, les deux allumes = tous les reglages actifs", str(out.get("x_strobe_lightning_ui")))
+    check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteurs Strobe / Lightning au-dessus du bouton, reglages de la foudre actifs ou grises selon l'interrupteur, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
     from core import foudre_styles as fs_
     xs = out.get("x_foudre_style") or ([], (None, False, False), (False,) * 3, None)
@@ -8483,9 +8489,9 @@ def check_remote_fx() -> None:
     rf.set_fx(p, "halo", False, "logo")
     rf.set_fx(p, "lightning", True, "bg")
     st = rf.fx_states(p)
-    check(p["holo_on"] == 0.0 and p["strobe_kind"] == "foudre" and not st["halo"] and st["lightning"], "pads: halo (holo_on) et lightning (strobe_kind) ignorent la cible")
+    check(p["holo_on"] == 0.0 and (p["strobe_enabled"], p["lightning_enabled"]) == (0.0, 1.0) and not st["halo"] and st["lightning"], "pads: halo (holo_on) et lightning (lightning_enabled) ignorent la cible")
     rf.set_fx(p, "lightning", False, "bg")
-    check(p["strobe_kind"] == "strobe", "pads: lightning coupe = retour au strobe")
+    check((p["strobe_enabled"], p["lightning_enabled"]) == (1.0, 0.0), "pads: lightning coupe = retour au strobe")
     g = BeatGrid()
     check(rf.next_one(g, 10.0) is None and rf.next_one(None, 10.0) is None and rf.bar_position(g, 10.0) is None, "quantize: sans grille calee, pas de 1 a attendre")
     g.anchor, g.period = 100.0, 0.5                      # 120 BPM : une mesure = 2 s, un 8 = 16 s
@@ -9558,11 +9564,15 @@ def gui_expand_steps(c, s, out) -> None:
     ui = c["vj_ui"]
     ui["tabs"][0].select(1)                                                               # onglet Live : un curseur n'appelle sa commande que s'il est affiche
     root.update()
-    rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Radiobutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
-    rb[ui_name("fx.lightning")].invoke()
+    rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Checkbutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
+    both_ = (rb["Strobe"].winfo_rootx() < rb[ui_name("fx.lightning")].winfo_rootx() and abs(rb["Strobe"].winfo_rooty() - rb[ui_name("fx.lightning")].winfo_rooty()) <= 2)      # #472 : cote a cote
+    rb[ui_name("fx.lightning")].invoke()                                                  # Lightning s'ajoute au Strobe (les deux allumes)
     root.update()
     st = lambda ws: {str(w.cget("state")) for w in ws}
-    in_foudre = (params["strobe_kind"] == "foudre", st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
+    together = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"normal"}, both_)
+    rb["Strobe"].invoke()                                                                 # Strobe coupe : Lightning seul (l'ancien mode Foudre)
+    root.update()
+    in_foudre = ((params["strobe_enabled"], params["lightning_enabled"]) == (0.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
     scales = [w for w in ui["foudre_widgets"] if w.winfo_class() == "Scale"]
     scales[1].set(120)                                                                    # Intensite
     scales[0].set(80)                                                                     # Portee
@@ -9586,12 +9596,14 @@ def gui_expand_steps(c, s, out) -> None:
         sm_menu.invoke(1)                                                                 # retour a Bloom
         params["foudre_psy"], params["foudre_breath"], params["foudre_spill"] = 0.8, 1.0, 0.6
         out["x_foudre_style"] = (ents, picked, sliders_, params["foudre_style"])
-    rb["Strobe"].invoke()
+    rb["Strobe"].invoke()                                                                 # Strobe revient...
+    rb[ui_name("fx.lightning")].invoke()                                                  # ...et Lightning s'eteint : Strobe seul
     root.update()
-    in_strobe = (params["strobe_kind"] == "strobe", st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    in_strobe = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 0.0), st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    out["x_strobe_lightning_ui"] = together
     lv = ui.get("folds") or {}
     out["x_live_folds"] = (sorted(k for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning"))) == sorted(["Build and Drop", "Strobe", ui_name("fx.lightning")]),
-                           lv.get("Build and Drop", {}).get("open"), bool(lv.get(ui_name("fx.lightning") if params["strobe_kind"] == "foudre" else "Strobe", {}).get("open")),
+                           lv.get("Build and Drop", {}).get("open"), bool(lv.get("Strobe", {}).get("open")),
                            all(lv[k]["body"].winfo_manager() == "grid" for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning")) and lv[k]["open"]))
     out["x_foudre_ui"] = in_foudre + values + in_strobe + (rb["Strobe"].winfo_rooty() < ui["strobe"].winfo_rooty(), ui["strobe"].cget("text").startswith("Strobe"))
     ui["foudre_color"].set("#3a7bff")
@@ -9824,7 +9836,7 @@ def gui_expand_steps(c, s, out) -> None:
     while not s.commands.empty():
         s.commands.get_nowait()
     # mode Foudre : le Drop ne lance pas le flash blanc plein ecran (la grande decharge le remplace)
-    params["strobe_kind"] = "foudre"
+    params.update(FOUDRE_ONLY)
     vjc["build"]()
     for _ in range(4):
         root.update()
@@ -9835,7 +9847,7 @@ def gui_expand_steps(c, s, out) -> None:
     while not s.commands.empty():
         sent.append(s.commands.get_nowait())
     out["x_drop_foudre"] = (params["foudre_drop"] == drops1 + 1, "flash" not in sent)
-    params["strobe_kind"] = "strobe"
+    params.update(STROBE_ONLY)
     sil = next((w for w in (*walk_(mpanel), *walk_(c["sync_frame"])) if w.winfo_class() == "Checkbutton" and w.cget("text") == ui_name("ui.auto_phases")), None)   # #326 : le haut de Son est dans la zone `sync_frame`
     start_ = params["auto_phase"]
     sil.invoke() if sil is not None else None
@@ -9951,7 +9963,7 @@ def gui_expand_steps(c, s, out) -> None:
             pump_(0.5)
             rem_ok[9] = on_ and shown_ and c["scene_book"].vj()["order"] == "seq"
             # #180 : pads d'effets (tout de suite, puis sur le 1 d'une grille simulee, puis annule), Build / Drop, curseur Kick
-            fx_save_ = (list(params["fx_on"]), list(params["fxl_on"]), params["fx_link"], params["holo_on"], params["strobe_kind"], params["sensitivity"])
+            fx_save_ = (list(params["fx_on"]), list(params["fxl_on"]), params["fx_link"], params["holo_on"], (params["strobe_enabled"], params["lightning_enabled"]), params["sensitivity"])
             params["fx_on"][0], params["fx_on"][3] = 0, 0
             rq_("POST", "/api/fx", {"fx": "wobble", "on": True, "target": "bg", "at": "now"}, sess_)
             rq_("POST", "/api/master", {"key": "sensitivity", "value": 2.5}, sess_)
@@ -9992,7 +10004,8 @@ def gui_expand_steps(c, s, out) -> None:
             s.audio = real_audio_
             rem_ok.extend([now_ok_, armed_ok_ and fired_ok_, cancel_ok_])
             params["fx_on"][:], params["fxl_on"][:] = fx_save_[0], fx_save_[1]
-            params["fx_link"], params["holo_on"], params["strobe_kind"], params["sensitivity"] = fx_save_[2:]
+            params["fx_link"], params["holo_on"], strobe_pair_, params["sensitivity"] = fx_save_[2:]
+            params["strobe_enabled"], params["lightning_enabled"] = strobe_pair_
             if bool(c["vj"]["state"]["running"]) != vj_before_:
                 c["vj"]["toggle"]()
             c["scene_book"].set_vj(order=order_before_, random=random_before_)
@@ -14795,6 +14808,48 @@ def check_cycle_duree_pure() -> None:
     check(au_.AUTOMATION_SPECS["fx_int0"][4] == 19, "les durees par defaut ne changent pas (fx_int0 : 19 s)")
 
 
+def check_strobe_lightning_pure() -> None:
+    """Strobe et Lightning independants (#472, pur) : deux interrupteurs, migration de l'ancien `strobe_kind`, qui pilote quoi, cout GPU, telecommande."""
+    print("-- strobe et lightning : deux interrupteurs (pur)")
+    from core import controls as ct_
+    from core import params as prm_
+    from core import params_schema as ps_
+    from core import remote_fx as rfx_
+    from core import safety as sf_
+    check("strobe_kind" not in prm_.DEFAULT_PARAMS and prm_.DEFAULT_PARAMS["strobe_enabled"] == 1.0 and prm_.DEFAULT_PARAMS["lightning_enabled"] == 0.0,
+          "defauts : Strobe allume, Lightning eteint (comme l'ancien strobe_kind = strobe) ; strobe_kind n'est plus un reglage")
+    pairs = {}
+    for label, saved in (("foudre", {"strobe_kind": "foudre"}), ("strobe", {"strobe_kind": "strobe"}), ("rien", {}), ("inconnu", {"strobe_kind": "x"}),
+                         ("deux", {"strobe_enabled": 1.0, "lightning_enabled": 1.0}), ("nouveau gagne", {"strobe_kind": "foudre", "strobe_enabled": 1.0, "lightning_enabled": 0.0})):
+        got = prm_.coerce_params(saved)
+        pairs[label] = (got["strobe_enabled"], got["lightning_enabled"])
+    check(pairs == {"foudre": (0.0, 1.0), "strobe": (1.0, 0.0), "rien": (1.0, 0.0), "inconnu": (1.0, 0.0), "deux": (1.0, 1.0), "nouveau gagne": (1.0, 0.0)},
+          "migration : un ancien strobe_kind = foudre / strobe rend la meme image (Lightning seul / Strobe seul) ; les nouveaux reglages priment", str(pairs))
+    saved = {"strobe_kind": "foudre"}
+    prm_.coerce_params(saved)
+    check(saved == {"strobe_kind": "foudre"}, "migration : le dictionnaire de l'appelant n'est pas modifie")
+    table = {}
+    for s_, l_ in ((1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.0, 0.0)):
+        p_ = {"strobe_enabled": s_, "lightning_enabled": l_}
+        table[(s_, l_)] = (ct_.strobe_flash_on(p_), ct_.lightning_on(p_), ct_.lightning_via_strobe(p_))
+    check(table == {(1.0, 0.0): (True, False, False), (0.0, 1.0): (False, True, True), (1.0, 1.0): (True, True, False), (0.0, 0.0): (False, False, False)},
+          "qui pilote quoi : Strobe seul = flash ; Lightning seul = decharges sur le strobe (ancien mode Foudre) ; les deux = flash ET Lightning sur les kicks seulement ; aucun = rien", str(table))
+    base = {"holo_on": 0.0, "foudre_style": "bloom"}
+    extra = sf_.FOUDRE_STYLE_EXTRA_MS.get("bloom", 0.0)
+    cost = {k: sf_.effects_cost(dict(base, strobe_enabled=s_, lightning_enabled=l_)) for k, (s_, l_) in
+            {"strobe": (1.0, 0.0), "lightning": (0.0, 1.0), "deux": (1.0, 1.0), "aucun": (0.0, 0.0)}.items()}
+    check(extra > 0.0 and cost["strobe"] == 0.0 and cost["aucun"] == 0.0 and abs(cost["lightning"] - extra) < 1e-9 and abs(cost["deux"] - extra) < 1e-9,
+          "securite GPU : le cout du style de Lightning compte quand il est allume, seul ou avec le Strobe", str(cost))
+    pp = prm_.coerce_params({})
+    rfx_.set_fx(pp, "lightning", True)
+    on_ = (pp["strobe_enabled"], pp["lightning_enabled"], rfx_.fx_states(pp)["lightning"])
+    rfx_.set_fx(pp, "lightning", False)
+    off_ = (pp["strobe_enabled"], pp["lightning_enabled"], rfx_.fx_states(pp)["lightning"])
+    check(on_ == (0.0, 1.0, True) and off_ == (1.0, 0.0, False), "pad Lightning de la telecommande : comme avant (Lightning seul, ou retour au Strobe seul)", f"{on_} {off_}")
+    check("strobe_enabled" in ps_.OVERLAY_PRESET_EXCLUDED and "lightning_enabled" in ps_.OVERLAY_PRESET_EXCLUDED,
+          "les deux interrupteurs sont des reglages de salle (ni scenes ni presets)")
+
+
 def check_masters_auto_pure() -> None:
     """Automations des cinq masters (#378, pur) : courbes coupees par defaut, tempo et master exclus, jamais capturees ni appliquees par une scene ou un preset,
     gardees par les memoires de masters, coupees par la panique."""
@@ -19181,10 +19236,10 @@ def check_foudre_styles() -> None:
     check(sum(1 for q in lw.parent if q == -1) == 24 and sum(1 for q in l1.parent if q == -1) == 1,
           "wrap: une racine du reseau par point du contour ; sans racines (autres styles) une seule racine au centre comme avant")
     from core import safety
-    c_ = {s: safety.effects_cost({"strobe_kind": "foudre", "foudre_style": s}) for s in fs.VALUES}
+    c_ = {s: safety.effects_cost({**FOUDRE_ONLY, "foudre_style": s}) for s in fs.VALUES}
     check(all(c_[s] > 0.0 for s in fs.VALUES) and c_["classic"] == min(c_.values()) and c_["wrap"] == max(c_.values())
-          and safety.effects_cost({"strobe_kind": "strobe", "foudre_style": "wrap"}) == 0.0 and safety.effects_cost({"foudre_style": "wrap"}) == 0.0
-          and abs(safety.effects_cost({"strobe_kind": "foudre", "foudre_style": "wrap"}, (1280, 720)) - c_["wrap"] * 1280 * 720 / (1920 * 1080)) < 1e-9,
+          and safety.effects_cost({**STROBE_ONLY, "foudre_style": "wrap"}) == 0.0 and safety.effects_cost({"foudre_style": "wrap"}) == 0.0
+          and abs(safety.effects_cost({**FOUDRE_ONLY, "foudre_style": "wrap"}, (1280, 720)) - c_["wrap"] * 1280 * 720 / (1920 * 1080)) < 1e-9,
           "securite GPU: un style de foudre compte son surcout (Classic le plus petit, Wrap le plus cher ; pleine resolution depuis #413) seulement en mode Foudre, proportionnel a la taille de rendu", str(c_))
     icons = [(Path(__file__).resolve().parent.parent / fs.ICON_DIR / f"{s}.png") for s in fs.VALUES]
     check(all(i.is_file() for i in icons), "foudre styles: une vignette par style dans asset/foudre_styles", str([i.name for i in icons if not i.is_file()]))
@@ -19228,27 +19283,27 @@ def check_foudre_render() -> None:
     size = (640, 360)
     yy, xx = np.mgrid[0:size[1], 0:size[0]]
     rad = np.hypot((xx - size[0] / 2) / size[1], (yy - size[1] / 2) / size[1])
-    ref = frame(gl.Renderer(ctx, size, None), size, dict(base, strobe_kind="strobe"), 8)
+    ref = frame(gl.Renderer(ctx, size, None), size, dict(base, **STROBE_ONLY), 8)
     check(ref.max() == 0, "foudre: reference sans foudre = fond noir")
     rr = gl.Renderer(ctx, size, None)
-    empty = frame(rr, size, dict(base, strobe_kind="foudre"), 8)
+    empty = frame(rr, size, dict(base, **FOUDRE_ONLY), 8)
     check(abs(empty - ref).max() == 0, "foudre: mode Foudre sans reseau = image inchangee")
     rr = gl.Renderer(ctx, size, None)
     push(rr)
-    img = frame(rr, size, dict(base, strobe_kind="foudre"), 12)
+    img = frame(rr, size, dict(base, **FOUDRE_ONLY), 12)
     add = img.sum(axis=2)
     check(lit(img) > 600 and add[rad < 0.1].mean() > add[(rad > 0.40) & (rad < 0.50)].mean(),
           "foudre: apres un kick un reseau dense s'allume, le centre est plus lumineux que la peripherie", f"{lit(img)}")
     check((img.min(axis=2) > 250).mean() < 0.02, "foudre: aucun flash plein ecran (moins de 2 % de pixels blancs)")
     rs = gl.Renderer(ctx, size, None)
     push(rs)
-    still = frame(rs, size, dict(base, strobe_kind="strobe"), 9)
+    still = frame(rs, size, dict(base, **STROBE_ONLY), 9)
     check(abs(still - ref).max() == 0, "foudre: en mode Strobe, un reseau en cours ne s'affiche pas")
     sums = {}
     for col in ("#ff0000", "#00ff00"):
         rc = gl.Renderer(ctx, size, None)
         push(rc)
-        im = frame(rc, size, dict(base, strobe_kind="foudre", foudre_color=col), 9)
+        im = frame(rc, size, dict(base, **FOUDRE_ONLY, foudre_color=col), 9)
         sums[col] = im.reshape(-1, 3).sum(axis=0)
     check(sums["#ff0000"][0] > 1.2 * sums["#ff0000"][1] and sums["#00ff00"][1] > 1.2 * sums["#00ff00"][0],
           "foudre: le halo prend la couleur choisie (coeur blanc)", f"{sums}")
@@ -19257,11 +19312,11 @@ def check_foudre_render() -> None:
     counts = []
     for _k in range(5):
         push(rd)
-        counts.append(lit(frame(rd, size, dict(base, strobe_kind="foudre"), 10)))
+        counts.append(lit(frame(rd, size, dict(base, **FOUDRE_ONLY), 10)))
     check(counts[4] > 2 * counts[0] and all(counts[i + 1] >= 0.9 * counts[i] for i in range(4)), "foudre: de plus en plus de lumiere a chaque kick", f"{counts}")
     # ---- pouls : une bande lumineuse part du centre et gagne la peripherie
     rp = gl.Renderer(ctx, size, None)
-    pp = dict(base, strobe_kind="foudre")
+    pp = dict(base, **FOUDRE_ONLY)
     for _k in range(6):
         push(rp)
         frame(rp, size, pp, 10)
@@ -19288,9 +19343,9 @@ def check_foudre_render() -> None:
     # ---- le logo n'est jamais assombri
     logo = np.zeros((64, 64, 4), dtype=np.uint8)
     logo[:] = (200, 0, 0, 255)
-    p_logo = dict(base, strobe_kind="foudre", logo_x=0.5, logo_y=0.5)
+    p_logo = dict(base, **FOUDRE_ONLY, logo_x=0.5, logo_y=0.5)
     r0 = gl.Renderer(ctx, size, logo)
-    base_logo = frame(r0, size, dict(p_logo, strobe_kind="strobe"), 9)
+    base_logo = frame(r0, size, dict(p_logo, **STROBE_ONLY), 9)
     r1 = gl.Renderer(ctx, size, logo)
     push(r1)
     with_bolt = frame(r1, size, p_logo, 9)
@@ -19303,7 +19358,7 @@ def check_foudre_render() -> None:
     ok = True
     try:
         for sz in ((640, 360), (320, 180), (640, 360), (360, 640), (800, 200)):
-            im = frame(rz, sz, dict(base, strobe_kind="foudre"), 4)
+            im = frame(rz, sz, dict(base, **FOUDRE_ONLY), 4)
             ok = ok and lit(im) > 20 and bool(np.isfinite(im).all())
     except Exception as exc:
         ok = False
@@ -19335,7 +19390,7 @@ def check_foudre_render() -> None:
         return rr, read_target(ctx, fbo, sz).astype(int), whites, grabbed
 
     segs = lambda rr_: rr_.bolt.stats()["segments"]
-    fp = dict(base, strobe_kind="foudre", auto_phase=1.0)
+    fp = dict(base, **FOUDRE_ONLY, auto_phase=1.0)
     rr, im, wh, gr = drive(fp, frames=110, phase="peak", grab=(60, 100))
     n_peak = segs(rr)
     check(n_peak > 400 and wh < 0.02, "foudre: au pic le reseau est dense, pas de blanc plein ecran", f"{n_peak} {wh:.3f}")
@@ -19347,7 +19402,7 @@ def check_foudre_render() -> None:
     rr, _im, _, _ = drive(dict(fp, auto_phase=0.0), frames=110, phase="peak")
     check(segs(rr) == n_groove, "foudre: Phases auto coupees = plafond moyen (comme le groove)", f"{segs(rr)} {n_groove}")
     check(drive(dict(fp, react_master=0.0), phase="peak")[0].bolt.empty, "foudre: reactivite a 0 = les kicks ne declenchent rien")
-    rr, im, _, _ = drive(dict(fp, strobe_kind="strobe"), phase="peak")
+    rr, im, _, _ = drive(dict(fp, **STROBE_ONLY), phase="peak")
     check(rr.bolt.empty and im.max() == 0, "strobe: les memes kicks ne declenchent rien en mode Strobe")
     rr, _im, _, _ = drive(dict(fp, strobe_hits=1), beats=lambda i: 0, frames=12, phase="peak")
     check(not rr.bolt.empty, "foudre: un appui sur le bouton Strobe fait naitre le reseau")
@@ -19360,6 +19415,17 @@ def check_foudre_render() -> None:
     check(max((e for _r, e in rr.bolt.pulses()), default=0) >= 1.5 and not rr.bolt.empty and wh < 0.02, "foudre: un Drop lance la grande onde sans flash blanc", f"{rr.bolt.pulses()} {wh:.3f}")
     rr, im, _, _ = drive(fp, beats=lambda i: 0, frames=40, at={5: {"foudre_drop": 1}, 30: {"foudre_clear": 1}})
     check(rr.bolt.empty and im.max() == 0, "foudre: la panique vide le reseau")
+    # ---- Strobe ET Lightning allumes ensemble (#472) : le bouton et le Drop ne pilotent que le flash, Lightning ne suit que les kicks
+    both = dict(fp, strobe_enabled=1.0, lightning_enabled=1.0)
+    rr, im, _, gr = drive(dict(both, strobe_hits=1), beats=lambda i: 0, frames=12, phase="peak", grab=tuple(range(12)))
+    check(rr.bolt.empty and max(int(g.max()) for g in gr.values()) > 200, "strobe + lightning: un appui sur le bouton fait le flash blanc du Strobe, sans nourrir Lightning",
+          f"{rr.bolt.empty} {max(int(g.max()) for g in gr.values())}")
+    rr, _im, _, _ = drive(both, phase="peak")
+    check(not rr.bolt.empty, "strobe + lightning: les kicks font naitre l'arbre de Lightning, comme en Lightning seul")
+    rr, _im, _, _ = drive(both, beats=lambda i: 0, frames=8, at={5: {"foudre_drop": 1}})
+    check(rr.bolt.empty, "strobe + lightning: le Drop ne lance pas la grande decharge (il ne pilote que le flash du Strobe)")
+    rr, _im, _, _ = drive(dict(fp, strobe_enabled=0.0, lightning_enabled=0.0), phase="peak")
+    check(rr.bolt.empty, "strobe et lightning eteints : rien ne nait, meme sous kicks")
     rr, _im, _, _ = drive(fp, beats=lambda i: 0 if i < 5 else 50, frames=12, phase="peak")
     check(rr.bolt.stats()["pushes"] == 1, "foudre: une rafale de 50 kicks en une image = une seule poussee", f"{rr.bolt.stats()['pushes']}")
     rr, im, _, _ = drive(dict(fp, tempo=0.0), phase="peak")
@@ -19373,11 +19439,11 @@ def check_foudre_render() -> None:
         ok = ok and segs(rr) <= 2400 and all(bool(np.isfinite(v)) for s_ in rr.bolt.segments() for v in s_)
     check(ok, "foudre: des images tres espacees (fenetre gelee) ne donnent ni saut ni valeur infinie")
     rr, _im, _, _ = drive(fp, phase="peak")
-    ps = dict(fp, strobe_kind="strobe")
+    ps = dict(fp, **STROBE_ONLY)
     for i in range(170):
         rr.draw(fbo, size, dict(quiet, beats=7), ps, 3.3 + 0.05 * i)
     check(rr.bolt.empty, "foudre: repasser en mode Strobe laisse le reseau s'eteindre seul (8 s au plus)")
-    rr, im, _, _ = drive(fp, beats=lambda i: min(i // 10, 6), frames=80, phase="peak", at={62: {"strobe_kind": "strobe", "foudre_clear": 1}, 68: {"strobe_kind": "foudre"}})
+    rr, im, _, _ = drive(fp, beats=lambda i: min(i // 10, 6), frames=80, phase="peak", at={62: {**STROBE_ONLY, "foudre_clear": 1}, 68: {**FOUDRE_ONLY}})
     check(rr.bolt.empty and im.max() == 0, "foudre: la panique donnee en mode Strobe vide aussi le reseau (rien ne reapparait au retour)")
     rr, im, _, _ = drive(dict(fp, strobe_on=1.0, strobe_mode="manual", comp_trail=0.97), beats=lambda i: 0, frames=80)
     check(im.max() <= 231, "foudre: avec une trainee forte la lumiere ne tend jamais vers le blanc (plafond 0,9)", f"{im.max()}")
@@ -19388,7 +19454,7 @@ def check_foudre_render() -> None:
 
     def styled(style, n=14, kicks=3, state=None, **extra):
         rr_ = gl.Renderer(ctx, size, None)
-        pp_ = dict(dict(base, strobe_kind="foudre", foudre_style=style), **extra)
+        pp_ = dict(dict(base, **FOUDRE_ONLY, foudre_style=style), **extra)
         fbo_ = fbo_for(size)
         st_ = state if state is not None else quiet
         img_ = None
@@ -19444,7 +19510,7 @@ def check_foudre_render() -> None:
     light = dict(bg_master=1.0, bg_palette="classic", bg_mode="pattern", bg_hue=0.0)
     for s_ in new_styles:
         rl_, il_, pl_ = styled(s_, n=14, kicks=3, **light)
-        rb_, ib_, _ = styled(s_, n=14, kicks=3, **dict(light, strobe_kind="strobe"))
+        rb_, ib_, _ = styled(s_, n=14, kicks=3, **dict(light, **STROBE_ONLY))
         check(abs(il_ - ib_).mean() > 0.8, f"foudre {s_}: sur un fond lumineux le visuel se voit encore (ecart moyen avec le fond seul)", f"{abs(il_ - ib_).mean():.2f}")
     # ---- panique et autres modes : tous les styles s'effacent, rien ne s'affiche hors du mode Foudre
     for s_ in new_styles:
@@ -19454,7 +19520,7 @@ def check_foudre_render() -> None:
         rr_.draw(fbo_, size, quiet, pp_, clock[id(rr_)] + 0.10)
         after = read_target(ctx, fbo_, size).astype(int)
         check(rr_.bolt.empty and rr_.mandala.empty and after.max() == 0, f"foudre {s_}: la panique efface le style (graphe, arbre et image)", f"{after.max()}")
-        rs_, _im2, _pp2 = styled(s_, n=10, kicks=3, strobe_kind="strobe")
+        rs_, _im2, _pp2 = styled(s_, n=10, kicks=3, **STROBE_ONLY)
         check(abs(_im2 - ref).max() == 0, f"foudre {s_}: en mode Strobe rien n'est dessine")
 
 
@@ -22194,19 +22260,19 @@ def check_foudre_pure() -> None:
     from core import params_schema as ps
     from core.controls import panic
     by_key = {p.key: p for p in ps.TABLE}
-    want = {"strobe_kind": "strobe", "foudre_amount": 0.7, "foudre_reach": 1.0, "foudre_color": "#3a7bff", "foudre_drop": 0, "foudre_clear": 0}
+    want = {**STROBE_ONLY, "foudre_amount": 0.7, "foudre_reach": 1.0, "foudre_color": "#3a7bff", "foudre_drop": 0, "foudre_clear": 0}
     check(all(k in by_key and by_key[k].default == v for k, v in want.items())
-          and by_key["strobe_kind"].choices == ("strobe", "foudre")
+          and "strobe_kind" not in by_key and (by_key["strobe_enabled"].lo, by_key["strobe_enabled"].hi) == (0.0, 1.0)
           and (by_key["foudre_amount"].lo, by_key["foudre_amount"].hi) == (0.0, 1.5) and (by_key["foudre_reach"].lo, by_key["foudre_reach"].hi) == (0.4, 1.5),
-          "reglages: strobe_kind, foudre_amount / reach / color et leurs defauts dans le schema")
+          "reglages: strobe_enabled / lightning_enabled, foudre_amount / reach / color et leurs defauts dans le schema")
     check(all(k in ps.ROOM_KEYS and k in ps.OVERLAY_PRESET_EXCLUDED for k in want) and all(k in ps.TRANSIENT_KEYS for k in ("foudre_drop", "foudre_clear"))
-          and not any(k in ps.TRANSIENT_KEYS for k in ("strobe_kind", "foudre_amount", "foudre_reach", "foudre_color")),
+          and not any(k in ps.TRANSIENT_KEYS for k in ("strobe_enabled", "lightning_enabled", "foudre_amount", "foudre_reach", "foudre_color")),
           "reglages: reglages de salle (ni presets ni scenes), compteurs d'etat seulement pour foudre_drop / foudre_clear")
-    check(ps.validate("foudre_amount", 9.0) == (True, 1.5) and ps.validate("foudre_reach", 0.0) == (True, 0.4) and ps.validate("strobe_kind", "plasma") == (False, None),
+    check(ps.validate("foudre_amount", 9.0) == (True, 1.5) and ps.validate("foudre_reach", 0.0) == (True, 0.4) and ps.validate("strobe_enabled", 9.0) == (True, 1.0),
           "reglages: valeurs hors plage ramenees, enum inconnu refuse")
-    pp = {"strobe_kind": "foudre", "foudre_clear": 3}
+    pp = {**FOUDRE_ONLY, "foudre_clear": 3}
     panic(pp)
-    check(pp["foudre_clear"] == 4 and pp["strobe_kind"] == "foudre", "panique: vide la foudre (compteur +1) sans changer strobe_kind")
+    check(pp["foudre_clear"] == 4 and (pp["strobe_enabled"], pp["lightning_enabled"]) == (0.0, 1.0), "panique: vide la foudre (compteur +1) sans changer les interrupteurs Strobe / Lightning")
 
 
 def _in_range(p, value) -> bool:
@@ -23046,7 +23112,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -23059,7 +23125,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )

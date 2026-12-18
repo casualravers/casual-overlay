@@ -29,7 +29,7 @@ from core.foudre import MAX_PULSES, MAX_SEGMENTS, W_TRUNK, Lightning, contour_ro
 from core.foudre_breath import NEUTRAL as BREATH_NEUTRAL
 from core.fractal import Mandala
 from core.foudre_breath import Breather
-from core.controls import STROBE_COOLDOWN_S, STROBE_FLASH_S, StrobeLimiter, _unit, build_flash_s, build_strobe_hz, effective_tempo, spectral_hue
+from core.controls import STROBE_COOLDOWN_S, STROBE_FLASH_S, StrobeLimiter, _unit, build_flash_s, build_strobe_hz, effective_tempo, lightning_on, lightning_via_strobe, spectral_hue, strobe_flash_on
 from core.params import DEFAULT_PARAMS, FX_NAMES
 from core import reaction
 from core.recording import cover_uv as fit_cover, fit_rect
@@ -816,7 +816,7 @@ class Renderer:
         if n != self._dropfx_seen:
             self._dropfx_seen = n
             self.drop.trigger(self.drop_clock())
-        return self.drop.values(self.drop_clock(), float(p.get("drop_amount", 1.0)), foudre=p.get("strobe_kind") == "foudre")
+        return self.drop.values(self.drop_clock(), float(p.get("drop_amount", 1.0)), foudre=lightning_via_strobe(p))
 
     @staticmethod
     def _drop_audio(vecs, dv) -> list:
@@ -920,7 +920,7 @@ class Renderer:
             if self.brain is not None:                                # visualizer du cerveau (#192) : l'eclair, sa raison et sa cause
                 try:
                     on_kick = self._strobe_auto_now and kicked and self.strobe_brain.kind in ("pic", "groove")
-                    self.brain.publish("foudre" if p.get("strobe_kind") == "foudre" else "strobe", 1.0, reason=self.strobe_info[0],
+                    self.brain.publish("foudre" if lightning_via_strobe(p) else "strobe", 1.0, reason=self.strobe_info[0],
                                        cause="kick" if on_kick else None, wall=now)
                 except Exception:                                     # le cerveau est un affichage : jamais d'arret du rendu pour lui
                     pass
@@ -934,7 +934,7 @@ class Renderer:
             if text:
                 sessionlog.event(text)
             self.auto_counts, self.auto_builds, self._minute_t0 = {}, 0, now
-        if p.get("strobe_kind") == "foudre":                          # mode Foudre : les eclairs acceptes deviennent des decharges (lues par `draw`), jamais de blanc
+        if not strobe_flash_on(p):                                    # Strobe eteint (Lightning seul : les eclairs acceptes deviennent des decharges, lues par `draw` ; ou rien) : jamais de blanc
             return 0.0
         return max(0.0, 1.0 - (now - self._strobe_last) / self._strobe_len)
 
@@ -986,7 +986,7 @@ class Renderer:
                     "rec": bool(self.video_cover),
                     "sources": {"bg": src_bg, "logo": src_logo},
                     "auto": {"fx_master": float(p.get("fx_master", 1.0)), "phases": float(p.get("auto_phase", 0.0)) >= 0.5,
-                             "strobe": float(p.get("strobe_auto", 0.0)) >= 0.5, "foudre": p.get("strobe_kind") == "foudre", "tempo": float(p.get("bpm_auto", 0.0)) >= 0.5,
+                             "strobe": float(p.get("strobe_auto", 0.0)) >= 0.5, "foudre": lightning_on(p), "tempo": float(p.get("bpm_auto", 0.0)) >= 0.5,
                              "vj": bool(brain.status().get("vj", False))},
                 }
                 brain.set_status(gauges=gauges)
@@ -1798,13 +1798,16 @@ class Renderer:
         if clears != self._clear_seen:                # la panique vide la foudre dans les deux modes (sinon l'arbre reapparaitrait au retour en mode Foudre)
             self.bolt.clear()
             self.mandala.clear()
-        if p["strobe_kind"] == "foudre":
-            fired = self.strobe_fired - self._fired_seen
+        if lightning_on(p):
+            # Lightning seul (ancien mode Foudre) : les eclairs acceptes du strobe, le bouton maintenu et le Drop le pilotent aussi ; avec le Strobe allume (#472) ils ne
+            # pilotent que son flash, et Lightning ne suit que les kicks
+            via = lightning_via_strobe(p)
+            fired = self.strobe_fired - self._fired_seen if via else 0
             kicks = 0 if float(p["react_master"]) <= 0.001 else self._new_kicks + fired
-            if drops != self._drop_seen:
+            if via and drops != self._drop_seen:
                 self.bolt.drop()
                 self.mandala.drop()
-            hold = float(p["strobe_on"]) >= 0.5 and p["strobe_mode"] == "manual"
+            hold = via and float(p["strobe_on"]) >= 0.5 and p["strobe_mode"] == "manual"
             style = str(p["foudre_style"])
             self.bolt.configure(width / max(height, 1), float(p["foudre_reach"]))
             self.foudre_center = ((rect[0] - 0.5) * width / max(height, 1), 0.5 - rect[1]) if self.has_logo else (0.0, 0.0)

@@ -240,6 +240,8 @@ NON_AUTOMATABLE["tempo"] = "tempo : une courbe dessus changerait la vitesse de t
 for _key in ("comp_cx", "comp_cy"):
     NON_AUTOMATABLE[_key] = "centre de la rosace : plus de curseur dans l'interface (#328), le moteur le lit toujours (0,5 par defaut)"
 NON_AUTOMATABLE["panic_n"] = "compteur d'evenement de la panique : etat du moment, pas un reglage"
+for _key in ("strobe_enabled", "lightning_enabled"):
+    NON_AUTOMATABLE[_key] = "interrupteur de salle du Strobe ou de Lightning (#472) : une courbe les allumerait et les couperait seule, en pleine soiree"
 for _key in ("sens_bg", "sens_logo", "lag_bg", "lag_logo", "smooth_bg", "smooth_logo", "sensitivity", "calm_react", "hit_sensitivity", "sync_lead_ms", "sync_lead_est",):
     NON_AUTOMATABLE[_key] = "calibration audio, latence et synchro : un decalage en direct deregle le son"
 for _key in ("strobe_dark", "strobe_max_hz", "strobe_max_s",):

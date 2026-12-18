@@ -18,7 +18,7 @@ from core import recording as core_rec
 from core import scenes
 from core import sessionlog
 from core import symetrie
-from core.controls import MASTER_AUTOMATION_KEYS, PANIC_CUT_AUTOMATIONS
+from core.controls import MASTER_AUTOMATION_KEYS, PANIC_CUT_AUTOMATIONS, lightning_on, lightning_via_strobe, strobe_flash_on
 from pathlib import Path
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
@@ -203,22 +203,23 @@ def install(c):
         return explain.phase_measures_text(info if (info and float(params.get("auto_phase", 1.0)) >= 0.5) else None)
 
     def strobe_line() -> str:
-        if params.get("strobe_kind") == "foudre":
+        if lightning_via_strobe(params):                          # Lightning seul : la raison est celle de l'arbre ; avec le Strobe allume, c'est celle de son dernier eclair
             return explain.foudre_info_text(s.status.get("foudre"))
         info = s.status.get("strobe_info")
         armed = float(params.get("strobe_auto", 0.0)) >= 0.5
         return explain.strobe_info_text(info[0] if info else None, time.monotonic() - info[1] if info else None, armed)
 
-    def sync_kind() -> None:
-        """Mode Foudre : ses reglages sont actifs et « Sombre » est grise ; mode Strobe : l'inverse (jamais retires : la mise en page ne bouge pas)."""
-        foudre = params.get("strobe_kind") == "foudre"
-        sec = vj_ui.get("folds", {}).get(ui_name("fx.lightning") if foudre else "Strobe")
-        if sec is not None and not sec["open"]:                  # #454 : choisir un mode ouvre sa section
+    def sync_kind(opened: str | None = None) -> None:
+        """Strobe et Lightning sont deux interrupteurs independants (#472) : les reglages d'un effet eteint sont grises (jamais retires : la mise en page ne bouge pas).
+        `opened` : l'interrupteur qu'on vient d'allumer (« strobe_enabled » / « lightning_enabled ») ouvre sa section (#454)."""
+        foudre, strobe = lightning_on(params), strobe_flash_on(params)
+        sec = vj_ui.get("folds", {}).get(ui_name("fx.lightning") if opened == "lightning_enabled" else "Strobe") if opened else None
+        if sec is not None and not sec["open"]:                  # #454 : allumer un effet ouvre sa section
             try:
                 sec["head"].invoke()
             except tk.TclError:
                 pass
-        for key, on in (("foudre_widgets", foudre), ("strobe_widgets", not foudre)):
+        for key, on in (("foudre_widgets", foudre), ("strobe_widgets", strobe)):
             for w in vj_ui.get(key, []):
                 try:
                     w.configure(state="normal" if on else "disabled")
@@ -235,7 +236,7 @@ def install(c):
             except tk.TclError:
                 vj_ui.pop("strobe", None)
         update_lock_button()
-        for key in ("text_ola_on", "text_fill_on"):               # coche a l'autre endroit (onglet Logo) ou coupee par la panique
+        for key in ("text_ola_on", "text_fill_on", "strobe_enabled", "lightning_enabled"):               # coche a l'autre endroit (onglet Logo) ou coupee par la panique
             var = vj_ui.get("vars", {}).get(key)
             if var is not None:
                 try:
@@ -815,7 +816,7 @@ def install(c):
 
             def fill_build(b) -> None:
                 rowb = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
-                rowb.grid(row=0, column=0, columnspan=6, sticky="w")
+                rowb.grid(row=0, column=0, columnspan=6, sticky="w", pady=(0, 6))              # #472 : de l'air sous le bouton Build-up
                 bb = button(rowb, build_text(), start_build, row=0, column=0, sticky="w", padx=6, pady=(3, 0))
                 vj_ui["build"] = bb
                 Tooltip(bb, "Montee : en quelques secondes, la reactivite, le strobe (de 0,5 a 16 Hz, lent au depart) et la teinte (jusqu'a +120 degres) montent progressivement. "
@@ -833,12 +834,19 @@ def install(c):
             
 
             def fill_strobe(b) -> None:
-                radios(b, "strobe_kind", (("Strobe", "strobe"), (ui_name("fx.lightning"), "foudre")), row=0, span=6, on_change=lambda: sync_kind(),
-                       tip="Ce que fait le strobe : des eclairs blancs (Strobe) ou un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie "
-                           "d'un kick a l'autre et s'eteint sans kick (Foudre). Le bouton, Strobe auto, la Montee et le Drop suivent le mode choisi.")
-            
+                # deux interrupteurs independants, cote a cote (#472) : Strobe (eclairs blancs) et Lightning (arbre de lumiere fractal sur les kicks)
+                rowk = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
+                rowk.grid(row=0, column=0, columnspan=6, sticky="w", padx=6, pady=(2, 0))
+                for col_, (key_, label_, tip_) in enumerate((
+                        ("strobe_enabled", "Strobe", "Strobe : des eclairs blancs (le bouton, Strobe auto, la Montee et le Drop). Independant de Lightning : allume les deux, l'un, l'autre ou aucun."),
+                        ("lightning_enabled", ui_name("fx.lightning"), "Lightning : un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie d'un kick a l'autre et s'eteint sans kick. "
+                                                                  "Seul, il suit aussi le bouton, Strobe auto, la Montee et le Drop ; avec le Strobe allume, ceux-ci ne pilotent que le flash du Strobe "
+                                                                  "et Lightning continue de tourner seul, sur les kicks."))):
+                    cb_ = toggle(rowk, key_, label_, tip_, row=0, column=col_, sticky="w", padx=(0, 14))
+                    cb_.configure(command=lambda k=key_: (params.__setitem__(k, float(vars_[k].get())), sync_kind(k if vars_[k].get() else None)))
+
                 rowa = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
-                rowa.grid(row=1, column=0, columnspan=6, sticky="w")
+                rowa.grid(row=1, column=0, columnspan=6, sticky="w", pady=(0, 6))              # #472 : de l'air sous la ligne Strobe auto
                 sb = button(rowa, strobe_text(), row=0, column=0, sticky="w", padx=6, pady=(3, 0))
                 vj_ui["strobe"] = sb
                 sb.bind("<ButtonPress-1>", lambda e: (gl.strobe_press(params), sb.configure(text=strobe_text())), add="+")
@@ -933,10 +941,10 @@ def install(c):
                 vj_ui["foudre_widgets"] = [*reach, *amount, cname, swatch, centry, smb, *psy, *breath, *spill]
 
             fold(f, 0, "Build and Drop", fill_build, active=lambda: changed("build_time", "drop_amount"), opened=True, top=True)
-            fold(f, 2, "Strobe", fill_strobe, active=lambda: changed("strobe_kind", "strobe_auto", "strobe_dark"), opened=params.get("strobe_kind") != "foudre", top=True)
+            fold(f, 2, "Strobe", fill_strobe, active=lambda: changed("strobe_enabled", "lightning_enabled", "strobe_auto", "strobe_dark"), opened=strobe_flash_on(params) or not lightning_on(params), top=True)
             fold(f, 4, lightning_title, fill_lightning,
                  active=lambda: changed("foudre_reach", "foudre_amount", "foudre_color", "foudre_style", "foudre_psy", "foudre_breath", "foudre_spill"),
-                 opened=params.get("strobe_kind") == "foudre", top=True)
+                 opened=lightning_on(params), top=True)
             sync_kind()
 
         new_tab("Live", fill_1)
