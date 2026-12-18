@@ -78,6 +78,15 @@ ailleurs, logo jamais hors cadre, shader invalide refuse sans perdre l'ancien).
   (2) **`SCREEN_DEPENDENT`** = tests qui supposent un grand ecran (mise en page large, fenetre sous 700 px...) : sur un ecran de moins de 1500 x 900 (le serveur est en 1024 x 768) ils sont ecartes, avec la liste affichee. Ajouter un test de mise en page : l'inscrire dans l'une des deux listes s'il en depend.
   Le job ecrit aussi la **latence logicielle** (`tools/mesure_latence.py`) dans le resume du run : indicatif, jamais un seuil (serveur partage).
 - **Plus de job `portable` ici** (#294) : le dossier portable et l'installeur se fabriquent a la demande (`.github/workflows/portable.yml`, voir plus bas) ; ce qui garantissait qu'aucun module ne soit oublie reste couvert par `check_portable_modules` (pur).
+## Icone et raccourci du lanceur `start.bat` (#465)
+
+`start.bat` n'a que l'icone generique d'un fichier de commandes : le depot fournit `asset/casual-overlay.ico` (16, 24, 32, 48, 64, 128 et 256 px) et un script qui cree le raccourci.
+
+- **Image** : `asset/casual-overlay-icone.png` (512 x 512), une capture de test (rendu synthetique) : la waveform d'un kick, blanche, legerement glitchee, avec une separation RGB tres forte, proposition « barres » validee par l'utilisateur parmi trois. `python tools/make_icon.py [image.png sortie.ico]` la convertit (`build_ico`, Pillow, recadrage carre au centre) ; le .ico est versionne.
+- **Raccourci** : `powershell -ExecutionPolicy Bypass -File tools\creer_raccourci.ps1` cree `casual-overlay.lnk` sur le Bureau (cible `start.bat`, dossier de travail = le dossier de l'appli, `IconLocation` = le .ico). Sans droits administrateur ; relance = le meme fichier est ecrase (jamais de doublon). `-Dossier D:\x` change l'emplacement, `-Essai` affiche lien, cible, dossier et icone sans rien creer.
+- **Portable** : `asset/` (racine) et `tools/` sont deja copies par `tools/build_portable.py` (`APP_DIRS`, boucle sur `asset/`) : le .ico et le script y sont ; le LISEZMOI du portable cite la commande.
+- **Test** : `check_icone_pure` (.ico valide avec les sept tailles, essai, creation, remplacement sans doublon, relecture du raccourci par WScript.Shell ; la creation n'est testee que sous Windows). **Non verifie** : rendu de l'icone dans l'Explorateur a 100 / 150 % d'echelle.
+
 ## Installeur .exe (issue #294)
 
 Spec : docs/plans/2026-12-01-installeur-294-design.md ; plan : docs/plans/2026-12-01-installeur-294-plan.md. Fichiers : `tools/build_installer.py` (genere le script Inno Setup et lance `ISCC`), `tools/installeur_sources.json` (URL, SHA-256 et tailles epingles de Python et ffmpeg, hotes autorises), `requirements-installeur.txt` / `requirements-installeur-dnd.txt` (versions epinglees des modules), `.github/workflows/portable.yml`.
@@ -116,6 +125,23 @@ But : essayer une fonctionnalite plus vite (ce qui grossit avec l'appli n'est pa
 | Temps GPU 720 p, tout allume | 11,1 ms avant optimisation |
 | Capture sounddevice | latence rapportee ~22 ms (blocs de 512, WASAPI, 48 kHz) |
 | Detection du kick (logicielle) | 25 ms mediane, 29 ms max (hop 10,7 ms + fenetre 2048), sur un vrai kick a attaque instantanee |
+
+## Commandes Claude Code (/affiner, /dev) (#482)
+
+Deux commandes du depot, dans `.claude/commands/` (suivies par git : presentes dans chaque copie et chaque worktree ; `.claude/settings.local.json`, personnel, est ignore). Elles supposent `gh` connecte au depot et l'outil de formulaire (questions a choix) de Claude Code.
+
+- **`/affiner`** : `numeros` (`405 397`), `intervalle` (`448-461`) ou `notes brutes` (texte libre) ; option `--maquettes`. Lit les tickets, verifie le code, pose ses questions dans un formulaire, reecrit (ou cree) des tickets **prets** (contexte, criteres testables, decisions, `Depend de`, pistes, pieges connus, hors perimetre, verification), pose un label d'effort `effort-s` / `effort-m` / `effort-l`, met le board a jour, propose des lots de PR. Ne code rien.
+- **`/dev`** : memes numeros et intervalles ; option `--sans-merge`. Verifie d'abord que les tickets sont **prets** (sinon demande confirmation dans un formulaire), puis travaille en autonomie sur tous, un commit par ticket (`Refs #N`), **une seule PR**, fusion par `gh pr merge --merge` (**jamais de squash**, jamais `--admin`), puis `a-tester` + issue fermee + « Done » + carte « A tester ».
+- Toute proposition ou tout choix soumis a l'utilisateur passe par un **formulaire**, pas par une liste dans le texte.
+- Ajouter une commande : un fichier `.claude/commands/<nom>.md` avec un en-tete `description` et `argument-hint` et `$ARGUMENTS` dans le corps ; le test `check_commandes_claude` verifie ces points.
+
+### Ids du board et statuts
+
+- **Projet** : numero `1`, proprietaire `casualravers`, id `PVT_kwHOEw9WQs4BpCf9`. **Champ Status** : `PVTSSF_lAHOEw9WQs4BpCf9zhnf32o`.
+- **Cartes** (option du champ Status) : Vrac `0c755561`, A specifier `868a76c4`, Spec a valider `4d585940`, Pret `a4ece2f3`, En cours `1ce18a56`, A tester `212b6db2`, Fait `dcaac743`.
+- **Ajouter un ticket** : `gh project item-add 1 --owner casualravers --url <issue> --format json` (champ `id`) ; **deplacer** : `gh project item-edit --id <item> --project-id PVT_kwHOEw9WQs4BpCf9 --field-id PVTSSF_lAHOEw9WQs4BpCf9zhnf32o --single-select-option-id <option>`.
+- **Statut natif des issues** (a tenir a jour en plus de la carte) : Backlog `IS_kgAC`, Todo `IS_kgAD`, In progress `IS_kgAE`, In review `IS_kgAI`, Done `IS_kgAF`. Mutation GraphQL `updateIssue(input:{id:$id,statusId:$s})` avec `$id` = `gh issue view N --json id`.
+- Sous PowerShell 5.1, passer les requetes GraphQL par un **fichier** (`-F query=@fichier`) : les guillemets d'une requete en ligne sont avales.
 
 ## Hors POC
 

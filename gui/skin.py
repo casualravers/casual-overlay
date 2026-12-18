@@ -468,7 +468,7 @@ class ColorChip(tk.Canvas):
         self.set_color(color)
 
     def _paint(self) -> None:
-        ring = T.FG if self._hover else T.MUTED                 # bordure de 2 px, la meme sur TOUTES les pastilles (#452) : visible meme sur un fond proche de la couleur ; plus claire au survol
+        ring = T.FG if self._hover else T.CHIP_BORDER           # bordure de 2 px, la meme sur TOUTES les pastilles (#452), un peu plus foncee que le gris neutre (#475) ; plus claire au survol
         if self._color:
             tk.Canvas.itemconfigure(self, self._disc, fill=self._color, outline=ring, disabledfill=T.mix(self._color, T.PANEL, 0.6), disabledoutline=T.FAINT)
         else:

@@ -205,7 +205,7 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
                    tooltip: str | None = None, automatable: bool = False) -> None:
         label_col, ctrl_col = cols(panel)
         r = next_row(panel)
-        add_label(label, r, label_col, tooltip=tooltip)
+        name_label = add_label(label, r, label_col, tooltip=tooltip)
         var = tk.DoubleVar(value=getattr(args, attr))
         is_int = step >= 1
 
@@ -221,6 +221,15 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
         widgets[attr] = scale
         if automatable:
             scale.pack(side="top", anchor="w")
+
+            # le support est plus haut que le curseur (voyant d'automation dessous) : le libelle,
+            # centre sur la ligne, flottait sous le curseur ; on l'aligne sur le milieu du curseur
+            def align_label(_event: object = None) -> None:
+                holder.update_idletasks()
+                dy = int(scale.winfo_y() + scale.winfo_height() / 2 - name_label.winfo_reqheight() / 2)
+                name_label.grid_configure(sticky="nw", pady=(ROW_PADY + max(0, dy), ROW_PADY))
+
+            scale.bind("<Map>", lambda _e: scale.after_idle(align_label), add="+")
         else:
             scale.grid(row=r, column=ctrl_col, padx=ROW_PADX, pady=ROW_PADY)
 

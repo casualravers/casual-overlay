@@ -4,3 +4,4 @@ __pycache__/
 output/
 dist/
 sources/audio2wave/bin/
+.claude/settings.local.json

@@ -40,6 +40,10 @@ gl.DEFAULT_PARAMS["holo_on"] = 0.0
 failures: list[str] = []
 
 
+# Anciens modes du strobe (#472) : `strobe_kind` = foudre / strobe sont devenus deux interrupteurs ; ces deux jeux reproduisent les anciens modes (Lightning seul / Strobe seul)
+FOUDRE_ONLY = {"strobe_enabled": 0.0, "lightning_enabled": 1.0}
+STROBE_ONLY = {"strobe_enabled": 1.0, "lightning_enabled": 0.0}
+
 def check(ok: bool, label: str, detail: str = "") -> None:
     print(f"  [{'OK' if ok else 'ECHEC'}] {label}{(' - ' + detail) if detail else ''}")
     if not ok:
@@ -1688,9 +1692,14 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
+    check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
-    check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
+    check(out.get("x_strobe_lightning_ui") == (True,) * 4,
+          "strobe + lightning (#472, GUI) : deux interrupteurs cote a cote, les deux allumes = tous les reglages actifs", str(out.get("x_strobe_lightning_ui")))
+    check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteurs Strobe / Lightning au-dessus du bouton, reglages de la foudre actifs ou grises selon l'interrupteur, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
     from core import foudre_styles as fs_
     xs = out.get("x_foudre_style") or ([], (None, False, False), (False,) * 3, None)
@@ -1791,6 +1800,10 @@ def check_gui() -> None:
     check(out.get("x_library") == (True,) * 4, "etendu (GUI): bibliotheque a gauche du set, glisser une scene sur la liste l'ajoute au rang vise", str(out.get("x_library")))
     check(out.get("x_plus5") == (True,) * 5,
           "etendu (GUI): le bouton +5 ajoute cinq scenes aleatoires d'un coup (noms inedits, aucun preset, rien d'applique)", str(out.get("x_plus5")))
+    ub_ = out.get("x_undo_buttons", {})
+    check(ub_.get("btn") == (True, True) and ub_.get("propre") is True and all(ub_.get(k) == (True, True, True) and ub_.get(k + "_msg") == ((True, True, True),) * 2 and ub_.get(k + "_shown") == (True, True)
+                                                 for k in ("ajout", "plus", "plus5", "retrait", "deplacement", "duree")),
+          "annuler / retablir (#464) : les vrais boutons du pied de liste defont puis refont ajout, +, +5, retrait, deplacement et duree", str(ub_))
     check(out.get("x_drag") == (True,) * 4,
           "etendu (GUI): plus de fleches ; glisser le numero d'une ligne deplace l'entree ; la barre du haut met toutes les scenes dans une bande defilante", str(out.get("x_drag")))
     check(out.get("x_plus") == (True,) * 6,
@@ -1819,6 +1832,7 @@ def check_gui() -> None:
           "medias (GUI): une image n'est pas une video d'audio2wave, une scene non Snap refuse leurs videos", str(ab))
     check(out.get("a2w_drop_overlay") == (True, "video"), "medias (GUI): le meme fichier peut aller a l'overlay (video du logo)",
           str(out.get("a2w_drop_overlay")))
+    check(out.get("set_name_once") == (True, True, True), "nom du set (#397) : une seule apparition avec le panneau etendu ouvert, dans le bouton de la barre, dont l'infobulle donne le nom complet", str(out.get("set_name_once")))
     ap = out.get("a2w_panel", ())
     check(len(ap) == 4 and ap[0] == ap[2] and ap[1] == 2 * ap[2] and ap[3] >= 2,
           "medias (GUI): panneau etendu = une zone OVERLAY et deux zones AUDIO2WAVE par entree (grisees hors Snap)", str(ap))
@@ -1902,10 +1916,10 @@ def check_gui() -> None:
     check(lk.get("dot") == (True, True) and lk.get("dot_open") and lk.get("block_closed") == (True, True) and lk.get("block_back"),
           "onglet Look (#328) : un point ambre signale un reglage actif dans une section repliee (et disparait a l'ouverture), un bloc entier se replie et se rouvre", str(lk))
     ma = out.get("masters_auto_gui") or {}
-    check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("fixed")
+    check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("flip") == (True, True, True) and ma.get("fixed")
           and ma.get("windows") == 1 and ma.get("rows") == (5, 5) and ma.get("toggled_on") is True and ma.get("toggled_off") is False and ma.get("live")
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
-          "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), un point devant le nom d'un master automatise, "
+          "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), le voyant d'automation sur le fader (clic = editeur, double-clic = bascule) a la place du point devant le nom, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
     l398 = out.get("lot398_gui") or {}
     check(l398.get("wired") == (True, True),
@@ -1927,8 +1941,10 @@ def check_gui() -> None:
           "curseurs de l'overlay (#441, #443) : dans chaque onglet tous remplissent leur colonne (meme largeur), pastilles de routage alignees sur une colonne, la fenetre ne grandit pas", str(l4.get("fill")))
     check(l4.get("tab_lines") == (True, True, True),
           "barre d'onglets de l'overlay (#442) : un trait neutre de 1 px au-dessus et un en dessous, colles a la barre, qui ne bougent pas d'un onglet a l'autre", str(l4.get("tab_lines")))
+    check(l4.get("presets_row") == [(True,) * 5] * 2, "barres de presets (#470) : plus de ligne d'info (texte en infobulle du menu), « Filtre » a droite de Renommer, plus de « Chercher », rien de coupe", str(l4.get("presets_row")))
     check(len(l4.get("presets_h", ())) == 2 and abs(l4["presets_h"][0] - l4["presets_h"][1]) <= 2 and max(l4["presets_h"]) <= 110,
           "barres de presets (#448) : le fond et l'overlay ont la meme hauteur, reduite (145 px avant, au plus 110 px)", str(l4.get("presets_h")))
+    check(l4.get("automap_icon") == (True, True, True, True), "routage (#473) : le bouton Auto map a son icone (le de), garde son texte et sa largeur apres un tirage", str(l4.get("automap_icon")))
     check(l4.get("tab_inset") == (True, True),
           "barre d'onglets de l'overlay (#449) : la barre et ses traits sont retraits de 6 px de chaque cote, comme le contenu des onglets, et ont la meme largeur", str(l4.get("tab_inset")))
     check(l4.get("titles", (False,))[:4] == (True, True, True, True),
@@ -1943,7 +1959,7 @@ def check_gui() -> None:
           "ascenseurs (#425) : invisibles au repos, visibles quand la souris est dans leur colonne, ils attendent avant de s'effacer, et rien ne se decale", str(lt.get("scrollbars")))
     check(lt.get("radios") == (True, True, True, True, True, True, True, True),
           "radios en boutons segmentes (#421, #461) : images pleines et vides de meme taille, largeurs inchangees au changement de choix, etat grise dessine, le choix actif garde le fond des autres (seuls le texte et l'icone se colorent)", str(lt.get("radios")))
-    check(lt.get("chips") == (True, True, True, True, True, True),
+    check(lt.get("chips") == (True,) * 7,
           "pastilles de couleur (#422) : rondes, taille fixe, un clic ouvre le selecteur et change la couleur, une couleur vide dessine un anneau creux", str(lt.get("chips")))
     check(lt.get("logo_tab") == (True, True, True, True, True, True),
           "onglet Logo (#426) : Text 1 et Text 2 sur une meme ligne, section Advanced fermee (planning et police), l'ouvrir ne decale rien au-dessus", str(lt.get("logo_tab")))
@@ -2523,16 +2539,45 @@ def check_drop_render() -> None:
         return read_target(ctx, fbo, size).astype(int)
     base = frame()
     diffs, back = {}, {}
+    sample_at = {"mosaique": 0.3}                                 # la mosaique n'est pleine qu'apres ~0,15 s ; les autres styles agissent tout de suite
     for style in dr.STYLES:
         clock[0] += 5.0
         ref = frame()
         r.drop.trigger(clock[0], style=style)
-        clock[0] += 0.08
+        clock[0] += sample_at.get(style, 0.08)
         diffs[style] = float(np.abs(frame() - ref).mean())
         clock[0] += dr.DURATION
         back[style] = int(np.abs(frame() - ref).max())
     check(all(v > 6.0 for v in diffs.values()), "chaque style change franchement l'image (effets coupes compris)", str({k: round(v, 1) for k, v in diffs.items()}))
     check(all(v <= 2 for v in back.values()), "apres DURATION, l'image revient exactement a l'identique", str(back))
+    # mosaique et blackout (#303), en pixels : blocs uniformes pendant la mosaique, noir total pendant le blackout, puis explosion COLOREE (jamais blanche)
+    clock[0] += 5.0
+    ref = frame()
+    row = size[1] // 2
+    r.drop.trigger(clock[0], style="mosaique")
+    clock[0] += 0.3
+    mos = frame()
+    clock[0] += 0.6
+    after_mos = frame()
+    check(len(np.unique(ref[row, :, 1])) > 120 and len(np.unique(mos[row, :, 1])) < 60 and len(np.unique(after_mos[row, :, 1])) > 100,
+          "mosaique: pendant le maintien l'image est lue par gros blocs (peu de valeurs distinctes sur une ligne), puis elle se reconstitue",
+          f"{len(np.unique(ref[row, :, 1]))} -> {len(np.unique(mos[row, :, 1]))}")
+    clock[0] += 5.0
+    ref = frame()
+    r.drop.trigger(clock[0], style="blackout")
+    clock[0] += 0.12
+    black = frame()
+    clock[0] += 0.13                                            # t = 0,25 s : l'explosion de couleur est a son sommet
+    boom = frame()
+    clock[0] += 0.4
+    boom_late = frame()
+    rgb = boom.reshape(-1, 3).mean(axis=0)
+    sat = (boom.max(axis=2) - boom.min(axis=2)).mean()
+    clock[0] += dr.DURATION
+    check(black.max() <= 3 and ref.max() > 100 and boom.mean() > 1.3 * ref.mean() * 0.5 and sat > 40 and int((boom.min(axis=2) > 240).mean() * 1000) < 20
+          and np.abs(frame() - ref).max() <= 2,
+          "blackout: image noire pendant le maintien, puis explosion de couleur saturee (pas de blanc plein ecran), retour exact au neutre",
+          f"noir max {black.max()}, saturation {sat:.0f}, moyenne rgb {tuple(round(float(x)) for x in rgb)}, blanc {(boom.min(axis=2) > 240).mean():.3f}")
     clock[0] += 5.0
     n0 = r.drop.count
     p["drop_fx"] = int(p.get("drop_fx", 0)) + 1
@@ -5205,8 +5250,10 @@ def check_drop() -> None:
     d = dr.DropFx(rng=random.Random(1))
     seq = [d.trigger(100.0 + 3 * k) for k in range(200)]
     check(all(a != b for a, b in zip(seq, seq[1:])), "styles: jamais deux fois le meme de suite", str(seq[:12]))
-    check(set(seq[:10]) == set(dr.STYLES) and all(set(seq[i:i + 10]) == set(dr.STYLES) for i in range(0, 190, 10)),
-          "styles: les cinq passent dans chaque serie de dix (memoire : tout defile)", str(seq[:20]))
+    check(dr.STYLES == ("onde", "fracture", "negatif", "implosion", "mosaique", "blackout") and "coup" not in dr.STYLES,
+          "styles (#303) : six styles, plus de Coup ; Mosaique et Blackout en plus", str(dr.STYLES))
+    check(set(seq[:12]) == set(dr.STYLES) and all(set(seq[i:i + 12]) == set(dr.STYLES) for i in range(0, 180, 12)),
+          "styles: les six passent dans chaque serie de douze (memoire : tout defile)", str(seq[:20]))
     seq2 = [dr.DropFx(rng=random.Random(1)).trigger(0.0) for _ in range(3)]
     check(len(set(seq2)) == 1, "styles: meme graine = meme tirage (deterministe)", str(seq2))
     neutral = dr.NEUTRAL
@@ -5225,23 +5272,58 @@ def check_drop() -> None:
         e = dr.DropFx()
         e.trigger(0.0, style=style)
         vals = [e.values(t_ / 100.0) for t_ in range(1, 120)]
-        sig[style] = (max(v.zoom for v in vals), max(abs(v.shake[0]) + abs(v.shake[1]) for v in vals), max(v.slices for v in vals),
+        sig[style] = (max(v.mosaic for v in vals), max(v.dark for v in vals), max(v.slices for v in vals),
                       max(v.invert for v in vals), max(abs(v.hue) for v in vals), max(v.implode for v in vals), max(v.force[1] for v in vals))
-    check(sig["coup"][0] > 0.05 and sig["coup"][1] > 0.003 and sig["fracture"][2] > 0.5 and sig["negatif"][3] > 0.9 and sig["negatif"][4] > 1.0
-          and sig["implosion"][5] > 0.3 and sig["onde"][6] >= 2.0,
-          "signatures: coup = zoom + secousse, fracture = tranches, negatif = inversion + tour de teinte, implosion = aspiration, onde = onde de choc geante",
+    check(sig["mosaique"][0] > 55.0 and sig["blackout"][1] > 0.99 and sig["fracture"][2] > 0.5 and sig["negatif"][3] > 0.9 and sig["negatif"][4] > 1.0
+          and sig["implosion"][5] > 0.3 and sig["onde"][6] >= 2.0 and sig["onde"][0] == 0.0 and sig["onde"][1] == 0.0,
+          "signatures: mosaique = gros blocs, blackout = noir total, fracture = tranches, negatif = inversion + tour de teinte, implosion = aspiration, onde = onde de choc geante",
           str({k: tuple(round(x, 3) for x in v) for k, v in sig.items()}))
+    # Mosaique : les blocs grossissent de 1 a ~64 px en une fraction de seconde, tiennent avec une separation RGB, puis se resserrent d'un coup
+    em = dr.DropFx()
+    em.trigger(0.0, style="mosaique")
+    mv = [(t_ / 1000.0, em.values(t_ / 1000.0)) for t_ in range(0, 2000, 5)]
+    sizes = [(t_, v.mosaic) for t_, v in mv]
+    grow = [s_ for t_, s_ in sizes if t_ < 0.15]
+    hold = [s_ for t_, s_ in sizes if 0.2 <= t_ <= 0.45]
+    gone_at = next(t_ for t_, s_ in sizes if t_ > 0.3 and s_ == 0.0)
+    check(all(b_ >= a_ for a_, b_ in zip(grow, grow[1:])) and grow[0] == 0.0 and min(hold) > 60.0 and max(s_ for _, s_ in sizes) <= 64.0 + 1e-9
+          and 0.5 <= gone_at <= 0.62 and all(s_ == 0.0 for t_, s_ in sizes if t_ >= gone_at) and max(v.force[2] for t_, v in mv if 0.2 <= t_ <= 0.45) > 1.5,
+          "mosaique: les blocs montent de 1 a 64 px en moins de 0,2 s, tiennent avec une separation RGB, se resserrent d'un coup vers 0,55 s", f"{gone_at} {max(s_ for _, s_ in sizes)}")
+    # Blackout : noir total (~50 ms de descente, ~150 ms de maintien), puis explosion de lumiere coloree qui retombe en ~1,2 s ; jamais de blanc
+    eb = dr.DropFx()
+    eb.trigger(0.0, style="blackout")
+    bv = [(t_ / 1000.0, eb.values(t_ / 1000.0)) for t_ in range(0, 2000, 5)]
+    dark_on = [t_ for t_, v in bv if v.dark >= 0.99]
+    check(0.04 <= dark_on[0] <= 0.07 and 0.17 <= dark_on[-1] <= 0.23 and all(v.dark == 0.0 for t_, v in bv if t_ >= 0.26) and max(v.flash for _, v in bv) == 0.0,
+          "blackout: noir total apres ~50 ms, maintenu ~150 ms, puis retour ; aucun flash blanc", f"{dark_on[0]} {dark_on[-1]}")
+    peak = max(v.tint for _, v in bv)
+    t_peak = next(t_ for t_, v in bv if v.tint == peak)
+    t_end = next(t_ for t_, v in bv if t_ > t_peak and v.tint < 0.05)
+    check(peak > 0.6 and 0.2 <= t_peak <= 0.3 and 1.0 <= t_end <= 1.5 and all(v.tint == 0.0 for t_, v in bv if t_ < 0.2) and eb.values(0.5).force[1] > 1.0,
+          "blackout: l'explosion coloree part au retour de la lumiere, retombe en environ 1,2 s, avec une onde de choc", f"{peak:.2f} {t_peak} {t_end}")
+    e_h = []
+    for k in range(6):
+        e_ = dr.DropFx(rng=random.Random(k))
+        e_.trigger(0.0, style="blackout")
+        e_h.append(round(e_.values(0.3).tint_hue, 2))
+    check(len(set(e_h)) > 1 and all(0.0 <= h_ < 6.2832 for h_ in e_h), "blackout: la teinte de l'explosion change d'un drop a l'autre (saturee, jamais du blanc)", str(e_h))
+    # securite photosensible : au plus 3 changements de luminosite BRUSQUES par seconde (un saut de plus de 0,4 en 50 ms ; ceux qui se suivent de moins de 0,1 s comptent pour un)
+    lum = [(t_, (1.0 - v.dark) * 1.0 + 0.5 * v.tint) for t_, v in bv]
+    jumps = [lum[i][0] for i in range(len(lum) - 10) if abs(lum[i + 10][1] - lum[i][1]) > 0.4]
+    events = [t_ for k_, t_ in enumerate(jumps) if k_ == 0 or t_ - jumps[k_ - 1] > 0.1]
+    worst = max(sum(1 for e_ in events if s_ <= e_ < s_ + 1.0) for s_ in [x / 10 for x in range(0, 11)])
+    check(worst <= 3, "blackout: au plus 3 changements de luminosite brusques par seconde", f"{worst} : {events}")
     e = dr.DropFx()
-    e.trigger(0.0, style="coup")
-    zero = e.values(0.1, amount=0.0)
-    half, full = e.values(0.1, amount=0.5), e.values(0.1, amount=1.0)
-    check(zero == neutral and 0 < half.boost < full.boost and abs(half.zoom) < abs(full.zoom), "dosage: 0 = rien, 50 % = moitie", str((half.boost, full.boost)))
+    e.trigger(0.0, style="mosaique")
+    zero = e.values(0.3, amount=0.0)
+    half, full = e.values(0.3, amount=0.5), e.values(0.3, amount=1.0)
+    check(zero == neutral and 0 < half.boost < full.boost and 0 < half.mosaic < full.mosaic, "dosage: 0 = rien, 50 % = moitie", str((half.boost, full.boost)))
     e.trigger(0.0, style="onde")
     check(e.values(0.05, foudre=True).flash == 0.0 and e.values(0.05).flash > 0.0, "mode Foudre: jamais de flash blanc plein ecran (la grande decharge le remplace)")
     e2 = dr.DropFx()
     e2.trigger(0.0, style="onde")
-    e2.trigger(0.5, style="coup")
-    check(e2.values(0.55).zoom > 0 and e2.style == "coup", "un drop pendant un autre repart de zero avec le nouveau style")
+    e2.trigger(0.5, style="mosaique")
+    check(e2.values(0.8).mosaic > 0 and e2.style == "mosaique", "un drop pendant un autre repart de zero avec le nouveau style")
     e2.clear()
     check(e2.values(0.6) is neutral, "clear (PANIQUE): le drop en cours est coupe net")
     e3 = dr.DropFx()
@@ -6902,6 +6984,39 @@ def check_claude_md() -> None:
     check(not bad, "pointeurs: core/, engine/, gui/, tools/, gl_shaders/ ont leur CLAUDE.md, qui ne pointe (par des liens qui se resolvent) que vers des fiches existantes", str(bad))
 
 
+def check_commandes_claude() -> None:
+    """Issue #482 : les commandes /affiner et /dev sont suivies par git, bien formees, et leurs ids de board sont dans la doc du depot."""
+    print("Commandes Claude Code (/affiner, /dev)")
+    import re
+    import subprocess
+    base = Path(__file__).resolve().parent.parent
+    cmds = base / ".claude" / "commands"
+    names = ("affiner", "dev")
+    for n_ in names:
+        f_ = cmds / f"{n_}.md"
+        txt = f_.read_text(encoding="utf-8") if f_.is_file() else ""
+        head = txt.split("---")[1] if txt.startswith("---") and txt.count("---") >= 2 else ""
+        check(bool(txt) and "description:" in head and "argument-hint:" in head and "$ARGUMENTS" in txt, f"commande /{n_} : fichier present, en-tete description + argument-hint, $ARGUMENTS dans le corps")
+        check(not re.search(r"memoire du projet", txt), f"commande /{n_} : ne renvoie pas a la memoire locale de l'utilisateur (les ids sont dans la doc)")
+    doc = (base / "docs" / "fonctions" / "outillage.md").read_text(encoding="utf-8")
+    sec = re.search(r"^## Commandes Claude Code \(/affiner, /dev\).*?(?=^## )", doc, re.S | re.M)
+    sec_txt = sec.group(0) if sec else ""
+    ids = ("PVT_kwHOEw9WQs4BpCf9", "PVTSSF_lAHOEw9WQs4BpCf9zhnf32o", "a4ece2f3", "1ce18a56", "212b6db2", "IS_kgAD", "IS_kgAE", "IS_kgAI", "IS_kgAF")
+    check(bool(sec_txt) and all(i_ in sec_txt for i_ in ids), "doc : la section des commandes donne les ids du projet, du champ Status, des cartes et des statuts natifs", str([i_ for i_ in ids if i_ not in sec_txt]))
+    check("/affiner" in sec_txt and "/dev" in sec_txt and "--sans-merge" in sec_txt and "--maquettes" in sec_txt, "doc : la section decrit /affiner, /dev et leurs options")
+    gi = (base / ".gitignore").read_text(encoding="utf-8")
+    check(".claude/settings.local.json" in gi, ".gitignore : les reglages personnels de Claude Code (settings.local.json) sont ignores")
+    try:
+        tracked = subprocess.run(["git", "ls-files", ".claude"], cwd=base, capture_output=True, text=True, timeout=20).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        tracked = None
+    if tracked is not None and (base / ".git").exists():
+        check(all(t_.startswith(".claude/commands/") for t_ in tracked) and all(f".claude/commands/{n_}.md" in tracked for n_ in names),
+              "git : seules les commandes de .claude/commands/ sont suivies (pas de reglages personnels)", str(tracked))
+    bp = (base / "tools" / "build_portable.py").read_text(encoding="utf-8")
+    check('".claude"' not in bp and "'.claude'" not in bp, "portable : le dossier .claude (outil de developpement) n'est pas embarque")
+
+
 def check_highlights() -> None:
     """Extraits automatiques (issue #148) : choix des moments forts a partir de la serie d'energie du son enregistre (core/highlights.py, pur)."""
     print("Extraits automatiques : choix des moments")
@@ -8440,9 +8555,9 @@ def check_remote_fx() -> None:
     rf.set_fx(p, "halo", False, "logo")
     rf.set_fx(p, "lightning", True, "bg")
     st = rf.fx_states(p)
-    check(p["holo_on"] == 0.0 and p["strobe_kind"] == "foudre" and not st["halo"] and st["lightning"], "pads: halo (holo_on) et lightning (strobe_kind) ignorent la cible")
+    check(p["holo_on"] == 0.0 and (p["strobe_enabled"], p["lightning_enabled"]) == (0.0, 1.0) and not st["halo"] and st["lightning"], "pads: halo (holo_on) et lightning (lightning_enabled) ignorent la cible")
     rf.set_fx(p, "lightning", False, "bg")
-    check(p["strobe_kind"] == "strobe", "pads: lightning coupe = retour au strobe")
+    check((p["strobe_enabled"], p["lightning_enabled"]) == (1.0, 0.0), "pads: lightning coupe = retour au strobe")
     g = BeatGrid()
     check(rf.next_one(g, 10.0) is None and rf.next_one(None, 10.0) is None and rf.bar_position(g, 10.0) is None, "quantize: sans grille calee, pas de 1 a attendre")
     g.anchor, g.period = 100.0, 0.5                      # 120 BPM : une mesure = 2 s, un 8 = 16 s
@@ -9428,6 +9543,10 @@ def gui_a2w_steps(c, s, out) -> None:
     n = len(book.rows())
     out["a2w_panel"] = (sum(1 for x in texts if x == "OVERLAY"), sum(1 for x in texts if x.startswith("AUDIO2WAVE")), n,
                         sum(1 for x in texts if x == "scene Snap seulement"))
+    set_name = book.active_set_name()
+    named = [w for w in walk_(root) if w.winfo_class() in ("Label", "Menubutton", "Button") and set_name in str(w.cget("text")) and "SET" in str(w.cget("text"))]
+    out["set_name_once"] = (len(named) == 1, named[0].winfo_class() == "Menubutton" if named else False,
+                            set_name in str(getattr(named[0], "_tip_text", "")) if named else False)          # #397 : une seule fois, dans le bouton de la barre, infobulle = nom complet
     sc["expand"](False)
     # 4. application : les videos de l'entree sont posees dans le panneau Snap, celles de la scene gardees
     s.pysrc.args.video = None
@@ -9511,11 +9630,15 @@ def gui_expand_steps(c, s, out) -> None:
     ui = c["vj_ui"]
     ui["tabs"][0].select(1)                                                               # onglet Live : un curseur n'appelle sa commande que s'il est affiche
     root.update()
-    rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Radiobutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
-    rb[ui_name("fx.lightning")].invoke()
+    rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Checkbutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
+    both_ = (rb["Strobe"].winfo_rootx() < rb[ui_name("fx.lightning")].winfo_rootx() and abs(rb["Strobe"].winfo_rooty() - rb[ui_name("fx.lightning")].winfo_rooty()) <= 2)      # #472 : cote a cote
+    rb[ui_name("fx.lightning")].invoke()                                                  # Lightning s'ajoute au Strobe (les deux allumes)
     root.update()
     st = lambda ws: {str(w.cget("state")) for w in ws}
-    in_foudre = (params["strobe_kind"] == "foudre", st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
+    together = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"normal"}, both_)
+    rb["Strobe"].invoke()                                                                 # Strobe coupe : Lightning seul (l'ancien mode Foudre)
+    root.update()
+    in_foudre = ((params["strobe_enabled"], params["lightning_enabled"]) == (0.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
     scales = [w for w in ui["foudre_widgets"] if w.winfo_class() == "Scale"]
     scales[1].set(120)                                                                    # Intensite
     scales[0].set(80)                                                                     # Portee
@@ -9539,12 +9662,14 @@ def gui_expand_steps(c, s, out) -> None:
         sm_menu.invoke(1)                                                                 # retour a Bloom
         params["foudre_psy"], params["foudre_breath"], params["foudre_spill"] = 0.8, 1.0, 0.6
         out["x_foudre_style"] = (ents, picked, sliders_, params["foudre_style"])
-    rb["Strobe"].invoke()
+    rb["Strobe"].invoke()                                                                 # Strobe revient...
+    rb[ui_name("fx.lightning")].invoke()                                                  # ...et Lightning s'eteint : Strobe seul
     root.update()
-    in_strobe = (params["strobe_kind"] == "strobe", st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    in_strobe = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 0.0), st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    out["x_strobe_lightning_ui"] = together
     lv = ui.get("folds") or {}
     out["x_live_folds"] = (sorted(k for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning"))) == sorted(["Build and Drop", "Strobe", ui_name("fx.lightning")]),
-                           lv.get("Build and Drop", {}).get("open"), bool(lv.get(ui_name("fx.lightning") if params["strobe_kind"] == "foudre" else "Strobe", {}).get("open")),
+                           lv.get("Build and Drop", {}).get("open"), bool(lv.get("Strobe", {}).get("open")),
                            all(lv[k]["body"].winfo_manager() == "grid" for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning")) and lv[k]["open"]))
     out["x_foudre_ui"] = in_foudre + values + in_strobe + (rb["Strobe"].winfo_rooty() < ui["strobe"].winfo_rooty(), ui["strobe"].cget("text").startswith("Strobe"))
     ui["foudre_color"].set("#3a7bff")
@@ -9554,6 +9679,66 @@ def gui_expand_steps(c, s, out) -> None:
     fads_ = [w for w in walk_(mpanel) if type(w).__name__ == "FaderScale"]
     out["x_vj_faders"] = (len(fads_) >= 10, all(f_._has_readout and f_._stretch for f_ in fads_), any(f_._auto_var is not None for f_ in fads_),
                           not any(w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~" for w in walk_(mpanel)))
+    # #471 : onglet Look : de l'air sous la liste Symmetry (>= 6 px avant les curseurs), bouton « Types » a gauche (meme bord que les noms de curseurs), sans « ... »
+    tabs_ = ui["tabs"][0]
+    tabs_.select([tabs_.tab(i_, "text") for i_ in range(tabs_.index("end"))].index("Look"))
+    root.update()
+    sym_lab = next(w for w in walk_(mpanel) if w.winfo_class() == "Label" and str(w.cget("text")) == ui_name("fx.symmetry"))
+    seg_lab = next(w for w in walk_(mpanel) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Segments"))
+    gap_ = seg_lab.winfo_rooty() - (sym_lab.master.winfo_rooty() + sym_lab.master.winfo_height())
+    fold_ = ui["folds"]["Auto symmetry settings"]
+    was_open = fold_["open"]
+    if not was_open:
+        fold_["head"].invoke()
+        root.update()
+    types_btn = next((w for w in walk_(fold_["body"]) if w.winfo_class() == "Button" and str(w.cget("text")).startswith("Types")), None)
+    ref_lab = next((w for w in walk_(fold_["body"]) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Mesures")), None)
+    out["x_look_types"] = (gap_ >= 6, types_btn is not None and str(types_btn.cget("text")) == "Types",
+                           types_btn is not None and ref_lab is not None and types_btn.winfo_rootx() == ref_lab.winfo_rootx())
+    if not was_open:
+        fold_["head"].invoke()
+    tabs_.select(0)
+    root.update()
+    # #468 : dans chaque onglet VJ a deux colonnes de curseurs, les faders de gauche et de droite ont la meme largeur (ecart <= 1 px)
+    pairs_ = []
+    geo0_ = root.geometry()
+    for extra_ in (0, 260):                                    # largeur de depart, puis fenetre elargie (le partage de la place ne doit pas favoriser une colonne)
+        if extra_:
+            root.geometry(f"{root.winfo_width() + extra_}x{root.winfo_height()}")
+            root.update()
+        for nb_ in (w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"):
+            for i_ in range(nb_.index("end")):
+                nb_.select(i_)
+                root.update()
+                page_ = nb_.nametowidget(nb_.tabs()[i_])
+                cols_ = {}
+                for w_ in walk_(page_):
+                    if type(w_).__name__ == "FaderScale" and w_.winfo_ismapped():
+                        gi_ = w_.grid_info()
+                        if gi_ and int(gi_.get("column", 0)) in (1, 4):
+                            cols_.setdefault(int(gi_["column"]), set()).add(w_.winfo_width())
+                if 1 in cols_ and 4 in cols_:
+                    pairs_.append((extra_, nb_.tab(i_, "text"), sorted(cols_[1]), sorted(cols_[4])))
+                nb_.select(0)
+    root.geometry(geo0_)
+    root.update()
+    out["x_vj_cols"] = (bool(pairs_) and all(max(a_ + b_) - min(a_ + b_) <= 1 for _e, _t, a_, b_ in pairs_), pairs_)
+    ui["tabs"][0].select(0)
+    root.update()
+    # #467 : le voyant BPM ne depasse jamais de sa cellule (deux colonnes), meme avec le texte le plus long ; la largeur demandee ne depend pas du texte
+    import tkinter.font as _tkf467
+    bpm_w = ui.get("bpm")
+    if bpm_w is not None and hasattr(bpm_w, "full_text"):
+        for long_txt in ("187 BPM auto  1 auto (reprise)", "187 BPM (tap)", "\u2014 BPM"):
+            req0 = bpm_w.winfo_reqwidth()
+            bpm_w.configure(text=long_txt)
+            root.update()
+            cell = bpm_w.master.grid_bbox(3, 3, 4, 3)
+            fnt = _tkf467.Font(font=bpm_w.cget("font"))
+            ok = (bpm_w.full_text() == long_txt, bpm_w.winfo_width() <= cell[2], fnt.measure(str(bpm_w.cget("text"))) <= bpm_w.winfo_width(), bpm_w.winfo_reqwidth() == req0)
+            out.setdefault("x_bpm_fit", []).append(ok)
+    else:
+        out["x_bpm_fit"] = [("voyant introuvable",)]
     knobs =[w for w in walk_(mpanel) if w.winfo_class() == "Scale"]
     keys = ("react_master", "tempo", "overlay_master", "bg_master", "hue_master")
     before = {k: params[k] for k in keys}
@@ -9717,7 +9902,7 @@ def gui_expand_steps(c, s, out) -> None:
     while not s.commands.empty():
         s.commands.get_nowait()
     # mode Foudre : le Drop ne lance pas le flash blanc plein ecran (la grande decharge le remplace)
-    params["strobe_kind"] = "foudre"
+    params.update(FOUDRE_ONLY)
     vjc["build"]()
     for _ in range(4):
         root.update()
@@ -9728,7 +9913,7 @@ def gui_expand_steps(c, s, out) -> None:
     while not s.commands.empty():
         sent.append(s.commands.get_nowait())
     out["x_drop_foudre"] = (params["foudre_drop"] == drops1 + 1, "flash" not in sent)
-    params["strobe_kind"] = "strobe"
+    params.update(STROBE_ONLY)
     sil = next((w for w in (*walk_(mpanel), *walk_(c["sync_frame"])) if w.winfo_class() == "Checkbutton" and w.cget("text") == ui_name("ui.auto_phases")), None)   # #326 : le haut de Son est dans la zone `sync_frame`
     start_ = params["auto_phase"]
     sil.invoke() if sil is not None else None
@@ -9844,7 +10029,7 @@ def gui_expand_steps(c, s, out) -> None:
             pump_(0.5)
             rem_ok[9] = on_ and shown_ and c["scene_book"].vj()["order"] == "seq"
             # #180 : pads d'effets (tout de suite, puis sur le 1 d'une grille simulee, puis annule), Build / Drop, curseur Kick
-            fx_save_ = (list(params["fx_on"]), list(params["fxl_on"]), params["fx_link"], params["holo_on"], params["strobe_kind"], params["sensitivity"])
+            fx_save_ = (list(params["fx_on"]), list(params["fxl_on"]), params["fx_link"], params["holo_on"], (params["strobe_enabled"], params["lightning_enabled"]), params["sensitivity"])
             params["fx_on"][0], params["fx_on"][3] = 0, 0
             rq_("POST", "/api/fx", {"fx": "wobble", "on": True, "target": "bg", "at": "now"}, sess_)
             rq_("POST", "/api/master", {"key": "sensitivity", "value": 2.5}, sess_)
@@ -9885,7 +10070,8 @@ def gui_expand_steps(c, s, out) -> None:
             s.audio = real_audio_
             rem_ok.extend([now_ok_, armed_ok_ and fired_ok_, cancel_ok_])
             params["fx_on"][:], params["fxl_on"][:] = fx_save_[0], fx_save_[1]
-            params["fx_link"], params["holo_on"], params["strobe_kind"], params["sensitivity"] = fx_save_[2:]
+            params["fx_link"], params["holo_on"], strobe_pair_, params["sensitivity"] = fx_save_[2:]
+            params["strobe_enabled"], params["lightning_enabled"] = strobe_pair_
             if bool(c["vj"]["state"]["running"]) != vj_before_:
                 c["vj"]["toggle"]()
             c["scene_book"].set_vj(order=order_before_, random=random_before_)
@@ -10254,6 +10440,73 @@ def gui_expand_steps(c, s, out) -> None:
     order2 = [r["name"] for r in book.rows()]
     out["x_drag"] = (not arrows, order1 == order0[1:3] + order0[:1] + order0[3:], order2 == order0,
                      len(sc["strip"]().winfo_children()) == 1 and len(sc["strip"]().winfo_children()[0].winfo_children()) == len(book.rows()))
+    # annuler / retablir (#464) : les VRAIS boutons du pied de liste (invoke), apres chaque sorte de modification
+    sc["refresh_panel"](force=True)
+    root.update()
+
+    def foot_btn(text):
+        found = [w for w in walk_(panel) if w.winfo_class() == "Button" and str(w.cget("text")) == text and w.winfo_ismapped()]
+        return found[0] if found else None
+    un_b, re_b = foot_btn("Annuler"), foot_btn("Retablir")
+    hist = {"btn": (un_b is not None, re_b is not None)}
+
+    def rows_now():
+        return [r["name"] for r in book.rows()]
+
+    def shown_rows():
+        t_end_ = time.monotonic() + 5
+        while len(sc["panel_state"]["rows"]) != len(book.rows()) and time.monotonic() < t_end_:
+            root.update()
+            time.sleep(0.01)
+        return len(sc["panel_state"]["rows"]) == len(book.rows())
+
+    msg_lbl = c["scene_msg_label"]
+    seen = {"all": []}
+
+    def click(btn):
+        c["scene_msg_label"].master.event_generate("<Motion>")
+        btn.invoke()
+        root.update()
+        # le retour est VISIBLE : le message est pose, le bandeau est affiche et rien ne le recouvre
+        stack = root.tk.eval("winfo children " + str(msg_lbl.master)).split()
+        top = stack[-1] == str(msg_lbl)
+        seen["all"].append((msg_lbl.cget("text") != "" and (str(msg_lbl.cget("text")).startswith(("Annule", "Retabli", "Rien"))),
+                        bool(msg_lbl.winfo_ismapped()), top))
+
+    def undo_redo(label, action, observe):
+        """Fait `action`, puis Annuler (l'etat revient), puis Retablir (l'etat revient a l'apres-action)."""
+        before = observe()
+        action()
+        root.update()
+        sc["refresh_panel"](force=True)
+        root.update()
+        after = observe()
+        ub, rb = foot_btn("Annuler"), foot_btn("Retablir")
+        click(ub)
+        undone = observe()
+        shown_u = shown_rows()
+        sc["refresh_panel"](force=True)
+        root.update()
+        rb = foot_btn("Retablir")
+        click(rb)
+        redone = observe()
+        shown_r = shown_rows()
+        hist[label] = (before != after, undone == before, redone == after)
+        hist[label + "_msg"] = tuple(seen["all"]); seen["all"] = []
+        hist[label + "_shown"] = (shown_u, shown_r)
+        book.undo()                                       # on laisse le set comme on l'a trouve pour la suite
+        sc["refresh_panel"](force=True)
+        root.update()
+        msg_lbl.event_generate("<Button-1>")               # un clic referme le bandeau
+    base_rows = rows_now()
+    undo_redo("ajout", lambda: sc["add_entry"]("Scene C"), rows_now)
+    undo_redo("plus", lambda: sc["add_random"](), rows_now)
+    undo_redo("plus5", lambda: sc["add_random5"](), rows_now)
+    undo_redo("retrait", lambda: sc["remove_entry"](len(book.rows()) - 1), rows_now)
+    undo_redo("deplacement", lambda: sc["move_to"](0, 2), rows_now)
+    undo_redo("duree", lambda: sc["entry_vj"](0, seconds=37.0), lambda: book.rows()[0].get("seconds"))
+    hist["propre"] = rows_now() == base_rows
+    out["x_undo_buttons"] = hist
     sc["refresh_panel"](force=True)
     # scenes provisoires (tirees par +5) : repere, Garder avec renommage, retirer les provisoires
     ops = sc["panel_ops"]
@@ -11114,13 +11367,18 @@ def gui_masters_auto_steps(c, s, out) -> None:
     res["inline_ticks"] = sum(1 for w in gg_walk(btn.master) if w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~")
     state = auto.state
     saved = {k: state[k]["enabled"].get() for k in keys}
+    hue_fader = ui["master_scales"]["hue_master"]
     state["hue_master"]["enabled"].set(True)
     pump(1.2)
-    on_text = names["hue_master"][0].cget("text")
+    on_text, led_on = names["hue_master"][0].cget("text"), hue_fader.led_on()
     state["hue_master"]["enabled"].set(False)
     pump(1.2)
-    off_text = names["hue_master"][0].cget("text")
-    res["dot"] = (on_text.startswith("\u25cf "), off_text == names["hue_master"][1], len(on_text) <= 12)
+    off_text, led_off = names["hue_master"][0].cget("text"), hue_fader.led_on()
+    res["dot"] = (led_on and not led_off, on_text == off_text == names["hue_master"][1], len(on_text) <= 12)       # #469 : le voyant du fader, plus de point devant le nom
+    hue_fader._auto_toggle()                                                  # double-clic sur l'afficheur : bascule dans les deux sens
+    flipped_on = state["hue_master"]["enabled"].get()
+    hue_fader._auto_toggle()
+    res["flip"] = (flipped_on, not state["hue_master"]["enabled"].get(), all(getattr(ui["master_scales"][k], "_auto_edit", None) is not None for k in keys))
     res["fixed"] = geo() == before
     fn = ui.get("master_auto_window")
     fn()
@@ -11329,6 +11587,10 @@ def gui_lot420_steps(c, s, out) -> None:
     empty = _skin.ColorChip(root, "")
     empty_ok = empty.itemcget(empty._disc, "fill") == ""
     border_ok = empty.itemcget(empty._disc, "width") in ("2", "2.0") and bool(chips) and all(w.itemcget(w._disc, "width") in ("2", "2.0") for w in chips)      # #452 : bordure de 2 px partout
+    chip_ring = chips[0].itemcget(chips[0]._disc, "outline") if chips else ""
+    lum = lambda h_: sum(w_ * (((c_ / 255.0) / 12.92) if (c_ / 255.0) <= 0.03928 else (((c_ / 255.0) + 0.055) / 1.055) ** 2.4) for w_, c_ in zip((0.2126, 0.7152, 0.0722), _th.hex_to_rgb(h_)))
+    contrast = (lum(chip_ring) + 0.05) / (lum(_th.PANEL) + 0.05) if chip_ring else 0.0
+    ring_ok = bool(chip_ring) and chip_ring.lower() == _th.CHIP_BORDER.lower() and lum(chip_ring) < lum(_th.MUTED) and contrast >= 1.5           # #475 : plus foncee que MUTED, contraste >= 1,5 avec le fond
     empty.destroy()
     if chip is not None:
         old = params["bg_color1"]
@@ -11343,7 +11605,7 @@ def gui_lot420_steps(c, s, out) -> None:
             pump(3)
         finally:
             _cc.askcolor = asked
-        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2, border_ok)
+        res["chips"] = (len(chips) >= 3, picked, params["bg_color1"] == old, empty_ok, chip.winfo_reqwidth() == _skin.ColorChip.SIZE + 2, border_ok, ring_ok)
     # ---- #426 : onglet Logo : Text 1 et Text 2 cote a cote, section « Advanced » fermee
     import gui_logo as _gl
     ov.select(names.index("Logo"))
@@ -11457,9 +11719,37 @@ def gui_lot441_steps(c, s, out) -> None:
                             bar.winfo_rootx() == edges[0].winfo_rootx() and bar.winfo_width() == edges[0].winfo_width())
     else:
         res["tab_lines"] = ("manque", len(edges), tab_lab is None)
+    # ---- #473 : le bouton Auto map du Routage a son icone (le de), le texte reste, la largeur ne change pas apres un tirage
+    import skin as _skin
+    am = next((w for w in gg_walk(root) if w.winfo_class() == "Button" and str(w.cget("text")) == ui_name("route.automap")), None)
+    if am is not None:
+        pump(2)
+        w_before = am.winfo_reqwidth()
+        key_before = getattr(am, "_sk", {}).get("key")
+        res["automap_icon"] = (_skin.icons.for_text(ui_name("route.automap")) == "dice", bool(key_before) and key_before[5] == "dice" and key_before[6] == ui_name("route.automap"), w_before > 0)
+        am.invoke()
+        pump(2)
+        res["automap_icon"] = res["automap_icon"] + (am.winfo_reqwidth() == w_before,)
+    else:
+        res["automap_icon"] = ("bouton introuvable",)
     # ---- #448 : les deux barres de presets (overlay et fond) ont la meme hauteur, nettement reduite
     pump()
     res["presets_h"] = (c["overlay_presets"]["box"].winfo_reqheight(), c["bg_presets"]["box"].winfo_reqheight())
+    # ---- #470 : plus de ligne d'info (le texte est l'infobulle du menu), « Filtre » (ex « Chercher ») a droite de Renommer, rien de coupe
+    pr = []
+    for key_ in ("overlay_presets", "bg_presets"):
+        bar_ = c[key_]
+        box_ = bar_["box"]
+        load_ = bar_["menu"].master
+        labs_ = [w for w in gg_walk(box_) if w.winfo_class() == "Label"]
+        info_ = [w for w in labs_ if "Un preset" in str(w.cget("text")) or ("Un preset" in str(w.cget("textvariable") and box_.getvar(str(w.cget("textvariable")))))]
+        filt_ = next((w for w in labs_ if str(w.cget("text")) == "Filtre"), None)
+        ren_ = next((w for w in gg_walk(load_) if w.winfo_class() == "Button" and str(w.cget("text")) == "Renommer"), None)
+        entry_ = next((w for w in gg_walk(load_) if w.winfo_class() == "Entry"), None)
+        pr.append((not info_, "Un preset" in str(getattr(bar_["menu"], "_tip_text", "")), not any(str(w.cget("text")) == "Chercher" for w in labs_),
+                   filt_ is not None and ren_ is not None and entry_ is not None and filt_.master is load_ and ren_.winfo_rootx() + ren_.winfo_width() <= filt_.winfo_rootx() < entry_.winfo_rootx(),
+                   load_.winfo_reqwidth() <= box_.winfo_width() + 1))
+    res["presets_row"] = pr
     # ---- #441 / #443 : dans chaque onglet de l'overlay (sauf la table du Routage), tous les curseurs ont la meme largeur (ils remplissent leur colonne,
     # aucun ne prend la moitie) et les pastilles de routage sont dans UNE colonne, juste apres le curseur ; la fenetre ne grandit pas
     from core import routing as _rt
@@ -14531,6 +14821,149 @@ def check_xfx_pure() -> None:
     check(abs(bc_.gate_since(6.0, 2, 0.5)) < 1e-9 and abs(bc_.gate_since(7.0, 2, 0.5, 0.0, 60.0) - 1.0) < 1e-9, "phrase hit: le front du creneau (onde de choc programmee) tombe 2 temps avant la fin d'une phrase de 2 mesures")
 
 
+def check_cycle_duree_pure() -> None:
+    """Duree d'un cycle (#477, pur) : une automation reglee sur N secondes boucle en N secondes sur l'horloge du moteur (tempo 100 %) ; un autre tempo
+    (master Tempo, tempo des phases) etire ou comprime le cycle comme le reste de l'animation."""
+    print("-- cycle des automations : duree d'un tour (pur)")
+    import copy
+    from core import automation as au_
+    from core import params as prm_
+
+    def tour(period: float, tempo: float = 1.0, phase_tempo: float = 1.0, fps: int = 60) -> float:
+        """Secondes simulees jusqu'au premier retour a zero de la phase (un tour complet)."""
+        p = copy.deepcopy(prm_.DEFAULT_PARAMS)
+        p["tempo"], p["phase_tempo"] = tempo, phase_tempo
+        p["_automation"] = au_.merge_automation(None)
+        e = p["_automation"]["fx_int0"]
+        e["enabled"], e["period"], e["points"] = True, period, [0.0, 0.25, 0.5, 0.75]
+        e.pop("unit", None)
+        eng = au_.AutomationEngine()
+        t, last = 0.0, None
+        for _ in range(int(period * 4 / max(tempo * phase_tempo, 0.05) * fps) + 5):
+            eng.step(p, t)
+            ph = eng.phase.get("fx_int0")
+            if last is not None and ph is not None and ph < last - 0.5:
+                return t
+            last = ph
+            t += 1.0 / fps
+        return -1.0
+    for period in (2.0, 8.0, 30.0):
+        got = tour(period)
+        check(abs(got - period) <= period * 0.02, f"un cycle regle sur {period:g} s boucle en {period:g} s (a 2 % pres, tempo 100 %)", f"{got:.3f} s")
+    half = tour(8.0, tempo=0.5)
+    check(abs(half - 16.0) <= 0.4, "le master Tempo a 50 % etire le cycle (8 s -> 16 s) : le cycle suit le tempo", f"{half:.3f} s")
+    amb = tour(8.0, phase_tempo=0.25)
+    check(abs(amb - 32.0) <= 0.8, "le tempo d'une phase lente (ambiance) etire le cycle de la meme facon", f"{amb:.3f} s")
+    # ---- plage du curseur Cycle recentree sur la duree par defaut (#476)
+    for key_, spec_ in au_.AUTOMATION_SPECS.items():
+        lo_, hi_ = au_.cycle_range(spec_[4])
+        mid_ = au_.cycle_to_pos(float(spec_[4]), lo_, hi_)
+        if abs(mid_ - 500.0) > 5.0 or lo_ != au_.MIN_PERIOD_S:
+            check(False, f"curseur Cycle de {key_} : le defaut ({spec_[4]} s) est a mi-course", f"{mid_:.1f} sur 1000, plage {lo_:g}-{hi_:g}")
+            break
+    else:
+        check(True, f"curseur Cycle : pour chacune des {len(au_.AUTOMATION_SPECS)} automations, la duree par defaut est a mi-course (1 % pres), borne basse {au_.MIN_PERIOD_S:g} s")
+    lo9, hi9 = au_.cycle_range(9.0)
+    back = [au_.pos_to_cycle(au_.cycle_to_pos(p_, lo9, hi9), lo9, hi9) for p_ in (0.3, 1.0, 9.0, 120.0, hi9)]
+    check(all(abs(b_ - p_) <= p_ * 1e-6 for b_, p_ in zip(back, (0.3, 1.0, 9.0, 120.0, hi9))), "curseur Cycle : aller-retour position <-> duree exact", str(back))
+    check(au_.cycle_to_pos(lo9, lo9, hi9) == 1000.0 and abs(au_.cycle_to_pos(hi9, lo9, hi9)) < 1e-9, "curseur Cycle : tout a droite = le plus rapide, tout a gauche = le plus lent")
+    lo_s, hi_s = au_.cycle_range(9.0, saved=5000.0)
+    check(hi_s == 5000.0 and au_.pos_to_cycle(0.0, lo_s, hi_s) == 5000.0 and au_.cycle_range(9.0, saved=40.0) == au_.cycle_range(9.0),
+          "une duree deja enregistree hors plage reste representable (la plage s'elargit) ; une duree dans la plage ne la change pas")
+    check(au_.cycle_range(None) == (au_.MIN_PERIOD_S, 400.0) and au_.cycle_range(0.1)[1] == 400.0, "sans duree par defaut exploitable : l'ancienne plage 0,3 a 400 s")
+    check(au_.AUTOMATION_SPECS["fx_int0"][4] == 19, "les durees par defaut ne changent pas (fx_int0 : 19 s)")
+
+
+def check_strobe_lightning_pure() -> None:
+    """Strobe et Lightning independants (#472, pur) : deux interrupteurs, migration de l'ancien `strobe_kind`, qui pilote quoi, cout GPU, telecommande."""
+    print("-- strobe et lightning : deux interrupteurs (pur)")
+    from core import controls as ct_
+    from core import params as prm_
+    from core import params_schema as ps_
+    from core import remote_fx as rfx_
+    from core import safety as sf_
+    check("strobe_kind" not in prm_.DEFAULT_PARAMS and prm_.DEFAULT_PARAMS["strobe_enabled"] == 1.0 and prm_.DEFAULT_PARAMS["lightning_enabled"] == 0.0,
+          "defauts : Strobe allume, Lightning eteint (comme l'ancien strobe_kind = strobe) ; strobe_kind n'est plus un reglage")
+    pairs = {}
+    for label, saved in (("foudre", {"strobe_kind": "foudre"}), ("strobe", {"strobe_kind": "strobe"}), ("rien", {}), ("inconnu", {"strobe_kind": "x"}),
+                         ("deux", {"strobe_enabled": 1.0, "lightning_enabled": 1.0}), ("nouveau gagne", {"strobe_kind": "foudre", "strobe_enabled": 1.0, "lightning_enabled": 0.0})):
+        got = prm_.coerce_params(saved)
+        pairs[label] = (got["strobe_enabled"], got["lightning_enabled"])
+    check(pairs == {"foudre": (0.0, 1.0), "strobe": (1.0, 0.0), "rien": (1.0, 0.0), "inconnu": (1.0, 0.0), "deux": (1.0, 1.0), "nouveau gagne": (1.0, 0.0)},
+          "migration : un ancien strobe_kind = foudre / strobe rend la meme image (Lightning seul / Strobe seul) ; les nouveaux reglages priment", str(pairs))
+    saved = {"strobe_kind": "foudre"}
+    prm_.coerce_params(saved)
+    check(saved == {"strobe_kind": "foudre"}, "migration : le dictionnaire de l'appelant n'est pas modifie")
+    table = {}
+    for s_, l_ in ((1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (0.0, 0.0)):
+        p_ = {"strobe_enabled": s_, "lightning_enabled": l_}
+        table[(s_, l_)] = (ct_.strobe_flash_on(p_), ct_.lightning_on(p_), ct_.lightning_via_strobe(p_))
+    check(table == {(1.0, 0.0): (True, False, False), (0.0, 1.0): (False, True, True), (1.0, 1.0): (True, True, False), (0.0, 0.0): (False, False, False)},
+          "qui pilote quoi : Strobe seul = flash ; Lightning seul = decharges sur le strobe (ancien mode Foudre) ; les deux = flash ET Lightning sur les kicks seulement ; aucun = rien", str(table))
+    base = {"holo_on": 0.0, "foudre_style": "bloom"}
+    extra = sf_.FOUDRE_STYLE_EXTRA_MS.get("bloom", 0.0)
+    cost = {k: sf_.effects_cost(dict(base, strobe_enabled=s_, lightning_enabled=l_)) for k, (s_, l_) in
+            {"strobe": (1.0, 0.0), "lightning": (0.0, 1.0), "deux": (1.0, 1.0), "aucun": (0.0, 0.0)}.items()}
+    check(extra > 0.0 and cost["strobe"] == 0.0 and cost["aucun"] == 0.0 and abs(cost["lightning"] - extra) < 1e-9 and abs(cost["deux"] - extra) < 1e-9,
+          "securite GPU : le cout du style de Lightning compte quand il est allume, seul ou avec le Strobe", str(cost))
+    pp = prm_.coerce_params({})
+    rfx_.set_fx(pp, "lightning", True)
+    on_ = (pp["strobe_enabled"], pp["lightning_enabled"], rfx_.fx_states(pp)["lightning"])
+    rfx_.set_fx(pp, "lightning", False)
+    off_ = (pp["strobe_enabled"], pp["lightning_enabled"], rfx_.fx_states(pp)["lightning"])
+    check(on_ == (0.0, 1.0, True) and off_ == (1.0, 0.0, False), "pad Lightning de la telecommande : comme avant (Lightning seul, ou retour au Strobe seul)", f"{on_} {off_}")
+    check("strobe_enabled" in ps_.OVERLAY_PRESET_EXCLUDED and "lightning_enabled" in ps_.OVERLAY_PRESET_EXCLUDED,
+          "les deux interrupteurs sont des reglages de salle (ni scenes ni presets)")
+
+
+def check_icone_pure() -> None:
+    """Icone et raccourci du lanceur (#465, pur) : .ico valide avec toutes les tailles, script de raccourci (essai, creation, remplacement sans doublon), portable."""
+    print("-- icone et raccourci du lanceur (pur)")
+    import subprocess
+    import tempfile
+    from PIL import Image
+    root_ = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(root_ / "tools"))
+    import make_icon as mi_
+    import build_portable as bp_
+    ico, png = root_ / "asset" / "casual-overlay.ico", root_ / "asset" / "casual-overlay-icone.png"
+    check(png.is_file() and ico.is_file(), "icone: l'image source et le .ico sont dans asset/")
+    head = ico.read_bytes()[:6] if ico.is_file() else b""
+    with Image.open(ico) as im_:
+        sizes = tuple(sorted(s[0] for s in im_.info.get("sizes", ())))
+    check(head[:4] == b"\x00\x00\x01\x00" and int.from_bytes(head[4:6], "little") == len(mi_.SIZES) and sizes == tuple(sorted(mi_.SIZES)) == (16, 24, 32, 48, 64, 128, 256),
+          "icone: .ico valide avec les sept tailles (16, 24, 32, 48, 64, 128, 256)", str(sizes))
+    with tempfile.TemporaryDirectory() as td_:
+        out_ = Path(td_) / "test.ico"
+        check(mi_.build_ico(png, out_) == (16, 24, 32, 48, 64, 128, 256), "icone: make_icon.build_ico refabrique toutes les tailles")
+    ps1 = root_ / "tools" / "creer_raccourci.ps1"
+    check(ps1.is_file() and "tools" in bp_.APP_DIRS, "raccourci: le script est dans tools/, dossier embarque par le portable (APP_DIRS)")
+    if sys.platform != "win32":
+        check(True, "raccourci: essai et creation reserves a Windows (WScript.Shell)")
+        return
+    with tempfile.TemporaryDirectory() as td_:
+        def run(*args):
+            return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ps1), "-Dossier", td_, *args],
+                                  capture_output=True, text=True, timeout=60)
+        essai = run("-Essai")
+        kv = dict(line.split("=", 1) for line in essai.stdout.splitlines() if "=" in line)
+        check(essai.returncode == 0 and kv.get("lien", "").endswith("casual-overlay.lnk") and kv.get("cible", "").endswith("start.bat")
+              and Path(kv.get("cible", "")).is_file() and kv.get("icone", "").endswith("casual-overlay.ico") and Path(kv.get("icone", "")).is_file()
+              and Path(kv.get("dossier", "")).resolve() == root_.resolve() and not list(Path(td_).glob("*.lnk")),
+              "raccourci: -Essai donne le lien, la cible (start.bat), l'icone et le dossier de travail, sans rien creer", essai.stdout[:300] + essai.stderr[:200])
+        first = run()
+        second = run()
+        links = list(Path(td_).glob("*.lnk"))
+        read = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                               f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{links[0]}') ; $s.TargetPath ; $s.WorkingDirectory ; $s.IconLocation"] if links else ["cmd", "/c", "exit 1"],
+                              capture_output=True, text=True, timeout=60)
+        target_, workdir_, icon_ = (read.stdout.strip().splitlines() + ["", "", ""])[:3]
+        check(first.returncode == 0 and second.returncode == 0 and len(links) == 1 and links[0].name == "casual-overlay.lnk"
+              and Path(target_).resolve() == (root_ / "start.bat").resolve() and Path(workdir_).resolve() == root_.resolve() and icon_.lower().startswith(str(ico).lower()),
+              "raccourci: cree sans droits administrateur (cible start.bat, dossier de travail = l'appli, icone), recree = remplace, jamais de doublon",
+              f"{first.stderr[:200]} {len(links)} {target_} {workdir_} {icon_}")
+
+
 def check_masters_auto_pure() -> None:
     """Automations des cinq masters (#378, pur) : courbes coupees par defaut, tempo et master exclus, jamais capturees ni appliquees par une scene ou un preset,
     gardees par les memoires de masters, coupees par la panique."""
@@ -15128,6 +15561,7 @@ def check_curve_gestes() -> None:
 def check_curve_formes() -> None:
     """Formes Stairs et Pulses dans la fenetre de courbe (#383) : deux menus dans la rangee SHAPE, la forme pose les points voulus, la fenetre ne change pas de taille."""
     print("fenetre de courbe : Stairs et Pulses (#383)")
+    import types as types_
     import tkinter as tk
     import tkinter.font as tkfont
     from core import curvelib as cl
@@ -15150,8 +15584,9 @@ def check_curve_formes() -> None:
         down = list(st["points"])
         menus["pulses"].invoke(3)
         pulse = list(st["points"])
-        check(up == cl.stairs_points(n0, 4, False) and down == cl.stairs_points(n0, 4, True) and pulse == cl.pulses_points(n0, 4, 0.25),
-              "choisir une entree pose exactement les points de la forme, sur le nombre de points actuel", f"{n0} points")
+        n_p = cl.pulse_point_count(4, n0)
+        check(up == cl.stairs_points(n0, 4, False) and down == cl.stairs_points(n0, 4, True) and pulse == cl.pulses_points(n_p, 4, 0.25) and n_p >= 100,
+              "choisir une entree pose exactement les points de la forme (Stairs : sur le nombre de points actuel ; Pulses : assez de points pour un front net)", f"{n0} -> {n_p} points")
         check(all(0.0 <= v <= 1.0 for v in pulse) and bool(st["enabled"].get()) == enabled0 and win.gesture() == gesture0,
               "la forme ne change ni l'interrupteur de l'automation ni le geste, les points restent dans 0..1")
         for n_ in (24, 48):
@@ -15161,8 +15596,8 @@ def check_curve_formes() -> None:
             a_ = list(st["points"])
             menus["pulses"].invoke(5)
             b_ = list(st["points"])
-            check(len(a_) == n_ and a_ == cl.stairs_points(n_, 8, False) and len(b_) == n_ and b_ == cl.pulses_points(n_, 8, 0.25),
-                  f"{n_} points : les deux formes suivent le nombre de points", f"{len(a_)} / {len(b_)}")
+            check(len(a_) == n_ and a_ == cl.stairs_points(n_, 8, False) and len(b_) == cl.pulse_point_count(8, n_) and b_ == cl.pulses_points(len(b_), 8, 0.25),
+                  f"{n_} points : Stairs suit le nombre de points, Pulses en prend assez pour un front net", f"{len(a_)} / {len(b_)}")
         check((win.win.winfo_reqwidth(), win.win.winfo_reqheight()) == size0, "la fenetre garde sa taille (aucune rangee de plus, rien ne bouge)",
               str((size0, (win.win.winfo_reqwidth(), win.win.winfo_reqheight()))))
         bad = []
@@ -15184,7 +15619,70 @@ def check_curve_formes() -> None:
         saved = mgr.capture()["bg_rd_void"]["points"]
         st["points"] = [0.5] * len(st["points"])
         mgr.apply({"bg_rd_void": dict(mgr.capture()["bg_rd_void"], points=saved)})
-        check(len(saved) == 48 and list(st["points"]) == b_, "la forme se sauve et se recharge avec la scene (capture / apply)", f"{len(saved)} points")
+        check(len(saved) == len(b_) and list(st["points"]) == b_, "la forme se sauve et se recharge avec la scene (capture / apply)", f"{len(saved)} points")
+        # creneaux nets et points independants (#479) : un point deplace n'en modifie aucun autre, en Free loop comme en Bars loop
+        indep = {}
+        for g_ in ("sec", "bars"):
+            win.set_gesture(g_)
+            menus["pulses"].invoke(1)
+            root.update()
+            pts0 = list(st["points"])
+            n_i = len(pts0)
+            k_ = n_i // 3
+            for cand in range(k_, n_i):                                   # un point sur un plateau haut, loin d'un front
+                if pts0[cand] > 0.5 and pts0[cand - 1] > 0.5 and pts0[(cand + 1) % n_i] > 0.5:
+                    k_ = cand
+                    break
+            x_ = win.x_of(k_, n_i, win._loop())
+            win.on_press(types_.SimpleNamespace(x=x_, y=win.y_of(0.2), state=0))
+            win.on_release()
+            changed = [i for i, (a_, b2_) in enumerate(zip(pts0, st["points"])) if abs(a_ - b2_) > 1e-9]
+            indep[g_] = (n_i >= 100, changed == [k_], abs(st["points"][k_] - 0.2) < 0.06)
+        check(all(v == (True, True, True) for v in indep.values()),
+              "Pulses : au moins 100 points, un point deplace n'en modifie aucun autre (Free loop et Bars loop)", str(indep))
+        # curseur Cycle (#476) : la duree par defaut de l'automation est a mi-course, le double-clic y revient, une duree hors plage reste representable
+        from core import automation as au_
+        dflt = float(au_.AUTOMATION_SPECS["bg_rd_void"][4])
+        st["period"].set(dflt)
+        root.update()
+        mid = float(win.speed_pos.get())
+        win.speed_pos.set(900.0)
+        root.update()
+        fast = float(st["period"].get())
+        fader = [w for w in win.speed_value.master.winfo_children() if type(w).__name__ == "FaderScale"][0]
+        fader.on_double(types_.SimpleNamespace(x=40, y=6))
+        root.update()
+        back = float(st["period"].get())
+        st["period"].set(dflt * 50)
+        root.update()
+        check(abs(mid - 500.0) <= 5.0 and fast < dflt and abs(back - dflt) <= dflt * 0.02 and abs(float(st["period"].get()) - dflt * 50) < 1e-9
+              and float(win.speed_pos.get()) < 500.0,
+              "curseur Cycle : la duree par defaut est a mi-course, le double-clic y revient, une longue duree reste affichee telle quelle",
+              f"mi-course {mid:.1f}, rapide {fast:.2f} s, retour {back:.2f} s (defaut {dflt:g} s)")
+        # traits rouges aux debuts de mesure en Bars loop (#478) : N mesures = N + 1 traits (bornes comprises), aucun dans les autres gestes
+        import theme as th_
+
+        def red_lines():
+            cv_ = win.canvas
+            return [i for i in cv_.find_withtag("bar_line") if cv_.itemcget(i, "fill") == th_.BAR_LINE]
+        counts = {}
+        for g_ in ("sec", "bars", "gate"):
+            win.set_gesture(g_)
+            if g_ == "bars":
+                win.set_loop(2.0)
+            win.redraw()
+            root.update()
+            counts[g_] = len(red_lines())
+        win.set_gesture("bars")
+        win.set_loop(4.0)
+        win.redraw()
+        counts["bars4"] = len(red_lines())
+        beats_ = [i for i in win.canvas.find_all() if win.canvas.type(i) == "line" and "bar_line" not in win.canvas.gettags(i)
+                  and win.canvas.itemcget(i, "fill") not in (th_.BAR_LINE,)]
+        check(counts["sec"] == 0 and counts["gate"] == 0 and counts["bars"] == 3 and counts["bars4"] == 5 and len(beats_) >= 16
+              and th_.BAR_LINE.lower() != "#d92b2b",
+              "Bars loop : un trait rouge a chaque debut de mesure (N + 1), les temps restent des traits fins neutres, aucun rouge en Free loop ni Phrase hit",
+              str(counts))
         win.win.destroy()
     finally:
         _curve_cleanup(tk, root)
@@ -18852,10 +19350,10 @@ def check_foudre_styles() -> None:
     check(sum(1 for q in lw.parent if q == -1) == 24 and sum(1 for q in l1.parent if q == -1) == 1,
           "wrap: une racine du reseau par point du contour ; sans racines (autres styles) une seule racine au centre comme avant")
     from core import safety
-    c_ = {s: safety.effects_cost({"strobe_kind": "foudre", "foudre_style": s}) for s in fs.VALUES}
+    c_ = {s: safety.effects_cost({**FOUDRE_ONLY, "foudre_style": s}) for s in fs.VALUES}
     check(all(c_[s] > 0.0 for s in fs.VALUES) and c_["classic"] == min(c_.values()) and c_["wrap"] == max(c_.values())
-          and safety.effects_cost({"strobe_kind": "strobe", "foudre_style": "wrap"}) == 0.0 and safety.effects_cost({"foudre_style": "wrap"}) == 0.0
-          and abs(safety.effects_cost({"strobe_kind": "foudre", "foudre_style": "wrap"}, (1280, 720)) - c_["wrap"] * 1280 * 720 / (1920 * 1080)) < 1e-9,
+          and safety.effects_cost({**STROBE_ONLY, "foudre_style": "wrap"}) == 0.0 and safety.effects_cost({"foudre_style": "wrap"}) == 0.0
+          and abs(safety.effects_cost({**FOUDRE_ONLY, "foudre_style": "wrap"}, (1280, 720)) - c_["wrap"] * 1280 * 720 / (1920 * 1080)) < 1e-9,
           "securite GPU: un style de foudre compte son surcout (Classic le plus petit, Wrap le plus cher ; pleine resolution depuis #413) seulement en mode Foudre, proportionnel a la taille de rendu", str(c_))
     icons = [(Path(__file__).resolve().parent.parent / fs.ICON_DIR / f"{s}.png") for s in fs.VALUES]
     check(all(i.is_file() for i in icons), "foudre styles: une vignette par style dans asset/foudre_styles", str([i.name for i in icons if not i.is_file()]))
@@ -18899,27 +19397,27 @@ def check_foudre_render() -> None:
     size = (640, 360)
     yy, xx = np.mgrid[0:size[1], 0:size[0]]
     rad = np.hypot((xx - size[0] / 2) / size[1], (yy - size[1] / 2) / size[1])
-    ref = frame(gl.Renderer(ctx, size, None), size, dict(base, strobe_kind="strobe"), 8)
+    ref = frame(gl.Renderer(ctx, size, None), size, dict(base, **STROBE_ONLY), 8)
     check(ref.max() == 0, "foudre: reference sans foudre = fond noir")
     rr = gl.Renderer(ctx, size, None)
-    empty = frame(rr, size, dict(base, strobe_kind="foudre"), 8)
+    empty = frame(rr, size, dict(base, **FOUDRE_ONLY), 8)
     check(abs(empty - ref).max() == 0, "foudre: mode Foudre sans reseau = image inchangee")
     rr = gl.Renderer(ctx, size, None)
     push(rr)
-    img = frame(rr, size, dict(base, strobe_kind="foudre"), 12)
+    img = frame(rr, size, dict(base, **FOUDRE_ONLY), 12)
     add = img.sum(axis=2)
     check(lit(img) > 600 and add[rad < 0.1].mean() > add[(rad > 0.40) & (rad < 0.50)].mean(),
           "foudre: apres un kick un reseau dense s'allume, le centre est plus lumineux que la peripherie", f"{lit(img)}")
     check((img.min(axis=2) > 250).mean() < 0.02, "foudre: aucun flash plein ecran (moins de 2 % de pixels blancs)")
     rs = gl.Renderer(ctx, size, None)
     push(rs)
-    still = frame(rs, size, dict(base, strobe_kind="strobe"), 9)
+    still = frame(rs, size, dict(base, **STROBE_ONLY), 9)
     check(abs(still - ref).max() == 0, "foudre: en mode Strobe, un reseau en cours ne s'affiche pas")
     sums = {}
     for col in ("#ff0000", "#00ff00"):
         rc = gl.Renderer(ctx, size, None)
         push(rc)
-        im = frame(rc, size, dict(base, strobe_kind="foudre", foudre_color=col), 9)
+        im = frame(rc, size, dict(base, **FOUDRE_ONLY, foudre_color=col), 9)
         sums[col] = im.reshape(-1, 3).sum(axis=0)
     check(sums["#ff0000"][0] > 1.2 * sums["#ff0000"][1] and sums["#00ff00"][1] > 1.2 * sums["#00ff00"][0],
           "foudre: le halo prend la couleur choisie (coeur blanc)", f"{sums}")
@@ -18928,11 +19426,11 @@ def check_foudre_render() -> None:
     counts = []
     for _k in range(5):
         push(rd)
-        counts.append(lit(frame(rd, size, dict(base, strobe_kind="foudre"), 10)))
+        counts.append(lit(frame(rd, size, dict(base, **FOUDRE_ONLY), 10)))
     check(counts[4] > 2 * counts[0] and all(counts[i + 1] >= 0.9 * counts[i] for i in range(4)), "foudre: de plus en plus de lumiere a chaque kick", f"{counts}")
     # ---- pouls : une bande lumineuse part du centre et gagne la peripherie
     rp = gl.Renderer(ctx, size, None)
-    pp = dict(base, strobe_kind="foudre")
+    pp = dict(base, **FOUDRE_ONLY)
     for _k in range(6):
         push(rp)
         frame(rp, size, pp, 10)
@@ -18959,9 +19457,9 @@ def check_foudre_render() -> None:
     # ---- le logo n'est jamais assombri
     logo = np.zeros((64, 64, 4), dtype=np.uint8)
     logo[:] = (200, 0, 0, 255)
-    p_logo = dict(base, strobe_kind="foudre", logo_x=0.5, logo_y=0.5)
+    p_logo = dict(base, **FOUDRE_ONLY, logo_x=0.5, logo_y=0.5)
     r0 = gl.Renderer(ctx, size, logo)
-    base_logo = frame(r0, size, dict(p_logo, strobe_kind="strobe"), 9)
+    base_logo = frame(r0, size, dict(p_logo, **STROBE_ONLY), 9)
     r1 = gl.Renderer(ctx, size, logo)
     push(r1)
     with_bolt = frame(r1, size, p_logo, 9)
@@ -18974,7 +19472,7 @@ def check_foudre_render() -> None:
     ok = True
     try:
         for sz in ((640, 360), (320, 180), (640, 360), (360, 640), (800, 200)):
-            im = frame(rz, sz, dict(base, strobe_kind="foudre"), 4)
+            im = frame(rz, sz, dict(base, **FOUDRE_ONLY), 4)
             ok = ok and lit(im) > 20 and bool(np.isfinite(im).all())
     except Exception as exc:
         ok = False
@@ -19006,7 +19504,7 @@ def check_foudre_render() -> None:
         return rr, read_target(ctx, fbo, sz).astype(int), whites, grabbed
 
     segs = lambda rr_: rr_.bolt.stats()["segments"]
-    fp = dict(base, strobe_kind="foudre", auto_phase=1.0)
+    fp = dict(base, **FOUDRE_ONLY, auto_phase=1.0)
     rr, im, wh, gr = drive(fp, frames=110, phase="peak", grab=(60, 100))
     n_peak = segs(rr)
     check(n_peak > 400 and wh < 0.02, "foudre: au pic le reseau est dense, pas de blanc plein ecran", f"{n_peak} {wh:.3f}")
@@ -19018,7 +19516,7 @@ def check_foudre_render() -> None:
     rr, _im, _, _ = drive(dict(fp, auto_phase=0.0), frames=110, phase="peak")
     check(segs(rr) == n_groove, "foudre: Phases auto coupees = plafond moyen (comme le groove)", f"{segs(rr)} {n_groove}")
     check(drive(dict(fp, react_master=0.0), phase="peak")[0].bolt.empty, "foudre: reactivite a 0 = les kicks ne declenchent rien")
-    rr, im, _, _ = drive(dict(fp, strobe_kind="strobe"), phase="peak")
+    rr, im, _, _ = drive(dict(fp, **STROBE_ONLY), phase="peak")
     check(rr.bolt.empty and im.max() == 0, "strobe: les memes kicks ne declenchent rien en mode Strobe")
     rr, _im, _, _ = drive(dict(fp, strobe_hits=1), beats=lambda i: 0, frames=12, phase="peak")
     check(not rr.bolt.empty, "foudre: un appui sur le bouton Strobe fait naitre le reseau")
@@ -19031,6 +19529,17 @@ def check_foudre_render() -> None:
     check(max((e for _r, e in rr.bolt.pulses()), default=0) >= 1.5 and not rr.bolt.empty and wh < 0.02, "foudre: un Drop lance la grande onde sans flash blanc", f"{rr.bolt.pulses()} {wh:.3f}")
     rr, im, _, _ = drive(fp, beats=lambda i: 0, frames=40, at={5: {"foudre_drop": 1}, 30: {"foudre_clear": 1}})
     check(rr.bolt.empty and im.max() == 0, "foudre: la panique vide le reseau")
+    # ---- Strobe ET Lightning allumes ensemble (#472) : le bouton et le Drop ne pilotent que le flash, Lightning ne suit que les kicks
+    both = dict(fp, strobe_enabled=1.0, lightning_enabled=1.0)
+    rr, im, _, gr = drive(dict(both, strobe_hits=1), beats=lambda i: 0, frames=12, phase="peak", grab=tuple(range(12)))
+    check(rr.bolt.empty and max(int(g.max()) for g in gr.values()) > 200, "strobe + lightning: un appui sur le bouton fait le flash blanc du Strobe, sans nourrir Lightning",
+          f"{rr.bolt.empty} {max(int(g.max()) for g in gr.values())}")
+    rr, _im, _, _ = drive(both, phase="peak")
+    check(not rr.bolt.empty, "strobe + lightning: les kicks font naitre l'arbre de Lightning, comme en Lightning seul")
+    rr, _im, _, _ = drive(both, beats=lambda i: 0, frames=8, at={5: {"foudre_drop": 1}})
+    check(rr.bolt.empty, "strobe + lightning: le Drop ne lance pas la grande decharge (il ne pilote que le flash du Strobe)")
+    rr, _im, _, _ = drive(dict(fp, strobe_enabled=0.0, lightning_enabled=0.0), phase="peak")
+    check(rr.bolt.empty, "strobe et lightning eteints : rien ne nait, meme sous kicks")
     rr, _im, _, _ = drive(fp, beats=lambda i: 0 if i < 5 else 50, frames=12, phase="peak")
     check(rr.bolt.stats()["pushes"] == 1, "foudre: une rafale de 50 kicks en une image = une seule poussee", f"{rr.bolt.stats()['pushes']}")
     rr, im, _, _ = drive(dict(fp, tempo=0.0), phase="peak")
@@ -19044,11 +19553,11 @@ def check_foudre_render() -> None:
         ok = ok and segs(rr) <= 2400 and all(bool(np.isfinite(v)) for s_ in rr.bolt.segments() for v in s_)
     check(ok, "foudre: des images tres espacees (fenetre gelee) ne donnent ni saut ni valeur infinie")
     rr, _im, _, _ = drive(fp, phase="peak")
-    ps = dict(fp, strobe_kind="strobe")
+    ps = dict(fp, **STROBE_ONLY)
     for i in range(170):
         rr.draw(fbo, size, dict(quiet, beats=7), ps, 3.3 + 0.05 * i)
     check(rr.bolt.empty, "foudre: repasser en mode Strobe laisse le reseau s'eteindre seul (8 s au plus)")
-    rr, im, _, _ = drive(fp, beats=lambda i: min(i // 10, 6), frames=80, phase="peak", at={62: {"strobe_kind": "strobe", "foudre_clear": 1}, 68: {"strobe_kind": "foudre"}})
+    rr, im, _, _ = drive(fp, beats=lambda i: min(i // 10, 6), frames=80, phase="peak", at={62: {**STROBE_ONLY, "foudre_clear": 1}, 68: {**FOUDRE_ONLY}})
     check(rr.bolt.empty and im.max() == 0, "foudre: la panique donnee en mode Strobe vide aussi le reseau (rien ne reapparait au retour)")
     rr, im, _, _ = drive(dict(fp, strobe_on=1.0, strobe_mode="manual", comp_trail=0.97), beats=lambda i: 0, frames=80)
     check(im.max() <= 231, "foudre: avec une trainee forte la lumiere ne tend jamais vers le blanc (plafond 0,9)", f"{im.max()}")
@@ -19059,7 +19568,7 @@ def check_foudre_render() -> None:
 
     def styled(style, n=14, kicks=3, state=None, **extra):
         rr_ = gl.Renderer(ctx, size, None)
-        pp_ = dict(dict(base, strobe_kind="foudre", foudre_style=style), **extra)
+        pp_ = dict(dict(base, **FOUDRE_ONLY, foudre_style=style), **extra)
         fbo_ = fbo_for(size)
         st_ = state if state is not None else quiet
         img_ = None
@@ -19115,7 +19624,7 @@ def check_foudre_render() -> None:
     light = dict(bg_master=1.0, bg_palette="classic", bg_mode="pattern", bg_hue=0.0)
     for s_ in new_styles:
         rl_, il_, pl_ = styled(s_, n=14, kicks=3, **light)
-        rb_, ib_, _ = styled(s_, n=14, kicks=3, **dict(light, strobe_kind="strobe"))
+        rb_, ib_, _ = styled(s_, n=14, kicks=3, **dict(light, **STROBE_ONLY))
         check(abs(il_ - ib_).mean() > 0.8, f"foudre {s_}: sur un fond lumineux le visuel se voit encore (ecart moyen avec le fond seul)", f"{abs(il_ - ib_).mean():.2f}")
     # ---- panique et autres modes : tous les styles s'effacent, rien ne s'affiche hors du mode Foudre
     for s_ in new_styles:
@@ -19125,7 +19634,7 @@ def check_foudre_render() -> None:
         rr_.draw(fbo_, size, quiet, pp_, clock[id(rr_)] + 0.10)
         after = read_target(ctx, fbo_, size).astype(int)
         check(rr_.bolt.empty and rr_.mandala.empty and after.max() == 0, f"foudre {s_}: la panique efface le style (graphe, arbre et image)", f"{after.max()}")
-        rs_, _im2, _pp2 = styled(s_, n=10, kicks=3, strobe_kind="strobe")
+        rs_, _im2, _pp2 = styled(s_, n=10, kicks=3, **STROBE_ONLY)
         check(abs(_im2 - ref).max() == 0, f"foudre {s_}: en mode Strobe rien n'est dessine")
 
 
@@ -21865,19 +22374,19 @@ def check_foudre_pure() -> None:
     from core import params_schema as ps
     from core.controls import panic
     by_key = {p.key: p for p in ps.TABLE}
-    want = {"strobe_kind": "strobe", "foudre_amount": 0.7, "foudre_reach": 1.0, "foudre_color": "#3a7bff", "foudre_drop": 0, "foudre_clear": 0}
+    want = {**STROBE_ONLY, "foudre_amount": 0.7, "foudre_reach": 1.0, "foudre_color": "#3a7bff", "foudre_drop": 0, "foudre_clear": 0}
     check(all(k in by_key and by_key[k].default == v for k, v in want.items())
-          and by_key["strobe_kind"].choices == ("strobe", "foudre")
+          and "strobe_kind" not in by_key and (by_key["strobe_enabled"].lo, by_key["strobe_enabled"].hi) == (0.0, 1.0)
           and (by_key["foudre_amount"].lo, by_key["foudre_amount"].hi) == (0.0, 1.5) and (by_key["foudre_reach"].lo, by_key["foudre_reach"].hi) == (0.4, 1.5),
-          "reglages: strobe_kind, foudre_amount / reach / color et leurs defauts dans le schema")
+          "reglages: strobe_enabled / lightning_enabled, foudre_amount / reach / color et leurs defauts dans le schema")
     check(all(k in ps.ROOM_KEYS and k in ps.OVERLAY_PRESET_EXCLUDED for k in want) and all(k in ps.TRANSIENT_KEYS for k in ("foudre_drop", "foudre_clear"))
-          and not any(k in ps.TRANSIENT_KEYS for k in ("strobe_kind", "foudre_amount", "foudre_reach", "foudre_color")),
+          and not any(k in ps.TRANSIENT_KEYS for k in ("strobe_enabled", "lightning_enabled", "foudre_amount", "foudre_reach", "foudre_color")),
           "reglages: reglages de salle (ni presets ni scenes), compteurs d'etat seulement pour foudre_drop / foudre_clear")
-    check(ps.validate("foudre_amount", 9.0) == (True, 1.5) and ps.validate("foudre_reach", 0.0) == (True, 0.4) and ps.validate("strobe_kind", "plasma") == (False, None),
+    check(ps.validate("foudre_amount", 9.0) == (True, 1.5) and ps.validate("foudre_reach", 0.0) == (True, 0.4) and ps.validate("strobe_enabled", 9.0) == (True, 1.0),
           "reglages: valeurs hors plage ramenees, enum inconnu refuse")
-    pp = {"strobe_kind": "foudre", "foudre_clear": 3}
+    pp = {**FOUDRE_ONLY, "foudre_clear": 3}
     panic(pp)
-    check(pp["foudre_clear"] == 4 and pp["strobe_kind"] == "foudre", "panique: vide la foudre (compteur +1) sans changer strobe_kind")
+    check(pp["foudre_clear"] == 4 and (pp["strobe_enabled"], pp["lightning_enabled"]) == (0.0, 1.0), "panique: vide la foudre (compteur +1) sans changer les interrupteurs Strobe / Lightning")
 
 
 def _in_range(p, value) -> bool:
@@ -22638,6 +23147,36 @@ def check_sphere_mode() -> None:
               f"{any_button and any_button.winfo_rooty()} / {refresh and refresh.winfo_rooty() + refresh.winfo_height()}")
     finally:
         root.destroy()
+    # #474 : dans la fenetre de l'hote (panneau habille par le skin, options de l'hote), les curseurs du panneau de droite de Sphere (Inclinaison,
+    # Rotation et les autres) commencent a la meme abscisse et ont la meme longueur
+    root2 = tk.Tk()
+    try:
+        import skin as _skin474
+        _skin474.install()
+        host474 = tk.Frame(root2)
+        host474.pack()
+        ctl2 = mod.build_gui(mod.parse_args(["--gui"]), (1280, 720), {}, threading.Event(), threading.Event(), parent=host474, **gl_gui.PANEL_OPTIONS)
+        gl_gui.tidy_mode_gui(host474, "sphere", ctl2.widgets)
+        _skin474.apply(host474)
+        root2.update()
+        right = [ctl2.widgets[k] for k in ("bands", "detail", "db_range", "tilt", "spin", "line_width", "point_size") if k in ctl2.widgets]
+        xs_ = {w_.winfo_rootx() for w_ in right}
+        ws_ = {w_.winfo_width() for w_ in right}
+        # et le libelle de chaque ligne est a la hauteur de son curseur (un curseur automatisable est plus haut : le libelle ne doit pas flotter)
+        def walk474(w_):
+            yield w_
+            for ch_ in w_.winfo_children():
+                yield from walk474(ch_)
+        dy_ = []
+        for key_, lab_ in (("bands", "Bandes"), ("detail", "Finesse du maillage"), ("db_range", "Dynamique (dB)"), ("tilt", "Inclinaison (deg)"), ("spin", "Rotation (deg/s)")):
+            lab_w = next((w_ for w_ in walk474(host474) if w_.winfo_class() == "Label" and str(w_.cget("text")).startswith(lab_)), None)
+            sc_ = ctl2.widgets.get(key_)
+            if lab_w is not None and sc_ is not None:
+                dy_.append(abs((lab_w.winfo_rooty() + lab_w.winfo_height() / 2) - (sc_.winfo_rooty() + sc_.winfo_height() / 2)))
+        check(len(right) == 7 and max(xs_) - min(xs_) <= 1 and max(ws_) - min(ws_) <= 1 and len(dy_) == 5 and max(dy_) <= 3,
+              "sphere (#474) : Inclinaison, Rotation et les autres curseurs du panneau de droite sont alignes (meme abscisse, meme longueur, libelle a la hauteur du curseur)", f"{sorted(xs_)} {sorted(ws_)} {[round(d_) for d_ in dy_]}")
+    finally:
+        root2.destroy()
 
 
 # Verifications de taille / mise en page de la fenetre : elles dependent de l'etat de l'ecran (fenetre deja deplacee, focus, minuteurs de Tk) et
@@ -22687,7 +23226,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -22700,9 +23239,9 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -23900,6 +24439,22 @@ def check_curve_shapes_pure() -> None:
     check(ok, "Pulses : toujours 2 niveaux dans chaque creneau (jamais une ligne plate), valeurs dans 0..1, nombre de points respecte")
     check(edges(cl.pulses_points(48, 8, 0.25)) == 8 and edges(cl.pulses_points(12, 99, 0.5)) == 6, "Pulses : le nombre de creneaux est plafonne a la moitie des points")
     check(ui_("curve.stairs") == "Stairs" and ui_("curve.pulses") == "Pulses", "libelles anglais : Stairs et Pulses")
+    # vrais creneaux (#479) : front d'au plus 1 % du tour, plateaux plats, au moins 4 points par creneau, un front montant et un descendant par creneau
+    bad = []
+    for p_, d_ in ((2, 0.5), (4, 0.5), (8, 0.5), (4, 0.25), (4, 0.75), (8, 0.25)):
+        for cur in (2, 12, 48, 128):
+            n_ = cl.pulse_point_count(p_, cur)
+            v_ = cl.pulses_points(n_, p_, d_)
+            rises = sum(1 for k in range(n_) if v_[k - 1] < 0.5 <= v_[k])             # k = 0 compare au dernier point : la courbe boucle
+            falls = sum(1 for k in range(n_) if v_[k - 1] >= 0.5 > v_[k])
+            front = 1.0 / n_                                                           # un front = un intervalle entre deux points voisins
+            highs = sum(1 for x in v_ if x >= 0.5) / n_
+            if not (n_ >= max(cur, 4 * p_) and n_ <= 128 and front <= 0.01 + 1e-9 and set(v_) <= {0.0, 1.0} and rises == p_ and falls == p_
+                    and n_ // p_ >= 4 and abs(highs - d_) <= 1.5 / (n_ / p_) + 0.01):
+                bad.append((p_, d_, cur, n_, rises, falls, round(highs, 3)))
+    check(not bad, "Pulses : de vrais creneaux (front <= 1 % du tour, plateaux plats, un front montant et un descendant par creneau, rapport cyclique respecte)", str(bad[:3]))
+    check(cl.pulse_point_count(4, 128) == 128 and cl.pulse_point_count(8, 12) >= 100 and cl.pulse_point_count(1, 2) >= 100,
+          "Pulses : le nombre de points ne baisse jamais (au moins 100 pour un front d'1 %, 128 au plus)")
 
 
 def check_curvelib_pure() -> None:

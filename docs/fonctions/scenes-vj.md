@@ -298,6 +298,14 @@ Symetrie auto : types permis et moment du changement (#325). Deux reglages de sa
 
 Voyant du BPM de l'onglet Masters : largeur fixe (BPM_LABEL_W = 30 caracteres, le plus long texte : « 120 BPM auto  1 auto (reprise) »). Avec une largeur au contenu, passer de « -- BPM » a « 120 BPM auto » agrandissait la colonne et decalait tout l'onglet ; regle : un texte qui varie a une largeur fixe. Test : « le voyant du BPM garde la meme largeur ».
 
+## Nom du set affiche une fois (#397)
+
+Le nom du set courant n'apparait qu'**une fois** : dans le bouton « SET  nom » de la barre des scenes (qui est aussi le menu des sets ; nom coupe a 12 caracteres, infobulle = nom complet et nombre de scenes). L'en-tete du panneau etendu ne le repete plus ; le mode scene plein ecran (`gui_stage.py`) garde son titre « SET nom » (la barre n'y est pas visible). Test « nom du set (#397) ».
+
+## Message d'Annuler / Retablir toujours visible (#464)
+
+Les boutons Annuler / Retablir du pied de liste (et Ctrl+Z / Ctrl+Y) defont bien l'ajout, le +, le +5, le retrait, le deplacement et la duree (test avec les vrais boutons, `check_gui`). Le defaut etait le **retour** : le message « Annule : ... » est pose avant que la liste soit reconstruite, et les widgets neufs passaient par-dessus le bandeau (`scene_msg_label`), qui restait cache : le clic semblait muet. `show_scene_msg` remet maintenant le bandeau au premier plan une fois la reconstruction faite (`after_idle`), pour tous les messages de scene. Le test verifie que le bandeau est le dernier de ses freres apres chaque clic.
+
 ## Largeur de la bibliotheque (#344)
 
 - Une **poignee verticale (6 px, curseur double fleche)** sur le bord droit de la colonne Bibliotheque : glisser elargit / retrecit (180 a 700 px). La liste du set garde **au moins 320 px** : le maximum est borne par la place reellement disponible (bibliotheque + liste, au moment de l'appui) ; au chargement, par la largeur de la fenetre moins l'espace de controle global.

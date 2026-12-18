@@ -43,7 +43,7 @@ def install(c):
         for band in parent.grid_slaves(row=parent.grid_size()[1] - 1):
             band.grid_configure(pady=(2, 1))      # #448 : le bandeau ne reserve plus 11 px de marge autour de lui dans une barre de presets
         name_var = tk.StringVar(value="default")
-        msg = tk.StringVar(value=hint)
+        msg = tk.StringVar(value="")                # #470 : plus de ligne d'info au repos (la ligne reste, vide : de l'air) ; le texte d'aide est l'infobulle du menu
         mod_var = tk.StringVar(value="")
         filter_var = tk.StringVar(value="")
         base = {"snap": None}                      # etat que donnerait le preset choisi : sert a dire « modifie »
@@ -53,6 +53,8 @@ def install(c):
         menu_widget = tk.OptionMenu(load_row, name_var, "")
         a2w.style_option_menu(menu_widget)
         menu_widget.pack(side="left")
+        menu_widget._tip_text = hint
+        Tooltip(menu_widget, hint)
         fav_btn = tk.Button(load_row, text="\u2606", width=2)
         fav_btn.pack(side="left", padx=(4, 0))
         Tooltip(fav_btn, "Favori : les favoris sont en tete du menu.")
@@ -233,18 +235,17 @@ def install(c):
         ren_btn.pack(side="left", padx=(6, 0))
         Tooltip(ren_btn, "Change le nom du preset, ou le range dans un dossier (dossier/nom). Les scenes qui le citent suivent.")
 
-        find_row = tk.Frame(parent)         # #448 : « Chercher » et « Sauvegarder sous » partagent UNE ligne (avant : deux lignes)
-        find_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=1)
-        tk.Label(find_row, text="Chercher").pack(side="left", padx=(0, 4))
-        find_entry = tk.Entry(find_row, textvariable=filter_var, width=9)
+        tk.Label(load_row, text="Filtre").pack(side="left", padx=(10, 4))             # #470 : « Filtre » (ex « Chercher »), a droite de l'icone Renommer, sur la ligne du menu
+        find_entry = tk.Entry(load_row, textvariable=filter_var, width=7)
         find_entry.pack(side="left")
         Tooltip(find_entry, "Filtre le menu par nom. Un nom `dossier/preset` range le preset dans un dossier du menu.")
         filter_var.trace_add("write", lambda *_: refresh_menu())
 
-        save_row = find_row
-        tk.Label(save_row, text="Sauvegarder sous").pack(side="left", padx=(10, 4))
+        save_row = tk.Frame(parent)         # « Sauvegarder sous » seul sur sa ligne (#470)
+        save_row.grid(row=z.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=1)
+        tk.Label(save_row, text="Sauvegarder sous").pack(side="left", padx=(0, 10))
         save_name_var = tk.StringVar(value="")
-        save_entry = tk.Entry(save_row, textvariable=save_name_var, width=9)
+        save_entry = tk.Entry(save_row, textvariable=save_name_var, width=14)
         save_entry.pack(side="left")
         Tooltip(save_entry, "Un nom `dossier/preset` range le preset dans un dossier (un seul niveau).")
 

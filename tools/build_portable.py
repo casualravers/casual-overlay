@@ -44,6 +44,7 @@ Rien a installer : Python, ffmpeg et audio2wave sont dans ce dossier.
 Verifier ce PC :   start.bat --diagnostic
    -> dit clairement ce qui manque (ffmpeg, OpenGL 3.3, micro...) et comment y remedier.
 Sans micro ni ffmpeg : start.bat --synthetic --no-fullscreen
+Raccourci sur le Bureau (avec l'icone) : powershell -ExecutionPolicy Bypass -File tools\\creer_raccourci.ps1
 
 Tes scenes, sets et presets sont ranges dans le dossier de l'utilisateur (.audio2wave), pas dans ce dossier :
 on peut remplacer ce dossier par une version plus recente sans rien perdre.

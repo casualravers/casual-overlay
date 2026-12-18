@@ -163,7 +163,7 @@ TEXT_ICONS = {
     "supprimer": "trash", "restaurer": "undo", "revenir": "undo", "annuler": "close", "aucun": "close", "aucune": "close", "fermer": "close",
     "centrer": "crosshair", "diagnostic": "check", "plein ecran": "fullscreen", "barres debug": "bars",
     "demarrer la projection": "monitor", "arreter la projection": "monitor", "panic": "alert", "dupliquer la derniere": "copy",
-    "tirer maintenant": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "build-up": "up", "renommer": "edit", "retirer": "minus", "auto phases": "wave", "charger": "download",
+    "tirer maintenant": "dice", "auto map": "dice", "+ dossier": "folder", "tap tempo": "tap", "strobe": "bolt", "drop": "down", "build-up": "up", "renommer": "edit", "retirer": "minus", "auto phases": "wave", "charger": "download",
     "lock": "lock", "retour": "prev", "snap": "image", "ridge": "wave", "sphere": "sphere",
     # onglets, titres de partie et de section
     "background": "layers", "effets": "sparkle", "logo": "image", "logo aura": "sun", "acid melt": "drop", "cells": "grid", "noise": "zigzag",

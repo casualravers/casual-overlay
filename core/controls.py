@@ -15,6 +15,22 @@ def effective_tempo(p: dict) -> float:
     return _unit(p.get("tempo", 1.0), 0.0, 2.0) * _unit(p.get("phase_tempo", 1.0), 0.0, 2.0)
 
 
+def strobe_flash_on(p: dict) -> bool:
+    """Le strobe rend ses eclairs blancs (#472) : l'interrupteur Strobe est allume."""
+    return float(p.get("strobe_enabled", 1.0)) >= 0.5
+
+
+def lightning_on(p: dict) -> bool:
+    """Lightning est allume (#472) : seul ou avec le Strobe."""
+    return float(p.get("lightning_enabled", 0.0)) >= 0.5
+
+
+def lightning_via_strobe(p: dict) -> bool:
+    """Lightning seul (ancien mode Foudre) : les eclairs que le strobe accepte (bouton, Strobe auto, montee, drop) deviennent des decharges. Avec le Strobe
+    allume aussi, ces declencheurs ne pilotent que le flash : Lightning ne suit alors que les kicks."""
+    return lightning_on(p) and not strobe_flash_on(p)
+
+
 def strobe_press(params: dict) -> None:
     """Appui sur le strobe (bouton ou touche S) : manuel = eclairs tant que c'est maintenu ; kick / cadence = arme ou desarme."""
     params["strobe_hits"] = int(params.get("strobe_hits", 0)) + 1

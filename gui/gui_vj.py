@@ -6,7 +6,7 @@ arrivent par le contexte `c` (`install(c)`), ceux que le reste de la fenetre uti
 from __future__ import annotations
 from core.labels import label as ui_name
 
-BPM_LABEL_W = 30                       # « 120 BPM auto  1 auto (reprise) » : le plus long texte du voyant BPM (onglet Masters)
+
 # couleurs du voyant du budget GPU (#318) : vert / orange / rouge (le rouge est celui des alertes du statut, `gui_audio.ALERT_FG`)
 GPU_COLORS = {"ok": "#4cd964", "warn": "#ff9f1c", "over": "#ff5a4d"}
 from core import bestof as core_bo
@@ -18,7 +18,7 @@ from core import recording as core_rec
 from core import scenes
 from core import sessionlog
 from core import symetrie
-from core.controls import MASTER_AUTOMATION_KEYS, PANIC_CUT_AUTOMATIONS
+from core.controls import MASTER_AUTOMATION_KEYS, PANIC_CUT_AUTOMATIONS, lightning_on, lightning_via_strobe, strobe_flash_on
 from pathlib import Path
 from tkinter import colorchooser, ttk
 import audio2wave_gl as gl
@@ -31,6 +31,47 @@ import skin
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
+
+
+class FitLabel(tk.Label):
+    """Etiquette dont le texte s'adapte a la largeur QUE LUI DONNE la grille (#467) : elle ne demande qu'une largeur minime (jamais de depassement, la fenetre ne grandit pas
+    selon le texte) et raccourcit avec des points de suspension ce qui ne tient pas ; `full_text()` rend le texte entier. Meme interface que tk.Label (`configure(text=...)`)."""
+
+    def __init__(self, parent, **kw) -> None:
+        self._full = str(kw.pop("text", ""))
+        kw["width"] = 1
+        super().__init__(parent, text=self._full, **kw)
+        self._font = tkfont.Font(font=self.cget("font"))
+        self.bind("<Configure>", lambda _e: self._fit())
+
+    def full_text(self) -> str:
+        return self._full
+
+    def configure(self, cnf=None, **kw):
+        opts = dict(cnf) if isinstance(cnf, dict) else {}
+        opts.update(kw)
+        if "text" in opts:
+            self._full = str(opts.pop("text"))
+            self._fit()
+        return tk.Label.configure(self, **opts) if opts else None
+
+    config = configure
+
+    def _fit(self) -> None:
+        room = self.winfo_width() - 2 * (int(str(self.cget("bd"))) + int(str(self.cget("padx"))) + int(str(self.cget("highlightthickness"))))
+        text = self._full
+        if room > 8 and self._font.measure(text) > room:
+            lo, hi = 0, len(text)
+            while lo < hi:                          # le plus long debut qui tient avec les points de suspension
+                mid = (lo + hi + 1) // 2
+                if self._font.measure(text[:mid].rstrip() + "\u2026") <= room:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = text[:lo].rstrip() + "\u2026"
+        if str(tk.Label.cget(self, "text")) != text:
+            tk.Label.configure(self, text=text)
 
 
 ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
@@ -162,22 +203,23 @@ def install(c):
         return explain.phase_measures_text(info if (info and float(params.get("auto_phase", 1.0)) >= 0.5) else None)
 
     def strobe_line() -> str:
-        if params.get("strobe_kind") == "foudre":
+        if lightning_via_strobe(params):                          # Lightning seul : la raison est celle de l'arbre ; avec le Strobe allume, c'est celle de son dernier eclair
             return explain.foudre_info_text(s.status.get("foudre"))
         info = s.status.get("strobe_info")
         armed = float(params.get("strobe_auto", 0.0)) >= 0.5
         return explain.strobe_info_text(info[0] if info else None, time.monotonic() - info[1] if info else None, armed)
 
-    def sync_kind() -> None:
-        """Mode Foudre : ses reglages sont actifs et « Sombre » est grise ; mode Strobe : l'inverse (jamais retires : la mise en page ne bouge pas)."""
-        foudre = params.get("strobe_kind") == "foudre"
-        sec = vj_ui.get("folds", {}).get(ui_name("fx.lightning") if foudre else "Strobe")
-        if sec is not None and not sec["open"]:                  # #454 : choisir un mode ouvre sa section
+    def sync_kind(opened: str | None = None) -> None:
+        """Strobe et Lightning sont deux interrupteurs independants (#472) : les reglages d'un effet eteint sont grises (jamais retires : la mise en page ne bouge pas).
+        `opened` : l'interrupteur qu'on vient d'allumer (« strobe_enabled » / « lightning_enabled ») ouvre sa section (#454)."""
+        foudre, strobe = lightning_on(params), strobe_flash_on(params)
+        sec = vj_ui.get("folds", {}).get(ui_name("fx.lightning") if opened == "lightning_enabled" else "Strobe") if opened else None
+        if sec is not None and not sec["open"]:                  # #454 : allumer un effet ouvre sa section
             try:
                 sec["head"].invoke()
             except tk.TclError:
                 pass
-        for key, on in (("foudre_widgets", foudre), ("strobe_widgets", not foudre)):
+        for key, on in (("foudre_widgets", foudre), ("strobe_widgets", strobe)):
             for w in vj_ui.get(key, []):
                 try:
                     w.configure(state="normal" if on else "disabled")
@@ -194,7 +236,7 @@ def install(c):
             except tk.TclError:
                 vj_ui.pop("strobe", None)
         update_lock_button()
-        for key in ("text_ola_on", "text_fill_on"):               # coche a l'autre endroit (onglet Logo) ou coupee par la panique
+        for key in ("text_ola_on", "text_fill_on", "strobe_enabled", "lightning_enabled"):               # coche a l'autre endroit (onglet Logo) ou coupee par la panique
             var = vj_ui.get("vars", {}).get(key)
             if var is not None:
                 try:
@@ -211,13 +253,6 @@ def install(c):
                         text.set(want)
                 except tk.TclError:
                     pass
-        for key, (name, base) in vj_ui.get("master_names", {}).items():       # (#378) un point devant le nom d'un master qui bouge tout seul
-            try:
-                want = ("\u25cf " if automation.state[key]["enabled"].get() else "") + base
-                if name.cget("text") != want:
-                    name.configure(text=want)
-            except (tk.TclError, KeyError):
-                pass
         refresh_folds = vj_ui.get("fold_refresh")                  # (#328) le point ambre des sections repliees de l'onglet Look
         if refresh_folds is not None:
             refresh_folds()
@@ -427,7 +462,7 @@ def install(c):
         build_tick()
 
     def fire_drop() -> None:
-        """L'impact du Drop (issue #89) : un style tire au hasard par le rendu (core/drop.py : onde, coup, fracture, negatif, implosion) + une
+        """L'impact du Drop (issue #89) : un style tire au hasard par le rendu (core/drop.py : onde, fracture, negatif, implosion, mosaique, blackout) + une
         rafale d'effets ~1,5 s ; le flash blanc est dose par le style (jamais en mode Foudre, ou la grande decharge part a la place)."""
         params["drop_fx"] = int(params.get("drop_fx", 0)) + 1
         params["foudre_drop"] = int(params.get("foudre_drop", 0)) + 1              # mode Foudre : grande decharge a pleine profondeur
@@ -518,7 +553,7 @@ def install(c):
                                           readout=lambda: shown.get())
             shown.trace_add("write", lambda *_a: scale.refresh() if scale.winfo_exists() else None)      # FollowKnob et `moved` ecrivent `shown` : l'afficheur suit
             scale.grid(row=row, column=col + 1, columnspan=2, sticky="ew", padx=(0, 6))
-            if key in gl.AUTOMATION_SPECS and key not in MASTER_AUTOMATION_KEYS:          # la courbe du reglage (#377) ; celle des masters a sa fenetre (#378)
+            if key in gl.AUTOMATION_SPECS:          # la courbe du reglage (#377), masters compris (#469) : le voyant du fader remplace le point devant le nom (#378)
                 st = automation.state[key]
 
                 def flip(st=st) -> None:                  # double-clic sur l'afficheur : bascule dans les deux sens (#417) ; une automation qui demarre repart de zero
@@ -527,14 +562,16 @@ def install(c):
                         st["start"] = time.monotonic()
 
                 scale.bind_auto(st["enabled"], flip, edit=lambda k=key: automation.open_editor(k))      # voyant + clic = editeur, comme dans les parties LIVE / OVERLAY (#403, #409)
-                Tooltip(scale, tip + " Clic sur la valeur : editeur de courbe (le reglage varie tout seul en suivant sa courbe) ; double-clic : coupe ou relance l'automation.")
+                Tooltip(scale, tip + " Clic sur la valeur : editeur de courbe (le reglage varie tout seul en suivant sa courbe) ; double-clic : coupe ou relance l'automation."
+                        + (" La panique (X) la coupe." if key in MASTER_AUTOMATION_KEYS else ""))
                 auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
-            if key in MASTER_AUTOMATION_KEYS:        # (#378) le curseur suit la courbe du master, et un point devant son nom dit qu'elle tourne
-                auto_vars[key] = FollowKnob(key, var, shown, factor, dec, unit)
+            if key in MASTER_AUTOMATION_KEYS:        # (#378) le curseur suit la courbe du master ; son voyant d'automation est celui du fader (#469)
                 master_names[key] = (name, label)
+                vj_ui.setdefault("master_scales", {})[key] = scale
             name.bind("<Double-Button-1>", lambda e, v=var, d=default: v.set(d))
             Tooltip(name, tip + " Double-clic sur le nom : valeur d'origine.")
-            Tooltip(scale, tip)
+            if key not in gl.AUTOMATION_SPECS:
+                Tooltip(scale, tip)
             knobs.append((key, var, factor, dec, shown, unit))
             return name, scale
 
@@ -577,7 +614,7 @@ def install(c):
             vars_["comp_sym"] = var
             names = {value: text for text, value in SYM_MODES}
             holder = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
-            holder.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(2, 2))
+            holder.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(2, 8))      # #471 : de l'air sous la liste (6 px de plus avant les curseurs)
             tk.Label(holder, text=ui_name("fx.symmetry"), bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, width=9, anchor="w").pack(side="left")
             shown = tk.StringVar(value=names.get(var.get(), "Aucune"))
             mb = tk.Menubutton(holder, textvariable=shown, indicatoron=True, relief="flat", bd=0, padx=8, pady=2, cursor="hand2", bg=a2w.GUI_BG,
@@ -735,8 +772,9 @@ def install(c):
             Tooltip(one, "Appuie sur le premier temps de la mesure (touche virgule dans la fenetre de rendu) : le strobe auto tombe alors sur les 1 "
                          "et le VJ « en rythme » change de scene exactement sur un 1. La grille se recale seule sur les kicks et s'efface quand ils "
                          "disparaissent. Avec « Temps 1 auto », le 1 se pose aussi tout seul (reprise des kicks, drop) ; ton appui reste prioritaire.")
-            bpm = vj_ui["bpm"] = tk.Label(f, text="\u2014 BPM", width=BPM_LABEL_W, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)   # largeur fixe : \u00ab -- BPM \u00bb et \u00ab 120 BPM auto  1 auto (reprise) \u00bb ne decalent pas l'onglet
-            bpm.grid(row=3, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+            bpm = vj_ui["bpm"] = FitLabel(f, text="\u2014 BPM", anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)   # #467 : prend la largeur de sa cellule (deux colonnes), raccourcit son texte au lieu de depasser ; la largeur ne depend plus du texte
+            bpm.grid(row=3, column=3, columnspan=2, sticky="we", padx=6, pady=(3, 0))
+            Tooltip(bpm, "BPM : « 120 BPM auto » (detecte sur les kicks) ou « 120 BPM (tap) », suivi d'ou vient le 1 de la grille. Le texte est raccourci quand la place manque.")
             auto_btn = button(f, "Auto...", master_auto_window, row=3, column=5, sticky="e", padx=6, pady=(3, 0))
             auto_btn.configure(width=7)                          # largeur fixe : rien ne bouge (#378)
             vj_ui["master_auto_btn"] = auto_btn
@@ -778,14 +816,14 @@ def install(c):
 
             def fill_build(b) -> None:
                 rowb = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
-                rowb.grid(row=0, column=0, columnspan=6, sticky="w")
+                rowb.grid(row=0, column=0, columnspan=6, sticky="w", pady=(0, 6))              # #472 : de l'air sous le bouton Build-up
                 bb = button(rowb, build_text(), start_build, row=0, column=0, sticky="w", padx=6, pady=(3, 0))
                 vj_ui["build"] = bb
                 Tooltip(bb, "Montee : en quelques secondes, la reactivite, le strobe (de 0,5 a 16 Hz, lent au depart) et la teinte (jusqu'a +120 degres) montent progressivement. "
                             "Un deuxieme appui (ou Drop) relache d'un coup : impact du Drop et retour aux reglages normaux.")
             
                 drop = button(rowb, "Drop", do_drop, row=0, column=1, sticky="w", padx=6, pady=(3, 0))
-                Tooltip(drop, "Drop : un impact qui change a chaque fois (onde de choc geante, coup de zoom, fracture, negatif ou implosion, jamais deux fois "
+                Tooltip(drop, "Drop : un impact qui change a chaque fois (onde de choc geante, fracture, negatif, implosion, mosaique qui s'effondre ou blackout + explosion de couleur, jamais deux fois "
                               "le meme de suite) + une rafale d'effets d'environ 1,5 s. Marche aussi sans montee en cours ; relache la montee s'il y en a une. "
                               "Mode Foudre : pas de flash blanc, grande decharge a la place.")
             
@@ -796,12 +834,19 @@ def install(c):
             
 
             def fill_strobe(b) -> None:
-                radios(b, "strobe_kind", (("Strobe", "strobe"), (ui_name("fx.lightning"), "foudre")), row=0, span=6, on_change=lambda: sync_kind(),
-                       tip="Ce que fait le strobe : des eclairs blancs (Strobe) ou un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie "
-                           "d'un kick a l'autre et s'eteint sans kick (Foudre). Le bouton, Strobe auto, la Montee et le Drop suivent le mode choisi.")
-            
+                # deux interrupteurs independants, cote a cote (#472) : Strobe (eclairs blancs) et Lightning (arbre de lumiere fractal sur les kicks)
+                rowk = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
+                rowk.grid(row=0, column=0, columnspan=6, sticky="w", padx=6, pady=(2, 0))
+                for col_, (key_, label_, tip_) in enumerate((
+                        ("strobe_enabled", "Strobe", "Strobe : des eclairs blancs (le bouton, Strobe auto, la Montee et le Drop). Independant de Lightning : allume les deux, l'un, l'autre ou aucun."),
+                        ("lightning_enabled", ui_name("fx.lightning"), "Lightning : un arbre de lumiere fractal qui part du centre sur chaque kick, s'amplifie d'un kick a l'autre et s'eteint sans kick. "
+                                                                  "Seul, il suit aussi le bouton, Strobe auto, la Montee et le Drop ; avec le Strobe allume, ceux-ci ne pilotent que le flash du Strobe "
+                                                                  "et Lightning continue de tourner seul, sur les kicks."))):
+                    cb_ = toggle(rowk, key_, label_, tip_, row=0, column=col_, sticky="w", padx=(0, 14))
+                    cb_.configure(command=lambda k=key_: (params.__setitem__(k, float(vars_[k].get())), sync_kind(k if vars_[k].get() else None)))
+
                 rowa = tk.Frame(b, bg=a2w.GUI_PANEL_BG)
-                rowa.grid(row=1, column=0, columnspan=6, sticky="w")
+                rowa.grid(row=1, column=0, columnspan=6, sticky="w", pady=(0, 6))              # #472 : de l'air sous la ligne Strobe auto
                 sb = button(rowa, strobe_text(), row=0, column=0, sticky="w", padx=6, pady=(3, 0))
                 vj_ui["strobe"] = sb
                 sb.bind("<ButtonPress-1>", lambda e: (gl.strobe_press(params), sb.configure(text=strobe_text())), add="+")
@@ -896,10 +941,10 @@ def install(c):
                 vj_ui["foudre_widgets"] = [*reach, *amount, cname, swatch, centry, smb, *psy, *breath, *spill]
 
             fold(f, 0, "Build and Drop", fill_build, active=lambda: changed("build_time", "drop_amount"), opened=True, top=True)
-            fold(f, 2, "Strobe", fill_strobe, active=lambda: changed("strobe_kind", "strobe_auto", "strobe_dark"), opened=params.get("strobe_kind") != "foudre", top=True)
+            fold(f, 2, "Strobe", fill_strobe, active=lambda: changed("strobe_enabled", "lightning_enabled", "strobe_auto", "strobe_dark"), opened=strobe_flash_on(params) or not lightning_on(params), top=True)
             fold(f, 4, lightning_title, fill_lightning,
                  active=lambda: changed("foudre_reach", "foudre_amount", "foudre_color", "foudre_style", "foudre_psy", "foudre_breath", "foudre_spill"),
-                 opened=params.get("strobe_kind") == "foudre", top=True)
+                 opened=lightning_on(params), top=True)
             sync_kind()
 
         new_tab("Live", fill_1)
@@ -1044,7 +1089,7 @@ def install(c):
             radios(b, "comp_auto_when", (("Mesure", "bar"), ("Drop seul", "drop"), ("Jamais", "never")), row=1, col=0, span=4,
                    tip="Symetrie auto : moment du changement. Mesure = toutes les N mesures et sur un drop (comme avant) ; Drop seul = uniquement sur un drop ; "
                        "Jamais = la symetrie de depart reste (l'auto ne change plus).")
-            sym_types_btn = button(b, "Types...", sym_types_window, row=1, column=4, columnspan=2, sticky="e", padx=6, pady=(2, 0))
+            sym_types_btn = button(b, "Types", sym_types_window, row=2, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))      # #471 : sur sa ligne, a gauche comme les autres boutons de l'onglet, sans « ... »
             Tooltip(sym_types_btn, "Choisir les types de symetrie que l'auto a le droit d'utiliser (exclure un type qui ne plait pas, ou en ajouter un hors des phases d'origine).")
 
         def fill_shape(b) -> None:

@@ -26,6 +26,7 @@ OVERLAY = "#b392ff"
 PART_BG = OVERLAY          # repere des reglages qui agissent sur le FOND (#343)
 PART_LOGO = "#f2b84b"      # repere des reglages qui agissent sur le LOGO : ambre, a distinguer du violet d'un coup d'oeil (#343)
 SCENE = "#ffcf6b"
+BAR_LINE = "#ff3b5c"        # trait de debut de mesure dans l'editeur de courbe (Bars loop, comme la grille de rekordbox) ; distinct du rouge du bouton Panique (#478)
 ON_ACCENT = "#0b1018"
 
 # Formes
@@ -76,3 +77,6 @@ def lighten(color: str, t: float = 0.14) -> str:
 
 def darken(color: str, t: float = 0.14) -> str:
     return mix(color, "#000000", t)
+
+
+CHIP_BORDER = darken(MUTED, 0.25)       # bordure des pastilles de couleur (#452, #475) : environ 25 % plus foncee que le gris neutre, encore visible sur le fond du panneau

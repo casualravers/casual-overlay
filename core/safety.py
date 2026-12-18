@@ -59,7 +59,7 @@ def effects_cost(values: dict, render_size: tuple[int, int] | None = None) -> fl
         total += HALO_TYPE_EXTRA_MS.get(values.get("holo_type"), 0.0)
         if values.get("holo_style", "holo") != "holo" and values.get("holo_type") != "oval":
             total += HALO_STYLE_EXTRA_MS
-    if values.get("strobe_kind") == "foudre":
+    if float(values.get("lightning_enabled", 0.0) or 0.0) >= 0.5:               # Lightning allume, seul ou avec le Strobe (#472)
         total += FOUDRE_STYLE_EXTRA_MS.get(values.get("foudre_style"), 0.0)
     total += min(sum(ms for key, ms in XFX_COST_MS.items() if float(values.get(key, 0.0) or 0.0) >= 0.5), 2.6)      # effets complementaires : jamais plus que les onze ensemble
     return total * _scale(render_size)

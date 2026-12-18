@@ -45,6 +45,17 @@ def pulses_points(n: int, pulses: int = 4, duty: float = 0.5) -> list[float]:
     return out
 
 
+PULSE_FRONT_MAX = 0.01      # un front de creneau (un intervalle entre deux points voisins) dure au plus 1 % du tour
+
+
+def pulse_point_count(pulses: int, current: int) -> int:
+    """Nombre de points qui donne de VRAIS creneaux (#479) : le moteur relie des points regulierement espaces en ligne droite, un front dure donc un
+    intervalle ; pour qu'il soit net (<= 1 % du tour) il faut au moins 100 points, et 4 par creneau. Jamais moins que le nombre actuel, jamais plus
+    de `POINTS_MAX`. Les points restent tous deplacables un a un."""
+    need = max(math.ceil(1.0 / PULSE_FRONT_MAX), 4 * max(int(pulses), 1))
+    return min(max(int(current), need), POINTS_MAX)
+
+
 def normalize_name(name) -> str:
     """Nom rogne, espaces fusionnes, 40 caracteres au plus ; "" s'il est vide."""
     return " ".join(str(name or "").split())[:NAME_MAX].strip()

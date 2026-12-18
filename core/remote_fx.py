@@ -3,7 +3,7 @@
 Python pur (stdlib seulement) : les reglages sont un dict, la grille du temps (`core.rhythm.BeatGrid`) est passee en parametre (`active`, `anchor`, `period`,
 `BEATS_PER_BAR`) et le temps est injecte. Le pont GUI (`gui/gui_remote.py`) execute ; rien d'autre ici.
 
-  * `set_fx` bascule un effet (wobble, ripple, chroma, glitch : interrupteurs `fx_on` du fond / `fxl_on` du logo ; halo : `holo_on` ; lightning : `strobe_kind`) ;
+  * `set_fx` bascule un effet (wobble, ripple, chroma, glitch : interrupteurs `fx_on` du fond / `fxl_on` du logo ; halo : `holo_on` ; lightning : `strobe_enabled` / `lightning_enabled`) ;
   * `fx_states` rend l'etat reel publie au telephone (le voyant d'un pad suit l'ecran, jamais une supposition) ;
   * `next_one` donne l'instant du prochain « 1 » de la grille ; `Pending` garde les demandes armees pour ce 1 (effets et drop), avec annulation.
 """
@@ -30,7 +30,7 @@ def set_fx(params: dict, fx: str, on: bool, target: str = "bg") -> None:
         params["holo_on"] = 1.0 if on else 0.0
         return
     if fx == "lightning":
-        params["strobe_kind"] = "foudre" if on else "strobe"
+        params["strobe_enabled"], params["lightning_enabled"] = (0.0, 1.0) if on else (1.0, 0.0)      # comme avant : Lightning seul, ou retour au Strobe seul (#472)
         return
     idx = routing.FX_ON_INDEX[fx]
     if target in ("bg", "both"):
@@ -48,7 +48,7 @@ def fx_states(params: dict) -> dict:
     src = "fx_on" if linked else "fxl_on"
     bg = {fx: bool(params["fx_on"][routing.FX_ON_INDEX[fx]]) for fx in LAYER_FX}
     logo = {fx: bool(params[src][routing.FX_ON_INDEX[fx]]) for fx in LAYER_FX}
-    return {"bg": bg, "logo": logo, "halo": float(params.get("holo_on", 1.0)) >= 0.5, "lightning": params.get("strobe_kind") == "foudre"}
+    return {"bg": bg, "logo": logo, "halo": float(params.get("holo_on", 1.0)) >= 0.5, "lightning": float(params.get("lightning_enabled", 0.0)) >= 0.5}
 
 
 def next_one(grid, now: float, after: float | None = None) -> float | None:

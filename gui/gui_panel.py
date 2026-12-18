@@ -1380,12 +1380,11 @@ def install(c):
         scene_panel.pack(fill="x")
         head = tk.Frame(scene_panel, bg=a2w.GUI_PANEL_BG)
         head.pack(fill="x")
-        tk.Label(head, text=f" SET  {scene_book.active_set_name()}", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, font=BOLD).pack(
-            side="left", padx=(6, 12), pady=4)
+        # #397 : le nom du set n'est plus repete ici : le bouton « SET  nom » de la barre des scenes (toujours visible, c'est aussi le menu des sets) le porte seul
         order = tk.Menubutton(head, text="ordre : " + ORDER_TEXT[settings["order"]] + " \u25be",
                               relief="flat", bd=0, padx=8, cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG,
                               activebackground=a2w.GUI_PANEL_BG, activeforeground=a2w.GUI_FG)
-        order.pack(side="left", padx=2)
+        order.pack(side="left", padx=(8, 2), pady=4)
         panel_state["order_btn"] = order
         om = tk.Menu(order, tearoff=0)
         om.add_command(label="Dans l'ordre", command=lambda: set_vj_option(order="seq"))

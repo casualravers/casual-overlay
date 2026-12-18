@@ -205,6 +205,9 @@ def install(c):
                                 relief="flat", bd=0, padx=10, pady=3, cursor="hand2", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR,
                                 activebackground=a2w.GUI_BG, activeforeground=SCENE_COLOR, font=("Segoe UI", 9, "bold"))
         set_btn.pack(side="left", padx=(0, 8), pady=5)
+        set_btn._tip_text = (f"Set '{current_set}' ({len(scene_book.get_set(current_set)['entries'])} scenes). Menu : changer de set, en creer, dupliquer, renommer, "
+                             "supprimer, annuler / retablir, exporter, importer.")        # #397 : le nom complet (le bouton le coupe a 12 caracteres) ; le panneau etendu ne le repete plus
+        Tooltip(set_btn, set_btn._tip_text)
         set_menu = tk.Menu(set_btn, tearoff=0)
         set_var = tk.StringVar(value=current_set)
         for name in scene_book.set_names():

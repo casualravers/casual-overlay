@@ -23,7 +23,8 @@ import tkinter as tk
 import faderscale
 import skin
 import theme as T
-from core.automation import CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, clean_gate, gesture_of, merge_fields, resample_points
+from core.automation import AUTOMATION_SPECS, CURVE_VERSION, GATE_LASTS, GATE_PHRASES, GESTURES, POINTS_MAX, POINTS_MIN, clean_gate, gesture_of, merge_fields, resample_points
+from core.automation import cycle_range, cycle_to_pos, pos_to_cycle
 from core import curvelib
 from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value, loop_value
 from core.barclock import gate_value
@@ -308,6 +309,20 @@ class CurveWindow:
         self._apply_grid()
         self.sync_ui()
 
+    def _apply_shape(self, key: str, choice, make) -> None:
+        """Pose une forme des menus Stairs / Pulses. Pulses (#479) : de vrais creneaux demandent assez de points pour que le front soit net (au moins 100,
+        voir `curvelib.pulse_point_count`) : le nombre de points monte si besoin (jamais ailleurs que dans l'editeur de casual-overlay : un panneau
+        d'audio2wave garde ses 12 points) ; les points restent deplacables un a un."""
+        n = len(self.state["points"])
+        if key == "pulses" and self.has_unit:
+            target = curvelib.pulse_point_count(choice[0], n)
+            if target != n:
+                self.grid_mode = "free"
+                self._resample(target)
+                n = target
+        self.set_points(make(n, choice))
+        self.sync_ui()
+
     def set_point_count(self, n: int) -> None:
         """Nombre de points de la courbe (2..128) : la courbe est re-echantillonnee, sa forme est gardee. Repasse la grille en Free."""
         self.grid_mode = "free"
@@ -544,14 +559,20 @@ class CurveWindow:
         """Free loop : la duree d'un cycle (curseur logarithmique d'audio2wave)."""
         live, state, bg = self.live, self.state, T.PANEL
         speed = self._row(frame, ui_name("curve.cycle").upper(), (12, 0))
-        self.Tooltip(speed.winfo_children()[0], "Vers la droite = plus rapide (cycle court), vers la gauche = plus lent (cycle long). "
-                                                "Le chiffre est la duree d'un cycle complet.")
-        self.speed_pos = tk.DoubleVar(value=live.period_to_pos(state["period"].get()))
+        cycle_tip = ("Vers la droite = plus rapide (cycle court), vers la gauche = plus lent (cycle long). "
+                     "Le chiffre est la duree d'un cycle complet a tempo 100 % ; le master Tempo et le tempo des phases (Phases auto) "
+                     "l'etirent ou le compriment comme le reste de l'animation (tempo 50 % : un cycle de 8 s dure 16 s).")
+        self.Tooltip(speed.winfo_children()[0], cycle_tip)
+        spec = AUTOMATION_SPECS.get(self.attr) if self.has_unit else None             # les panneaux d'audio2wave gardent leur curseur (et sa plage)
+        self.cycle_span = cycle_range(spec[4], float(state["period"].get())) if spec else None     # (basse, haute) en s ; None = la loi d'audio2wave
+        self.speed_pos = tk.DoubleVar(value=self._period_pos(state["period"].get()))
         self._syncing = False
         self.speed_pos.trace_add("write", self._pos_changed)
-        faderscale.FaderScale(speed, from_=0, to=1000, resolution=0.1, variable=self.speed_pos, length=SPEED_LEN, readout=False).pack(side="left")      # le chiffre est l'etiquette a droite (duree du cycle)
+        faderscale.FaderScale(speed, from_=0, to=1000, resolution=0.1, variable=self.speed_pos, length=SPEED_LEN, readout=False,
+                              default=500.0 if self.cycle_span else None).pack(side="left")      # le chiffre est l'etiquette a droite (duree du cycle)
         self.speed_value = tk.Label(speed, text=live.period_text(state["period"].get()), bg=bg, fg=T.FG, width=12, anchor="w")
         self.speed_value.pack(side="left", padx=(10, 0))
+        self.Tooltip(self.speed_value, cycle_tip)
         self.trace_id = state["period"].trace_add("write", self._period_changed)
 
     def _build_bars(self, frame) -> None:
@@ -663,7 +684,7 @@ class CurveWindow:
             mb.pack(side="left", padx=(0, 4))
             menu = tk.Menu(mb, tearoff=0)
             for choice in choices:
-                menu.add_command(label=text_of(choice), command=lambda c=choice, mk=make: self.set_points(mk(len(self.state["points"]), c)))
+                menu.add_command(label=text_of(choice), command=lambda c=choice, mk=make, k=key: self._apply_shape(k, c, mk))
             mb["menu"] = menu
             self.Tooltip(mb, tip)
             self.shape_menus[key] = mb
@@ -682,9 +703,9 @@ class CurveWindow:
     # ---- copier / coller / bibliotheque (les methodes sans dialogue sont celles que testent les verifications)
     def _apply_entry(self, entry: dict) -> bool:
         entry = dict(entry)
-        if "period" in entry:                                            # la periode reste dans la plage du curseur d'audio2wave
-            entry["period"] = min(max(float(entry["period"]), float(getattr(self.live, "AUTOMATE_PERIOD_MIN_S", 0.3))),
-                                  float(getattr(self.live, "AUTOMATE_PERIOD_MAX_S", 400.0)))
+        if "period" in entry:                                            # la periode reste dans la plage du curseur
+            lo_, hi_ = self.cycle_span or (float(getattr(self.live, "AUTOMATE_PERIOD_MIN_S", 0.3)), float(getattr(self.live, "AUTOMATE_PERIOD_MAX_S", 400.0)))
+            entry["period"] = min(max(float(entry["period"]), lo_), hi_)
         if not apply_entry(self.state, entry, hooks=self.has_hook):
             return False
         self.grid_mode = "free"
@@ -825,11 +846,18 @@ class CurveWindow:
             return f"Suit le BPM ({bpm:g}), sans grille : la duree est juste, le sommet n'est pas cale sur le temps."
         return f"Tempo perdu : la courbe continue a {bpm:g} BPM, sans s'arreter."
 
+    def _period_pos(self, period: float) -> float:
+        """Position du curseur Cycle pour une duree : la plage recentree de l'automation (#476), ou la loi d'audio2wave."""
+        return cycle_to_pos(period, *self.cycle_span) if self.cycle_span else self.live.period_to_pos(period)
+
+    def _pos_period(self, pos: float) -> float:
+        return pos_to_cycle(pos, *self.cycle_span) if self.cycle_span else self.live.pos_to_period(pos)
+
     def _pos_changed(self, *_a) -> None:
         if not self._syncing:
             self._syncing = True
             try:
-                self.state["period"].set(self.live.pos_to_period(self.speed_pos.get()))
+                self.state["period"].set(self._pos_period(self.speed_pos.get()))
             finally:
                 self._syncing = False
 
@@ -837,7 +865,7 @@ class CurveWindow:
         if not self._syncing:
             self._syncing = True
             try:
-                self.speed_pos.set(self.live.period_to_pos(self.state["period"].get()))
+                self.speed_pos.set(self._period_pos(self.state["period"].get()))
             finally:
                 self._syncing = False
         try:
@@ -875,7 +903,7 @@ class CurveWindow:
         trigger = clean_trigger(state.get("trigger")) if self.can_events else None
         self._draw_marks(cv, grid_marks(self.gesture(), float(state["bars"].get()) if self.has_unit else 0.0, 8,
                                         float(trigger["length"]) if (trigger and self.gesture() == "evt") else float(state["period"].get())),
-                         left, right, bottom)
+                         left, right, bottom, strong_color=T.BAR_LINE if self.gesture() == "bars" else None)
         loop = self._loop()
         coords = []
         for i, v in enumerate(points):
@@ -901,12 +929,16 @@ class CurveWindow:
             x = left + min(max(self.phase, 0.0), 1.0) * (right - left)
             cv.create_line(x, self.y_of(1.0), x, bottom, fill=T.FG, width=1, tags="playhead")
 
-    def _draw_marks(self, cv, marks, left: float, right: float, bottom: float) -> None:
-        """Traits verticaux de la grille (fort : un temps de mesure ou une borne) et leur etiquette en bas du trace."""
+    def _draw_marks(self, cv, marks, left: float, right: float, bottom: float, strong_color: str | None = None) -> None:
+        """Traits verticaux de la grille (fort : un temps de mesure ou une borne) et leur etiquette en bas du trace. `strong_color` : couleur
+        des reperes forts (Bars loop : debuts de mesure en rouge, #478) ; les temps restent des traits fins neutres."""
         top, width = self.y_of(1.0), right - left
         for frac, strong, text in marks:
             x = left + frac * width
-            cv.create_line(x, top, x, bottom, fill=T.LINE if strong else _mix(T.TROUGH, T.LINE, 0.5))
+            if strong and strong_color:
+                cv.create_line(x, top, x, bottom, fill=strong_color, width=2, tags="bar_line")
+            else:
+                cv.create_line(x, top, x, bottom, fill=T.LINE if strong else _mix(T.TROUGH, T.LINE, 0.5))
             if text:
                 cv.create_text(x + 4, bottom - 8, anchor="w", fill=T.MUTED, font=T.FONT_SMALL, text=text)
 
