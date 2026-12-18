@@ -613,7 +613,7 @@ def install(c):
             vars_["comp_sym"] = var
             names = {value: text for text, value in SYM_MODES}
             holder = tk.Frame(f, bg=a2w.GUI_PANEL_BG)
-            holder.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(2, 2))
+            holder.grid(row=row, column=0, columnspan=6, sticky="we", padx=6, pady=(2, 8))      # #471 : de l'air sous la liste (6 px de plus avant les curseurs)
             tk.Label(holder, text=ui_name("fx.symmetry"), bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_FG, width=9, anchor="w").pack(side="left")
             shown = tk.StringVar(value=names.get(var.get(), "Aucune"))
             mb = tk.Menubutton(holder, textvariable=shown, indicatoron=True, relief="flat", bd=0, padx=8, pady=2, cursor="hand2", bg=a2w.GUI_BG,
@@ -1081,7 +1081,7 @@ def install(c):
             radios(b, "comp_auto_when", (("Mesure", "bar"), ("Drop seul", "drop"), ("Jamais", "never")), row=1, col=0, span=4,
                    tip="Symetrie auto : moment du changement. Mesure = toutes les N mesures et sur un drop (comme avant) ; Drop seul = uniquement sur un drop ; "
                        "Jamais = la symetrie de depart reste (l'auto ne change plus).")
-            sym_types_btn = button(b, "Types...", sym_types_window, row=1, column=4, columnspan=2, sticky="e", padx=6, pady=(2, 0))
+            sym_types_btn = button(b, "Types", sym_types_window, row=2, column=0, columnspan=2, sticky="w", padx=6, pady=(3, 0))      # #471 : sur sa ligne, a gauche comme les autres boutons de l'onglet, sans « ... »
             Tooltip(sym_types_btn, "Choisir les types de symetrie que l'auto a le droit d'utiliser (exclure un type qui ne plait pas, ou en ajouter un hors des phases d'origine).")
 
         def fill_shape(b) -> None:

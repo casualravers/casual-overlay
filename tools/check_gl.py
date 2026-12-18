@@ -1688,6 +1688,7 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
@@ -9595,6 +9596,26 @@ def gui_expand_steps(c, s, out) -> None:
     fads_ = [w for w in walk_(mpanel) if type(w).__name__ == "FaderScale"]
     out["x_vj_faders"] = (len(fads_) >= 10, all(f_._has_readout and f_._stretch for f_ in fads_), any(f_._auto_var is not None for f_ in fads_),
                           not any(w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~" for w in walk_(mpanel)))
+    # #471 : onglet Look : de l'air sous la liste Symmetry (>= 6 px avant les curseurs), bouton « Types » a gauche (meme bord que les noms de curseurs), sans « ... »
+    tabs_ = ui["tabs"][0]
+    tabs_.select([tabs_.tab(i_, "text") for i_ in range(tabs_.index("end"))].index("Look"))
+    root.update()
+    sym_lab = next(w for w in walk_(mpanel) if w.winfo_class() == "Label" and str(w.cget("text")) == ui_name("fx.symmetry"))
+    seg_lab = next(w for w in walk_(mpanel) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Segments"))
+    gap_ = seg_lab.winfo_rooty() - (sym_lab.master.winfo_rooty() + sym_lab.master.winfo_height())
+    fold_ = ui["folds"]["Auto symmetry settings"]
+    was_open = fold_["open"]
+    if not was_open:
+        fold_["head"].invoke()
+        root.update()
+    types_btn = next((w for w in walk_(fold_["body"]) if w.winfo_class() == "Button" and str(w.cget("text")).startswith("Types")), None)
+    ref_lab = next((w for w in walk_(fold_["body"]) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Mesures")), None)
+    out["x_look_types"] = (gap_ >= 6, types_btn is not None and str(types_btn.cget("text")) == "Types",
+                           types_btn is not None and ref_lab is not None and types_btn.winfo_rootx() == ref_lab.winfo_rootx())
+    if not was_open:
+        fold_["head"].invoke()
+    tabs_.select(0)
+    root.update()
     # #468 : dans chaque onglet VJ a deux colonnes de curseurs, les faders de gauche et de droite ont la meme largeur (ecart <= 1 px)
     pairs_ = []
     geo0_ = root.geometry()
