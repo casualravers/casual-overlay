@@ -852,7 +852,8 @@ def install(c):
                               "sombre que ce seuil, les parties claires ne bougent pas). S'applique a tous les eclairs : le bouton, ceux de la montee et le strobe auto "
                               "(dont l'accent discret de groove est deja limite a 50 %). Defaut 15 %. Double-clic sur le nom : retour a 15 %. Sans objet en mode Foudre.")
             
-                sinfo = tk.Label(b, text="strobe auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="w", justify="left", wraplength=420)
+                # #488 : taille FIXE (60 colonnes, 2 lignes) : la largeur demandee par le texte du voyant (qui change a chaque eclair) elargissait les colonnes de la section et le curseur Dark, etire, la suivait
+                sinfo = tk.Label(b, text="strobe auto : -", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, anchor="nw", justify="left", wraplength=420, width=60, height=2)
             
                 sinfo.grid(row=3, column=0, columnspan=6, sticky="w", padx=6, pady=(6, 0))
                 vj_ui["strobe_info"] = sinfo

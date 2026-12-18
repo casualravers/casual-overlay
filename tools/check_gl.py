@@ -1701,6 +1701,10 @@ def check_gui() -> None:
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
     check(out.get("x_strobe_lightning_ui") == (True,) * 4,
           "strobe + lightning (#472, GUI) : deux interrupteurs cote a cote, les deux allumes = tous les reglages actifs", str(out.get("x_strobe_lightning_ui")))
+    fwv_ = [v_ for v_ in (out.get("x_fader_w") or {}).values()]
+    dark_w_ = [v_[0] for v_ in fwv_ if v_]                                          # le premier curseur de la liste est « Dark » (toujours affiche une fois la section Strobe ouverte)
+    check(bool(dark_w_) and max(a_[0] for a_ in dark_w_) - min(a_[0] for a_ in dark_w_) <= 1 and max(a_[1] for a_ in dark_w_) - min(a_[1] for a_ in dark_w_) <= 1,
+          "strobe (#488): le curseur Dark garde la meme largeur (plaque et widget, <= 1 px) quelle que soit la combinaison Strobe / Lightning et le texte du voyant", str(out.get("x_fader_w")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteurs Strobe / Lightning au-dessus du bouton, reglages de la foudre actifs ou grises selon l'interrupteur, curseurs et couleur ecrivent les reglages",
           str(out.get("x_foudre_ui")))
     from core import foudre_styles as fs_
@@ -9642,12 +9646,19 @@ def gui_expand_steps(c, s, out) -> None:
     root.update()
     rb = {w.cget("text"): w for w in walk_(mpanel) if w.winfo_class() == "Checkbutton" and w.cget("text") in ("Strobe", ui_name("fx.lightning"))}
     both_ = (rb["Strobe"].winfo_rootx() < rb[ui_name("fx.lightning")].winfo_rootx() and abs(rb["Strobe"].winfo_rooty() - rb[ui_name("fx.lightning")].winfo_rooty()) <= 2)      # #472 : cote a cote
+    fw_ = lambda: tuple((w.winfo_width(), w.drawn_width()) for w in list(ui["strobe_widgets"]) + list(ui["foudre_widgets"]) if w.winfo_class() == "Scale" and w.winfo_ismapped())      # #488 : largeur de chaque curseur grise / reactive par sync_kind
+    geo_488 = root.geometry()
+    root.geometry(f"{root.winfo_width() + 260}x{root.winfo_height()}")
+    root.update()
+    fader_w = {"depart": fw_()}
     rb[ui_name("fx.lightning")].invoke()                                                  # Lightning s'ajoute au Strobe (les deux allumes)
     root.update()
+    fader_w["les deux"] = fw_()
     st = lambda ws: {str(w.cget("state")) for w in ws}
     together = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"normal"}, both_)
     rb["Strobe"].invoke()                                                                 # Strobe coupe : Lightning seul (l'ancien mode Foudre)
     root.update()
+    fader_w["lightning"] = fw_()
     in_foudre = ((params["strobe_enabled"], params["lightning_enabled"]) == (0.0, 1.0), st(ui["foudre_widgets"]) == {"normal"}, st(ui["strobe_widgets"]) == {"disabled"})
     scales = [w for w in ui["foudre_widgets"] if w.winfo_class() == "Scale"]
     scales[1].set(120)                                                                    # Intensite
@@ -9676,6 +9687,20 @@ def gui_expand_steps(c, s, out) -> None:
     rb[ui_name("fx.lightning")].invoke()                                                  # ...et Lightning s'eteint : Strobe seul
     root.update()
     in_strobe = ((params["strobe_enabled"], params["lightning_enabled"]) == (1.0, 0.0), st(ui["foudre_widgets"]) == {"disabled"}, st(ui["strobe_widgets"]) == {"normal"})
+    fader_w["strobe"] = fw_()
+    rb["Strobe"].invoke()                                                                 # plus aucun des deux
+    root.update()
+    fader_w["aucun"] = fw_()
+    rb["Strobe"].invoke()                                                                 # Strobe seul, comme avant
+    root.update()
+    for txt_ in ("strobe auto : coupe", "strobe auto : dernier eclair = accent groove (le 1 de la mesure), il y a 12 s", "foudre : 312 segments, 14 pointes, pouls 2"):
+        ui["strobe_info"].configure(text=txt_)                                          # le texte du voyant change a chaque eclair : le curseur Dark ne doit pas suivre
+        root.update()
+        fader_w["texte " + txt_[:12]] = fw_()
+    ui["strobe_info"].configure(text="strobe auto : -")
+    root.geometry(geo_488)
+    root.update()
+    out["x_fader_w"] = fader_w
     out["x_strobe_lightning_ui"] = together
     lv = ui.get("folds") or {}
     out["x_live_folds"] = (sorted(k for k in lv if k in ("Build and Drop", "Strobe", ui_name("fx.lightning"))) == sorted(["Build and Drop", "Strobe", ui_name("fx.lightning")]),
