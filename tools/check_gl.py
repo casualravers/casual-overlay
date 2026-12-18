@@ -1717,6 +1717,7 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    check(out.get("x_radio_icons", (False,))[:3] == (True, True, True), "radios (#461): chaque choix non chiffre a sa mini-icone, tous les radios sont en gras (comme les boutons de mode)", str(out.get("x_radio_icons")))
     check(all(out.get("x_win_icon", (False,))), "icone (#465): la fenetre de reglages porte l'icone de l'appli (barre de titre et barre des taches)", str(out.get("x_win_icon")))
     check(all(out.get("x_no_save_label", (False,))), "barres de presets (#489): plus aucun libelle « Sauvegarder sous » affiche dans la fenetre", str(out.get("x_no_save_label")))
     check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq faders, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
@@ -9803,6 +9804,10 @@ def gui_expand_steps(c, s, out) -> None:
     before = {k: params[k] for k in keys}
     page0_ = [w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].nametowidget([w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].tabs()[0])
     import gl_gui as _gg465                                                       # Tk ne relit pas l'icone (`wm_iconbitmap()` rend toujours '') : on verifie que la pose reussit
+    import icons as _ic461
+    radios_ = [w_ for w_ in walk_(root) if w_.winfo_class() == "Radiobutton" and getattr(w_, "_sk", {}).get("kind") == "radio" and "imgs" in w_._sk]
+    nu_ = sorted({str(w_.cget("text")) for w_ in radios_ if not _ic461.is_text_only(str(w_.cget("text"))) and w_._sk["key"][2] is None})      # #461 : un choix non chiffre sans icone
+    out["x_radio_icons"] = (len(radios_) >= 40, not nu_, all(w_._sk.get("bold_font") is not None for w_ in radios_), nu_[:10])
     out["x_win_icon"] = (sys.platform != "win32" or _gg465.apply_window_icon(root) is True,)      # #465 : l'icone de l'appli sur la fenetre de reglages
     out["x_no_save_label"] = (not [w for w in walk_(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Sauvegarder sous" and w.winfo_manager()],
                               any(w.winfo_class() == "Entry" for w in walk_(root)))

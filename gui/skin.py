@@ -743,7 +743,7 @@ def _render_pill(w: tk.Misc) -> bool:
     dis = str(_orig_cget(w, "state")) == "disabled"
     hover = bool(sk.get("hover")) and not dis
     accent = accent_for(w)
-    icon = icons.for_text(text) if " ".join(text.split()).lower() in ICON_TOGGLES else None
+    icon = icons.radio_icon(text)              # #461 : une mini-icone par choix (table `icons.RADIO_ICONS`) ; les choix chiffres n'en ont pas
     key = (dis, accent, icon, hover, text)
     if sk.get("key") == key:
         return True
