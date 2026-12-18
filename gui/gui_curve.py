@@ -493,7 +493,7 @@ class CurveWindow:
 
         foot = tk.Frame(body, bg=bg)
         foot.pack(fill="x", pady=(16, 0))
-        self._button(foot, ui_name("curve.close"), self.close, side="right", padx=14)
+        self._button(foot, ui_name("curve.close"), self.close, side="right", padx=14, icon="close")
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", lambda _e: self.close())
         state["editor"] = win
@@ -542,8 +542,11 @@ class CurveWindow:
         tk.Label(row, text=kicker, bg=T.PANEL, fg=T.MUTED, font=T.FONT_KICKER, width=KICKER_W, anchor="w").pack(side="left")
         return row
 
-    def _button(self, parent, text: str, command, side: str = "left", padx: int = 8) -> tk.Button:
+    def _button(self, parent, text: str, command, side: str = "left", padx: int = 8, icon: str | None = None) -> tk.Button:
+        """Bouton de la fenetre. Avec `icon` (#486) l'image remplace le libelle : le widget garde son texte (cle de `self.buttons`, tests) et le libelle devient l'info-bulle."""
         b = tk.Button(parent, text=text, command=command, padx=padx)
+        if icon:
+            b._skin_icon, b._skin_icon_only = icon, True
         b.pack(side=side, padx=(0, 4) if side == "left" else 0)
         self.buttons[text] = b
         return b
@@ -656,8 +659,8 @@ class CurveWindow:
 
     def _build_library(self, body) -> None:
         row = self._row(body, ui_name("curve.library").upper(), (8, 0))
-        self.Tooltip(self._button(row, ui_name("curve.copy"), self.copy), "Copie la courbe et son geste : a coller sur un autre reglage.")
-        self.Tooltip(self._button(row, ui_name("curve.paste"), self.paste),
+        self.Tooltip(self._button(row, ui_name("curve.copy"), self.copy, icon="copy"), "Copie la courbe et son geste : a coller sur un autre reglage.")
+        self.Tooltip(self._button(row, ui_name("curve.paste"), self.paste, icon="paste"),
                      "Colle la courbe copiee (forme et geste). N'allume ni ne coupe l'automation.")
         mb = tk.Menubutton(row, text=ui_name("curve.library") + " \u25be", relief="raised", padx=8)      # la fleche dit que c'est une liste
         mb.pack(side="left", padx=(0, 4))
@@ -669,10 +672,10 @@ class CurveWindow:
         state, live = self.state, self.live
         n = len(state["points"])
         shapes = self._row(frame, ui_name("curve.shape").upper(), (12, 0))
-        for text, fn in ((ui_name("curve.sine"), live.automate_curve_sinus), (ui_name("curve.triangle"), live.automate_curve_triangle),
-                         (ui_name("curve.square"), live.automate_curve_carre), (ui_name("curve.saw"), live.automate_curve_dents_de_scie),
-                         (ui_name("curve.random"), live.automate_curve_aleatoire)):
-            self._button(shapes, text, lambda fn=fn: self.set_points(fn(len(self.state["points"]))))
+        for text, fn, icon in ((ui_name("curve.sine"), live.automate_curve_sinus, "curve_sine"), (ui_name("curve.triangle"), live.automate_curve_triangle, "curve_triangle"),
+                               (ui_name("curve.square"), live.automate_curve_carre, "curve_square"), (ui_name("curve.saw"), live.automate_curve_dents_de_scie, "curve_saw"),
+                               (ui_name("curve.random"), live.automate_curve_aleatoire, "dice")):
+            self._button(shapes, text, lambda fn=fn: self.set_points(fn(len(self.state["points"]))), icon=icon)
         # Stairs et Pulses (#383) : deux menus dans la meme rangee (aucune rangee de plus, la fenetre ne grandit pas) ; choisir une entree pose la forme sur le nombre de points actuel.
         self.shape_menus = {}
         for key, choices, make, text_of, tip in (
@@ -689,9 +692,9 @@ class CurveWindow:
             self.Tooltip(mb, tip)
             self.shape_menus[key] = mb
         tools = self._row(frame, ui_name("curve.tools").upper(), (8, 0))
-        self.Tooltip(self._button(tools, ui_name("curve.invert"), lambda: self.set_points(invert_points(state["points"]))),
+        self.Tooltip(self._button(tools, ui_name("curve.invert"), lambda: self.set_points(invert_points(state["points"])), icon="updown"),
                      "Retourne la courbe : le haut devient le bas.")
-        self.Tooltip(self._button(tools, ui_name("curve.fill"), lambda: self.set_points(stretch_points(state["points"]))),
+        self.Tooltip(self._button(tools, ui_name("curve.fill"), lambda: self.set_points(stretch_points(state["points"])), icon="fill"),
                      "Etire la courbe pour qu'elle aille du minimum (0 %) au maximum (100 %) du curseur, en gardant sa forme.")
         if self.has_unit:                                         # les panneaux d'audio2wave gardent 12 points : leur moteur ne lit pas d'autre longueur
             row = self._row(frame, ui_name("curve.points").upper(), (8, 0))

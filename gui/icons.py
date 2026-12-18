@@ -192,10 +192,21 @@ def _leaf(p): p.poly([(5, 19), (5, 11), (11, 5), (19, 5), (19, 13), (13, 19)]); 
 def _quadrants(p): p.rect(4, 4, 20, 20, 2.5); p.line([(12, 4), (12, 20)]); p.line([(4, 12), (20, 12)])
 
 
+# ---- boutons de la fenetre de courbe (#486) : les formes toutes faites en mini-courbes, les outils et le presse-papiers
+def _curve_sine(p): p.line([(3 + i * 18 / 24, 12 - 6.5 * math.sin(i / 24 * 2 * math.pi)) for i in range(25)])
+def _curve_triangle(p): p.line([(3, 17), (7.5, 7), (12, 17), (16.5, 7), (21, 17)])
+def _curve_square(p): p.line([(3, 17), (3, 7), (9, 7), (9, 17), (15, 17), (15, 7), (21, 7), (21, 17)])
+def _curve_saw(p): p.line([(3, 17), (9, 7), (9, 17), (15, 7), (15, 17), (21, 7)])
+def _updown(p): p.line([(8, 20), (8, 5)]); p.line([(4, 9), (8, 4.5), (12, 9)]); p.line([(16, 4), (16, 19)]); p.line([(12, 15), (16, 19.5), (20, 15)])
+def _fill(p): p.line([(5, 3.5), (19, 3.5)]); p.line([(5, 20.5), (19, 20.5)]); p.line([(12, 7), (12, 17)]); p.line([(8, 10), (12, 6.5), (16, 10)]); p.line([(8, 14), (12, 17.5), (16, 14)])
+def _paste(p): p.rect(5, 5, 19, 21, 2.5); p.rect(9, 3, 15, 7.5, 1.5, True); p.line([(8.5, 12), (15.5, 12)]); p.line([(8.5, 16), (13.5, 16)])
+
+
 _NAMES = ("play pause stop next prev bolt alert lock unlock tap save trash plus close edit folder image text video wave sliders monitor refresh undo "
           "up down right dice sparkle layers eye download check grid drop sun zigzag clock bookmark crosshair fullscreen bars code copy list menu "
           "mic palette star cube minus mute shuffle sphere rec none cursor chip stretch crop steps checker hbar vbar straight arc circle circles duo square "
-          "zoom left side treble echo invert magnet mirror_h mirror_v rainbow coral gradient flat pingpong dots ruler leaf quadrants").split()
+          "zoom left side treble echo invert magnet mirror_h mirror_v rainbow coral gradient flat pingpong dots ruler leaf quadrants "
+          "curve_sine curve_triangle curve_square curve_saw updown fill paste").split()
 ICONS = {n: globals()["_" + n] for n in _NAMES}
 
 

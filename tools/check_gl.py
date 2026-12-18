@@ -15289,7 +15289,7 @@ def check_curve_gestes() -> None:
                         if c.winfo_rootx() + c.winfo_width() > right + 1:
                             bad.append(("sort de la fenetre", text))
                         wrapped = c.winfo_class() == "Label" and int(str(c.cget("wraplength")) or 0) > 0       # un texte qui passe a la ligne n'est pas coupe
-                        if text and not wrapped:
+                        if text and not wrapped and not getattr(c, "_sk", {}).get("icon_only"):                  # un bouton-icone (#486) garde son libelle comme texte du widget, mais l'image seule est affichee
                             need = tkfont.Font(font=c.cget("font")).measure(text)
                             if need > c.winfo_width():
                                 bad.append(("texte coupe", text, need, c.winfo_width()))
@@ -15644,6 +15644,11 @@ def check_curve_gestes() -> None:
                 check(labels[:len(cl.factory())] == list(cl.factory()) and "Autre" in labels and "Save current..." in labels and "Delete" in labels,
                       "bibliotheque : le menu liste les formes d'origine, les formes de l'utilisateur, Save current... et Delete", str(labels))
                 check({"Copy", "Paste"} <= set(win.buttons), "boutons Copy et Paste presents", str(list(win.buttons)))
+                ico_names = ("Sine", "Triangle", "Square", "Saw", "Random", "Invert", "Fill 0-100", "Copy", "Paste", "Close")
+                win.win.update()
+                ico_ = {n: (getattr(win.buttons.get(n), "_skin_icon", None), bool(getattr(win.buttons.get(n), "_sk", {}).get("icon_only"))) for n in ico_names}
+                check(all(v[0] and v[1] for v in ico_.values()) and all(win.buttons[n].cget("text") == n for n in ico_names),
+                      "fenetre de courbe (#486) : formes, outils, copier / coller et fermeture sont des boutons-icone (le libelle reste le texte du widget, donc l'info-bulle)", str(ico_))
                 win2.buttons["Close"].invoke()
             finally:
                 cl.LIBRARY_PATH, gc.CLIPBOARD = old_lib, old_clip
