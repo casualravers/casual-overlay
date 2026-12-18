@@ -1688,6 +1688,7 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
@@ -9594,6 +9595,32 @@ def gui_expand_steps(c, s, out) -> None:
     fads_ = [w for w in walk_(mpanel) if type(w).__name__ == "FaderScale"]
     out["x_vj_faders"] = (len(fads_) >= 10, all(f_._has_readout and f_._stretch for f_ in fads_), any(f_._auto_var is not None for f_ in fads_),
                           not any(w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~" for w in walk_(mpanel)))
+    # #468 : dans chaque onglet VJ a deux colonnes de curseurs, les faders de gauche et de droite ont la meme largeur (ecart <= 1 px)
+    pairs_ = []
+    geo0_ = root.geometry()
+    for extra_ in (0, 260):                                    # largeur de depart, puis fenetre elargie (le partage de la place ne doit pas favoriser une colonne)
+        if extra_:
+            root.geometry(f"{root.winfo_width() + extra_}x{root.winfo_height()}")
+            root.update()
+        for nb_ in (w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"):
+            for i_ in range(nb_.index("end")):
+                nb_.select(i_)
+                root.update()
+                page_ = nb_.nametowidget(nb_.tabs()[i_])
+                cols_ = {}
+                for w_ in walk_(page_):
+                    if type(w_).__name__ == "FaderScale" and w_.winfo_ismapped():
+                        gi_ = w_.grid_info()
+                        if gi_ and int(gi_.get("column", 0)) in (1, 4):
+                            cols_.setdefault(int(gi_["column"]), set()).add(w_.winfo_width())
+                if 1 in cols_ and 4 in cols_:
+                    pairs_.append((extra_, nb_.tab(i_, "text"), sorted(cols_[1]), sorted(cols_[4])))
+                nb_.select(0)
+    root.geometry(geo0_)
+    root.update()
+    out["x_vj_cols"] = (bool(pairs_) and all(max(a_ + b_) - min(a_ + b_) <= 1 for _e, _t, a_, b_ in pairs_), pairs_)
+    ui["tabs"][0].select(0)
+    root.update()
     # #467 : le voyant BPM ne depasse jamais de sa cellule (deux colonnes), meme avec le texte le plus long ; la largeur demandee ne depend pas du texte
     import tkinter.font as _tkf467
     bpm_w = ui.get("bpm")
