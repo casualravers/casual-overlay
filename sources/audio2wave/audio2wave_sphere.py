@@ -231,7 +231,7 @@ def build_gui(args: argparse.Namespace, size: tuple[int, int], status: dict,
 
             scale.bind("<Map>", lambda _e: scale.after_idle(align_label), add="+")
         else:
-            scale.grid(row=r, column=ctrl_col, padx=ROW_PADX, pady=ROW_PADY)
+            scale.grid(row=r, column=ctrl_col, padx=ROW_PADX, pady=ROW_PADY, sticky="w")      # a gauche comme le support des curseurs automatisables (#474) : sans sticky il se centrait dans une colonne plus large que lui
 
         def set_value(value: object) -> None:
             if value is None:
