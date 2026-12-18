@@ -1694,6 +1694,7 @@ def check_gui() -> None:
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
     check(out.get("x_look_types") == (True, True, True), "onglet Look (#471) : 6 px d'air sous la liste Symmetry, bouton « Types » (sans « ... ») au meme bord gauche que les noms de curseurs", str(out.get("x_look_types")))
     check(out.get("x_vj_cols", (False,))[0], "reglages VJ (#468) : les curseurs des deux colonnes d'un onglet ont la meme largeur (ecart <= 1 px)", str(out.get("x_vj_cols")))
+    check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq faders, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
@@ -1713,7 +1714,7 @@ def check_gui() -> None:
     check(out.get("x_panic_key") == (True, True), "panique (touche X): la demande du fil GL est suivie par la GUI", str(out.get("x_panic_key")))
     check(out.get("x_rhythm") == (True,) * 4,
           "rythme (GUI): tempo auto = BPM detecte / 120 (et cadence du strobe), montee auto sur la cassure, drop auto = effet du Drop (drop_fx)", str(out.get("x_rhythm")))
-    check(out.get("x_kick_led") == (True,) * 4, "rythme (GUI): voyant de kick + BPM (valeur en clair, gardee 4 s si la detection decroche) dans la barre ; curseur de tempo en BPM (0 a 240)", str(out.get("x_kick_led")))
+    check(out.get("x_kick_led") == (True,) * 4, "rythme (GUI): voyant de kick + BPM (valeur en clair, gardee 4 s si la detection decroche) dans la barre ; plus de curseur de tempo (#467)", str(out.get("x_kick_led")))
     check(out.get("x_rhythm_manual") == (True,), "rythme (GUI): montee / drop auto decoche = rien ne part tout seul", str(out.get("x_rhythm_manual")))
     check(out.get("x_stage") == (True,) * 8, "mode scene (GUI): une touche par scene, la scene active en ambre, un clic applique la scene, les masters ecrivent les reglages, la PANIQUE marche",
           str(out.get("x_stage")))
@@ -9742,9 +9743,13 @@ def gui_expand_steps(c, s, out) -> None:
     else:
         out["x_bpm_fit"] = [("voyant introuvable",)]
     knobs =[w for w in walk_(mpanel) if w.winfo_class() == "Scale"]
-    keys = ("react_master", "tempo", "overlay_master", "bg_master", "hue_master")
+    keys = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master")      # #467 : plus de fader Tempo (cinq faders, 3 + 2)
     before = {k: params[k] for k in keys}
-    for w, v in zip(knobs[:5], (150, 60, 40, 30, 90)):                       # onglet « Masters »
+    page0_ = [w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].nametowidget([w for w in walk_(mpanel) if w.winfo_class() == "TNotebook"][0].tabs()[0])
+    out["x_no_tempo_fader"] = (sum(1 for w in walk_(page0_) if type(w).__name__ == "FaderScale") == 5,
+                               not any(w.winfo_class() == "Label" and str(w.cget("text")).strip() == "Tempo" for w in walk_(page0_)),
+                               not any(w.readout_text().endswith("BPM") for w in walk_(page0_) if type(w).__name__ == "FaderScale"))
+    for w, v in zip(knobs[:5], (150, 40, 30, 90, 50)):                       # onglet « Masters »
         w.set(v)
     root.update()
     got = tuple(round(params[k], 2) for k in keys)
@@ -9757,7 +9762,7 @@ def gui_expand_steps(c, s, out) -> None:
     tab_names = [tabs[0].tab(i, "text") for i in range(tabs[0].index("end"))] if tabs else []
     bar_texts = [w.cget("text") for w in walk_(c["scene_bar"]) if w.winfo_class() in ("Button", "Menubutton")]
     out["x_master_panel"] = (tab_names == ["Masters", "Live", ui_name("tab.sound"), "Look", ui_name("tab.recall"), ui_name("tab.display"), "Rec"] and len(knobs) >= 18,
-                             got == (1.5, 0.5, 0.4, 0.3, 90.0), list_right,
+                             got == (1.5, 0.4, 0.3, 90.0, 0.5), list_right,
                              not any(t.startswith(("Strobe", ui_name("ui.lock"), ui_name("fx.hue"), "Reac", "Tempo", "Overlay", ui_name("ui.background"), ui_name("vj.build_up"))) for t in bar_texts),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith("Strobe") for w in walk_(mpanel)),
                              any(w.winfo_class() == "Button" and w.cget("text").startswith(ui_name("ui.lock")) for w in walk_(mpanel)))
@@ -10143,7 +10148,7 @@ def gui_expand_steps(c, s, out) -> None:
         time.sleep(0.03)
     shown_held = "128 BPM" in kick_lbl[0].cget("text")              # detection perdue depuis moins de 4 s : la valeur reste affichee
     fake_rhythm.bpm = 128.0
-    out["x_kick_led"] = (len(kick_lbl) == 1, tempo_knob is not None, shown_bpm, shown_held)
+    out["x_kick_led"] = (len(kick_lbl) == 1, tempo_knob is None, shown_bpm, shown_held)
     out["x_rhythm_manual"] = (params["build"] == 0.0 and s.commands.empty(),)                # drop_auto coupe : rien ne part tout seul
     book_ = book
     book_.set_vj(on_drop=True, order="seq")

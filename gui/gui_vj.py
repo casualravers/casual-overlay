@@ -165,9 +165,7 @@ def install(c):
         return (f"{tap_state['bpm']:.0f} BPM (tap)" if tap_state["bpm"] else "\u2014 BPM") + one
 
     def knob_text(key: str, value: float, dec: int, unit: str) -> str:
-        """Valeur affichee a droite d'un curseur de master. Tempo auto sans BPM detecte : « -- BPM » (le curseur reste a 120, mais ce n'est pas un tempo mesure)."""
-        if key == "tempo" and float(params.get("bpm_auto", 0.0)) >= 0.5 and not detected_bpm() and not tap_state["bpm"]:
-            return "-- BPM"
+        """Valeur affichee a droite d'un curseur de master."""
         if key == "comp_pix":                                          # taille du bloc en pixels ecran (#277) : 2 x 4^curseur, de 2 a 8 px
             return "aucun" if value <= 0 else f"{2.0 * 4.0 ** (value / 100.0):.1f} px"
         return f"{value:.{dec}f}{unit}"
@@ -244,14 +242,6 @@ def install(c):
                     if var.get() != want:
                         var.set(want)
                 except (tk.TclError, KeyError, ValueError):
-                    pass
-        for key, var, factor, dec, text, unit in vj_ui.get("knobs", []):
-            if key == "tempo":
-                try:
-                    want = knob_text(key, float(var.get()), dec, unit)
-                    if text.get() != want:
-                        text.set(want)
-                except tk.TclError:
                     pass
         refresh_folds = vj_ui.get("fold_refresh")                  # (#328) le point ambre des sections repliees de l'onglet Look
         if refresh_folds is not None:
@@ -698,7 +688,7 @@ def install(c):
             win.title("Master automations")
             win.configure(bg=a2w.GUI_PANEL_BG)
             tk.Label(win, text="Chaque master peut suivre sa propre courbe. Elles restent quand une scene change, se rappellent avec les memoires de masters,\n"
-                               "et la panique (X) les coupe. Le tempo reste manuel, tap ou auto.", justify="left", anchor="w", bg=a2w.GUI_PANEL_BG,
+                               "et la panique (X) les coupe. Le tempo se pose par tap ou en auto.", justify="left", anchor="w", bg=a2w.GUI_PANEL_BG,
                      fg=a2w.GUI_MUTED_FG).pack(padx=14, pady=(12, 6), anchor="w")
             grid = tk.Frame(win, bg=a2w.GUI_PANEL_BG)
             grid.pack(padx=14, pady=(0, 6), anchor="w")
@@ -752,9 +742,6 @@ def install(c):
             for i, args in enumerate((
                     ("react_master", "Reac", 0, 200, 5, 100.0, "%", 100, "Master de l'audioreactivite : multiplie tout ce qui vient du son (basses, mediums, aigus, kick) "
                                                                         "pour tous les effets. 0 % = le visuel ne reagit plus a l'audio, 100 % = normal, 200 % = double."),
-                    ("tempo", "Tempo", 0, 240, 1, 120.0, " BPM", 120, "Tempo des animations (halo, fonte, cellules, fond anime, noise) et des courbes d'automation, en BPM : "
-                                                                   "120 BPM = vitesse normale, 60 BPM = deux fois plus lent. Le tap tempo et « Tempo auto » (BPM detecte) "
-                                                                   "le posent pour toi. La video de fond et le logo anime gardent leur cadence."),
                     ("overlay_master", "Overlay", 0, 100, 5, 100.0, "%", 100, "Presence de l'overlay (logo, texte, contour, halo) : 100 % = normal, 0 % = invisible, "
                                                                               "les effets du fond continuent."),
                     ("bg_master", ui_name("ui.background"), 0, 100, 5, 100.0, "%", 100, "Luminosite du fond (video, spectre ou motif) : 100 % = normal, 0 % = fond noir, "
@@ -779,7 +766,7 @@ def install(c):
             auto_btn.configure(width=7)                          # largeur fixe : rien ne bouge (#378)
             vj_ui["master_auto_btn"] = auto_btn
             Tooltip(auto_btn, "Ouvre la fenetre des automations des masters : une courbe par master (Reac, Overlay, Background, Hue, Effets), "
-                              "sauvegardee avec la salle et les memoires de masters. Le tempo reste manuel, tap ou auto.")
+                              "sauvegardee avec la salle et les memoires de masters. Le tempo se pose par tap ou en auto.")
             toggle(f, "bpm_auto", "Tempo auto", "Le master du tempo suit le BPM detecte a partir des kicks (120 BPM = 100 %). "
                                                  "Il faut des kicks reguliers : sans BPM fiable, le tempo ne bouge pas.",
                    row=4, column=0, columnspan=3, sticky="w", padx=6, pady=(3, 0))
