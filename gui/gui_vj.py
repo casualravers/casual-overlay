@@ -6,7 +6,7 @@ arrivent par le contexte `c` (`install(c)`), ceux que le reste de la fenetre uti
 from __future__ import annotations
 from core.labels import label as ui_name
 
-BPM_LABEL_W = 30                       # « 120 BPM auto  1 auto (reprise) » : le plus long texte du voyant BPM (onglet Masters)
+
 # couleurs du voyant du budget GPU (#318) : vert / orange / rouge (le rouge est celui des alertes du statut, `gui_audio.ALERT_FG`)
 GPU_COLORS = {"ok": "#4cd964", "warn": "#ff9f1c", "over": "#ff5a4d"}
 from core import bestof as core_bo
@@ -31,6 +31,47 @@ import skin
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
+
+
+class FitLabel(tk.Label):
+    """Etiquette dont le texte s'adapte a la largeur QUE LUI DONNE la grille (#467) : elle ne demande qu'une largeur minime (jamais de depassement, la fenetre ne grandit pas
+    selon le texte) et raccourcit avec des points de suspension ce qui ne tient pas ; `full_text()` rend le texte entier. Meme interface que tk.Label (`configure(text=...)`)."""
+
+    def __init__(self, parent, **kw) -> None:
+        self._full = str(kw.pop("text", ""))
+        kw["width"] = 1
+        super().__init__(parent, text=self._full, **kw)
+        self._font = tkfont.Font(font=self.cget("font"))
+        self.bind("<Configure>", lambda _e: self._fit())
+
+    def full_text(self) -> str:
+        return self._full
+
+    def configure(self, cnf=None, **kw):
+        opts = dict(cnf) if isinstance(cnf, dict) else {}
+        opts.update(kw)
+        if "text" in opts:
+            self._full = str(opts.pop("text"))
+            self._fit()
+        return tk.Label.configure(self, **opts) if opts else None
+
+    config = configure
+
+    def _fit(self) -> None:
+        room = self.winfo_width() - 2 * (int(str(self.cget("bd"))) + int(str(self.cget("padx"))) + int(str(self.cget("highlightthickness"))))
+        text = self._full
+        if room > 8 and self._font.measure(text) > room:
+            lo, hi = 0, len(text)
+            while lo < hi:                          # le plus long debut qui tient avec les points de suspension
+                mid = (lo + hi + 1) // 2
+                if self._font.measure(text[:mid].rstrip() + "\u2026") <= room:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = text[:lo].rstrip() + "\u2026"
+        if str(tk.Label.cget(self, "text")) != text:
+            tk.Label.configure(self, text=text)
 
 
 ICON_ROOT = Path(__file__).resolve().parent.parent      # racine du depot ou du dossier portable (asset/ y est copie)
@@ -735,8 +776,9 @@ def install(c):
             Tooltip(one, "Appuie sur le premier temps de la mesure (touche virgule dans la fenetre de rendu) : le strobe auto tombe alors sur les 1 "
                          "et le VJ « en rythme » change de scene exactement sur un 1. La grille se recale seule sur les kicks et s'efface quand ils "
                          "disparaissent. Avec « Temps 1 auto », le 1 se pose aussi tout seul (reprise des kicks, drop) ; ton appui reste prioritaire.")
-            bpm = vj_ui["bpm"] = tk.Label(f, text="\u2014 BPM", width=BPM_LABEL_W, anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)   # largeur fixe : \u00ab -- BPM \u00bb et \u00ab 120 BPM auto  1 auto (reprise) \u00bb ne decalent pas l'onglet
-            bpm.grid(row=3, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+            bpm = vj_ui["bpm"] = FitLabel(f, text="\u2014 BPM", anchor="w", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG)   # #467 : prend la largeur de sa cellule (deux colonnes), raccourcit son texte au lieu de depasser ; la largeur ne depend plus du texte
+            bpm.grid(row=3, column=3, columnspan=2, sticky="we", padx=6, pady=(3, 0))
+            Tooltip(bpm, "BPM : « 120 BPM auto » (detecte sur les kicks) ou « 120 BPM (tap) », suivi d'ou vient le 1 de la grille. Le texte est raccourci quand la place manque.")
             auto_btn = button(f, "Auto...", master_auto_window, row=3, column=5, sticky="e", padx=6, pady=(3, 0))
             auto_btn.configure(width=7)                          # largeur fixe : rien ne bouge (#378)
             vj_ui["master_auto_btn"] = auto_btn

@@ -1688,6 +1688,7 @@ def check_gui() -> None:
     check(out.get("x_history") == (True,) * 4 and out.get("x_history_lock") == (True, True, True) and out.get("x_lock_bar_off") is True,
           "historique (GUI): chaque scene jouee est notee, Retour rejoue la precedente, le verrou l'interdit", str((out.get("x_history"), out.get("x_history_lock"))))
     check(out.get("x_drop_foudre") == (True, True), "foudre (GUI): le Drop declenche la grande decharge et n'envoie pas le flash blanc plein ecran", str(out.get("x_drop_foudre")))
+    check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
     check(out.get("x_foudre_ui") == (True,) * 11, "foudre (GUI): interrupteur Strobe / Foudre au-dessus du bouton, reglages de la foudre actifs ou grises selon le mode, curseurs et couleur ecrivent les reglages",
@@ -9593,6 +9594,20 @@ def gui_expand_steps(c, s, out) -> None:
     fads_ = [w for w in walk_(mpanel) if type(w).__name__ == "FaderScale"]
     out["x_vj_faders"] = (len(fads_) >= 10, all(f_._has_readout and f_._stretch for f_ in fads_), any(f_._auto_var is not None for f_ in fads_),
                           not any(w.winfo_class() == "Checkbutton" and str(w.cget("text")) == "~" for w in walk_(mpanel)))
+    # #467 : le voyant BPM ne depasse jamais de sa cellule (deux colonnes), meme avec le texte le plus long ; la largeur demandee ne depend pas du texte
+    import tkinter.font as _tkf467
+    bpm_w = ui.get("bpm")
+    if bpm_w is not None and hasattr(bpm_w, "full_text"):
+        for long_txt in ("187 BPM auto  1 auto (reprise)", "187 BPM (tap)", "\u2014 BPM"):
+            req0 = bpm_w.winfo_reqwidth()
+            bpm_w.configure(text=long_txt)
+            root.update()
+            cell = bpm_w.master.grid_bbox(3, 3, 4, 3)
+            fnt = _tkf467.Font(font=bpm_w.cget("font"))
+            ok = (bpm_w.full_text() == long_txt, bpm_w.winfo_width() <= cell[2], fnt.measure(str(bpm_w.cget("text"))) <= bpm_w.winfo_width(), bpm_w.winfo_reqwidth() == req0)
+            out.setdefault("x_bpm_fit", []).append(ok)
+    else:
+        out["x_bpm_fit"] = [("voyant introuvable",)]
     knobs =[w for w in walk_(mpanel) if w.winfo_class() == "Scale"]
     keys = ("react_master", "tempo", "overlay_master", "bg_master", "hue_master")
     before = {k: params[k] for k in keys}
