@@ -14916,6 +14916,54 @@ def check_strobe_lightning_pure() -> None:
           "les deux interrupteurs sont des reglages de salle (ni scenes ni presets)")
 
 
+def check_icone_pure() -> None:
+    """Icone et raccourci du lanceur (#465, pur) : .ico valide avec toutes les tailles, script de raccourci (essai, creation, remplacement sans doublon), portable."""
+    print("-- icone et raccourci du lanceur (pur)")
+    import subprocess
+    import tempfile
+    from PIL import Image
+    root_ = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(root_ / "tools"))
+    import make_icon as mi_
+    import build_portable as bp_
+    ico, png = root_ / "asset" / "casual-overlay.ico", root_ / "asset" / "casual-overlay-icone.png"
+    check(png.is_file() and ico.is_file(), "icone: l'image source et le .ico sont dans asset/")
+    head = ico.read_bytes()[:6] if ico.is_file() else b""
+    with Image.open(ico) as im_:
+        sizes = tuple(sorted(s[0] for s in im_.info.get("sizes", ())))
+    check(head[:4] == b"\x00\x00\x01\x00" and int.from_bytes(head[4:6], "little") == len(mi_.SIZES) and sizes == tuple(sorted(mi_.SIZES)) == (16, 24, 32, 48, 64, 128, 256),
+          "icone: .ico valide avec les sept tailles (16, 24, 32, 48, 64, 128, 256)", str(sizes))
+    with tempfile.TemporaryDirectory() as td_:
+        out_ = Path(td_) / "test.ico"
+        check(mi_.build_ico(png, out_) == (16, 24, 32, 48, 64, 128, 256), "icone: make_icon.build_ico refabrique toutes les tailles")
+    ps1 = root_ / "tools" / "creer_raccourci.ps1"
+    check(ps1.is_file() and "tools" in bp_.APP_DIRS, "raccourci: le script est dans tools/, dossier embarque par le portable (APP_DIRS)")
+    if sys.platform != "win32":
+        check(True, "raccourci: essai et creation reserves a Windows (WScript.Shell)")
+        return
+    with tempfile.TemporaryDirectory() as td_:
+        def run(*args):
+            return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(ps1), "-Dossier", td_, *args],
+                                  capture_output=True, text=True, timeout=60)
+        essai = run("-Essai")
+        kv = dict(line.split("=", 1) for line in essai.stdout.splitlines() if "=" in line)
+        check(essai.returncode == 0 and kv.get("lien", "").endswith("casual-overlay.lnk") and kv.get("cible", "").endswith("start.bat")
+              and Path(kv.get("cible", "")).is_file() and kv.get("icone", "").endswith("casual-overlay.ico") and Path(kv.get("icone", "")).is_file()
+              and Path(kv.get("dossier", "")).resolve() == root_.resolve() and not list(Path(td_).glob("*.lnk")),
+              "raccourci: -Essai donne le lien, la cible (start.bat), l'icone et le dossier de travail, sans rien creer", essai.stdout[:300] + essai.stderr[:200])
+        first = run()
+        second = run()
+        links = list(Path(td_).glob("*.lnk"))
+        read = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                               f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{links[0]}') ; $s.TargetPath ; $s.WorkingDirectory ; $s.IconLocation"] if links else ["cmd", "/c", "exit 1"],
+                              capture_output=True, text=True, timeout=60)
+        target_, workdir_, icon_ = (read.stdout.strip().splitlines() + ["", "", ""])[:3]
+        check(first.returncode == 0 and second.returncode == 0 and len(links) == 1 and links[0].name == "casual-overlay.lnk"
+              and Path(target_).resolve() == (root_ / "start.bat").resolve() and Path(workdir_).resolve() == root_.resolve() and icon_.lower().startswith(str(ico).lower()),
+              "raccourci: cree sans droits administrateur (cible start.bat, dossier de travail = l'appli, icone), recree = remplace, jamais de doublon",
+              f"{first.stderr[:200]} {len(links)} {target_} {workdir_} {icon_}")
+
+
 def check_masters_auto_pure() -> None:
     """Automations des cinq masters (#378, pur) : courbes coupees par defaut, tempo et master exclus, jamais capturees ni appliquees par une scene ou un preset,
     gardees par les memoires de masters, coupees par la panique."""
@@ -23178,7 +23226,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -23191,7 +23239,7 @@ SUITE = (
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
-    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
+    "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
 )
