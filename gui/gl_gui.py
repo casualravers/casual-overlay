@@ -1883,6 +1883,13 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         except tk.TclError:
             pass
 
+    def lift_scene_msg() -> None:
+        try:
+            if scene_msg_label.winfo_ismapped():
+                scene_msg_label.lift()
+        except tk.TclError:
+            pass
+
     def show_scene_msg(*_args) -> None:
         if not scene_msg.get():
             hide_scene_msg()
@@ -1890,6 +1897,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         try:
             scene_msg_label.place(in_=scene_top, x=10, y=scene_bar.winfo_y() + scene_bar.winfo_height(), relwidth=1.0, width=-20)
             scene_msg_label.lift()
+            # l'action qui pose le message reconstruit souvent la liste juste apres (Annuler, retirer...) : ses nouveaux widgets passeraient
+            # par-dessus le bandeau, qui resterait cache (#464) ; on le remet au premier plan une fois la reconstruction faite
+            scene_msg_label.after_idle(lift_scene_msg)
             if msg_toast["after"] is not None:
                 scene_msg_label.after_cancel(msg_toast["after"])
             msg_toast["after"] = scene_msg_label.after(MSG_SHOW_MS, hide_scene_msg)

@@ -1794,6 +1794,10 @@ def check_gui() -> None:
     check(out.get("x_library") == (True,) * 4, "etendu (GUI): bibliotheque a gauche du set, glisser une scene sur la liste l'ajoute au rang vise", str(out.get("x_library")))
     check(out.get("x_plus5") == (True,) * 5,
           "etendu (GUI): le bouton +5 ajoute cinq scenes aleatoires d'un coup (noms inedits, aucun preset, rien d'applique)", str(out.get("x_plus5")))
+    ub_ = out.get("x_undo_buttons", {})
+    check(ub_.get("btn") == (True, True) and ub_.get("propre") is True and all(ub_.get(k) == (True, True, True) and ub_.get(k + "_msg") == ((True, True, True),) * 2 and ub_.get(k + "_shown") == (True, True)
+                                                 for k in ("ajout", "plus", "plus5", "retrait", "deplacement", "duree")),
+          "annuler / retablir (#464) : les vrais boutons du pied de liste defont puis refont ajout, +, +5, retrait, deplacement et duree", str(ub_))
     check(out.get("x_drag") == (True,) * 4,
           "etendu (GUI): plus de fleches ; glisser le numero d'une ligne deplace l'entree ; la barre du haut met toutes les scenes dans une bande defilante", str(out.get("x_drag")))
     check(out.get("x_plus") == (True,) * 6,
@@ -10357,6 +10361,73 @@ def gui_expand_steps(c, s, out) -> None:
     order2 = [r["name"] for r in book.rows()]
     out["x_drag"] = (not arrows, order1 == order0[1:3] + order0[:1] + order0[3:], order2 == order0,
                      len(sc["strip"]().winfo_children()) == 1 and len(sc["strip"]().winfo_children()[0].winfo_children()) == len(book.rows()))
+    # annuler / retablir (#464) : les VRAIS boutons du pied de liste (invoke), apres chaque sorte de modification
+    sc["refresh_panel"](force=True)
+    root.update()
+
+    def foot_btn(text):
+        found = [w for w in walk_(panel) if w.winfo_class() == "Button" and str(w.cget("text")) == text and w.winfo_ismapped()]
+        return found[0] if found else None
+    un_b, re_b = foot_btn("Annuler"), foot_btn("Retablir")
+    hist = {"btn": (un_b is not None, re_b is not None)}
+
+    def rows_now():
+        return [r["name"] for r in book.rows()]
+
+    def shown_rows():
+        t_end_ = time.monotonic() + 5
+        while len(sc["panel_state"]["rows"]) != len(book.rows()) and time.monotonic() < t_end_:
+            root.update()
+            time.sleep(0.01)
+        return len(sc["panel_state"]["rows"]) == len(book.rows())
+
+    msg_lbl = c["scene_msg_label"]
+    seen = {"all": []}
+
+    def click(btn):
+        c["scene_msg_label"].master.event_generate("<Motion>")
+        btn.invoke()
+        root.update()
+        # le retour est VISIBLE : le message est pose, le bandeau est affiche et rien ne le recouvre
+        stack = root.tk.eval("winfo children " + str(msg_lbl.master)).split()
+        top = stack[-1] == str(msg_lbl)
+        seen["all"].append((msg_lbl.cget("text") != "" and (str(msg_lbl.cget("text")).startswith(("Annule", "Retabli", "Rien"))),
+                        bool(msg_lbl.winfo_ismapped()), top))
+
+    def undo_redo(label, action, observe):
+        """Fait `action`, puis Annuler (l'etat revient), puis Retablir (l'etat revient a l'apres-action)."""
+        before = observe()
+        action()
+        root.update()
+        sc["refresh_panel"](force=True)
+        root.update()
+        after = observe()
+        ub, rb = foot_btn("Annuler"), foot_btn("Retablir")
+        click(ub)
+        undone = observe()
+        shown_u = shown_rows()
+        sc["refresh_panel"](force=True)
+        root.update()
+        rb = foot_btn("Retablir")
+        click(rb)
+        redone = observe()
+        shown_r = shown_rows()
+        hist[label] = (before != after, undone == before, redone == after)
+        hist[label + "_msg"] = tuple(seen["all"]); seen["all"] = []
+        hist[label + "_shown"] = (shown_u, shown_r)
+        book.undo()                                       # on laisse le set comme on l'a trouve pour la suite
+        sc["refresh_panel"](force=True)
+        root.update()
+        msg_lbl.event_generate("<Button-1>")               # un clic referme le bandeau
+    base_rows = rows_now()
+    undo_redo("ajout", lambda: sc["add_entry"]("Scene C"), rows_now)
+    undo_redo("plus", lambda: sc["add_random"](), rows_now)
+    undo_redo("plus5", lambda: sc["add_random5"](), rows_now)
+    undo_redo("retrait", lambda: sc["remove_entry"](len(book.rows()) - 1), rows_now)
+    undo_redo("deplacement", lambda: sc["move_to"](0, 2), rows_now)
+    undo_redo("duree", lambda: sc["entry_vj"](0, seconds=37.0), lambda: book.rows()[0].get("seconds"))
+    hist["propre"] = rows_now() == base_rows
+    out["x_undo_buttons"] = hist
     sc["refresh_panel"](force=True)
     # scenes provisoires (tirees par +5) : repere, Garder avec renommage, retirer les provisoires
     ops = sc["panel_ops"]
