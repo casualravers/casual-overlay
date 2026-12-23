@@ -9,13 +9,15 @@ import math
 
 from core.tempo import TempoTracker
 
-BPM_LO, BPM_HI = 70.0, 180.0           # plage de repli : un tempo a la double ou a la moitie est ramene dans cette plage
+BPM_LO, BPM_HI = 70.0, 190.0           # plage de repli : un tempo a la double ou a la moitie est ramene dans cette plage
 BPM_MIN_KICKS = 6                      # pas d'estimation avant ce nombre de kicks recents
 BPM_WINDOW_S = 24.0                    # on ne regarde que les kicks des dernieres secondes (le morceau change)
 BPM_CLUSTER = 0.03                     # deux estimations a moins de 3 % l'une de l'autre votent pour le meme tempo
 BPM_MIN_CONFIDENCE = 0.45              # part des estimations qui s'accordent ; en dessous : pas de BPM
 KICK_SURE = 0.65                       # confiance des kicks au-dessus de laquelle on ne les contredit jamais
 TEMPO_SURE = 0.75                      # confiance du tempo du son qui permet de contredire des kicks peu surs
+BEAT_N, BEAT_TOL = 6, 0.012            # la periode de la batterie compte quand ses dernieres lectures (1,5 s) s'accordent a 1,2 % pres
+BEAT_CONFIDENCE = 0.8                  # confiance donnee a cette periode stable
 BPM_LOST_S = 5.0                      # sans kick depuis ce temps, le BPM est perdu
 RESUME_GAP_S = 1.5                     # un kick apres un vide d'au moins ce temps ouvre une nouvelle serie (Temps 1 auto : son 1)
 DROP_REANCHOR_S = 4.0                  # un seul « 1 » par drop, meme si deux detecteurs le voient
@@ -266,6 +268,7 @@ class Rhythm:
     def __init__(self) -> None:
         self.est = BpmEstimator()
         self.tempo = TempoTracker()
+        self._beat: list[float] = []           # dernieres periodes de la batterie (engine.drums), en BPM
         self._from_tempo = False               # le BPM affiche vient du suivi de tempo (et non des kicks)
         self.drop = DropDetector()
         self.bpm: float | None = None
@@ -291,6 +294,7 @@ class Rhythm:
     def reset(self) -> None:
         self.est.reset()
         self.tempo.reset()
+        self._beat.clear()
         self.bpm, self.confidence, self._off, self._last_kick = None, 0.0, 0, None
         self.grid.clear()
         self.beat_index = None
@@ -312,8 +316,18 @@ class Rhythm:
                 and self._last_kick is not None and now - self._last_kick < BPM_LOST_S):
             self.grid.anchor_at(self._phrase_start, self.bpm, "reprise")
 
+    def _steady_beat(self) -> float | None:
+        """Periode de la batterie si elle est stable (elle saute d'une valeur a l'autre sans batterie : voix, nappe)."""
+        got = self._beat
+        if len(got) < BEAT_N or max(got) > min(got) * (1.0 + BEAT_TOL):
+            return None
+        return sum(got) / len(got)
+
     def _evaluate(self, now: float) -> None:
         tempo, tconf = self.tempo.estimate(now)             # periodicite du son, sans kick
+        beat = self._steady_beat()
+        if beat is not None:                                # plus sure que le son entier : lue sur les seules hausses des graves et du corps (#496)
+            tempo, tconf = beat, BEAT_CONFIDENCE
         lost = self._last_kick is not None and now - self._last_kick > BPM_LOST_S
         if lost:
             self.est.reset()
@@ -356,6 +370,12 @@ class Rhythm:
 
     def update(self, now: float, levels: dict, beat: bool = False) -> str | None:
         """Un pas d'analyse : `beat` = un kick vient d'etre detecte. Rend "build" / "drop" quand la montee ou le drop est detecte."""
+        if now - self._eval_at >= self.EVAL_EVERY_S:         # une lecture par evaluation
+            value = levels.get("beat_bpm")
+            if value:
+                self._beat = (self._beat + [float(value)])[-BEAT_N:]
+            else:
+                self._beat.clear()
         if "flux" in levels:
             self.tempo.feed(now, float(levels["flux"]))
         if beat:

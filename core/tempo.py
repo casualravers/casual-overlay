@@ -21,7 +21,7 @@ from collections import deque
 RATE = 100.0                  # valeurs de flux par seconde (grille reguliere)
 WINDOW_S = 10.0               # fenetre d'analyse
 MIN_S = 5.0                   # pas d'estimation avant ce temps de musique
-BPM_RANGE = (70.0, 180.0)
+BPM_RANGE = (70.0, 190.0)
 EVERY_S = 0.5                 # une estimation toutes les 0,5 s
 LOCAL_S = 0.4                 # moyenne locale retiree du flux
 PRIOR_BPM, PRIOR_OCT = 125.0, 0.6

@@ -189,7 +189,7 @@ def check_microphone(sd=None, synthetic: bool = False) -> Check | None:
                      "Choisis une entree WASAPI (ou ASIO) avec --audio-device : le pilote MME ajoute 30 a 100 ms de retard.")
     if "WASAPI" in api.upper() and sys.platform == "win32":
         return Check("Micro", "ok", detail + " ; si l'image est en retard : coupe les « ameliorations audio » du micro "
-                                            "(Parametres > Son > Proprietes du micro), elles ajoutent du delai")
+                                            "(Parametres > Son > Proprietes du micro), elles ajoutent du delai et la suppression de bruit efface la musique")
     return Check("Micro", "ok", detail)
 
 

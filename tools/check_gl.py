@@ -5844,6 +5844,64 @@ def check_drums() -> None:
     check(0.2 < lt["hat"] <= 0.4 and "since_hat" in lt and lt["snare"] == 0.0, "latest(): l'enveloppe des hats part de la force de la frappe", str(round(lt["hat"], 2)))
 
 
+def check_input_quality() -> None:
+    """#496 : cable, salle ou telephone, reconnus sans reglage ; une cassure n'est pas un telephone ; les sources basses ne sont jamais muettes."""
+    print("Qualite de l'entree (cable, salle, telephone)")
+    import bench_audio as ba
+    from core import explain
+    from core.inputquality import InputQuality
+    from engine import audio as au
+    rate = 48000
+
+    def listen(sig):
+        ex, buf, out = au.FeatureExtractor(rate), np.zeros(2048, np.float32), []
+        for i in range(0, len(sig) - 512, 512):
+            buf = np.concatenate((buf[512:], sig[i:i + 512]))
+            lv, _b = ex.process(buf, 512 / rate, (i + 512) / rate)
+            out.append(((i + 512) / rate, ex.quality.quality, ex.quality.phone, lv["bass"], lv["bands"][0]))
+        return ex, out
+    x, _tr = ba.song(150, 16.0, True)
+    ex, cab = listen(ba.degrade(x, rate, "cable"))
+    check(ex.quality.quality in ("line", "room") and ex.quality.phone == 0.0, "entree: un son complet n'est jamais pris pour un telephone", str(ex.quality.snapshot()))
+    ex, tel = listen(ba.degrade(x, rate, "telephone"))
+    check(ex.quality.quality == "phone" and ex.quality.phone == 1.0, "entree: le haut-parleur d'un telephone est reconnu", str(ex.quality.snapshot()))
+    check(max(b for t, _q, _p, b, _s in tel if t > 10) > 0.5 and max(s for t, _q, _p, _b, s in tel if t > 10) > 0.5, "telephone: les sources basses et sub suivent la bande la plus grave qui existe")
+    ex, end = listen(ba.degrade(np.concatenate((x, np.zeros(rate * 6, x.dtype))), rate, "telephone"))
+    check(max(max(b, s) for t, _q, _p, b, s in end if t > 19) < 0.25, "telephone: le morceau fini, le souffle seul n'anime pas les basses", f"{max(max(b, s) for t, _q, _p, b, s in end if t > 19):.2f}")
+    steps = [abs(b[2] - a[2]) for a, b in zip(tel, tel[1:])]
+    check(max(steps) < 0.02, "telephone: passage en fondu, sans a-coup", f"{max(steps):.3f}")
+    # hysteresis et cassure, sur des mesures injectees
+    def feed(q, t, secs, low, body, air, quiet, total):
+        for i in range(int(secs * 50)):
+            t += 0.02
+            loud = i % 20 < 4
+            q.update(t, low if loud else low * 0.01, body if loud else body * 0.1, air if loud else quiet, total)
+        return t
+    q = InputQuality()
+    t = feed(q, 0.0, 14.0, 1e-1, 1e-2, 1e-3, 1e-9, 1e-1)
+    check(q.quality == "line", "entree: cable reconnu (graves presents, souffle tres bas)", str(q.snapshot()))
+    t = feed(q, t, 20.0, 1e-7, 1e-2, 1e-3, 1e-9, 1e-2)
+    check(q.quality == "line" and q.phone == 0.0, "entree: une cassure sans basses sur cable reste un cable", str(q.snapshot()))
+    t = feed(q, t, 30.0, 1e-7, 3e-7, 1e-8, 1e-9, 1e-6)
+    check(q.quality == "phone", "entree: on passe au telephone en cours de route", str(q.snapshot()))
+    q2 = InputQuality()
+    t = feed(q2, 0.0, 14.0, 1e-1, 1e-2, 1e-3, 1e-9, 1e-1)
+    seen, t0 = [], t
+    for _ in range(20):
+        t = feed(q2, t, 1.0, 1e-7, 3e-7, 1e-8, 1e-9, 1e-6)
+        seen.append((t - t0, q2.quality))
+    first = next(s for s, v in seen if v == "phone")
+    check(first >= 5.0, "entree: il faut 5 s d'avis constant avant de changer", f"{first:.0f} s")
+    held = InputQuality()
+    t = feed(held, 0.0, 14.0, 1e-1, 1e-2, 1e-3, 1e-9, 1e-1)
+    feed(held, t, 30.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    check(held.quality == "line", "entree: un silence ne change pas l'avis")
+    hiss = (0.003 * np.random.default_rng(4).standard_normal(rate * 30)).astype(np.float32)
+    r = ba.replay(hiss)
+    check(max(len(r[i]) for i in ba.INSTRUMENTS) <= 2, "souffle de micro seul: 5 declenchements par minute au plus", str({i: len(r[i]) for i in ba.INSTRUMENTS}))
+    check(len({explain.input_text({"quality": k}) for k in ("line", "room", "phone", None)}) == 4 and explain.input_text(None) == explain.input_text({}), "entree: un texte par qualite")
+
+
 def check_annoter_drums() -> None:
     """#493 : outil de correction des marques (modele, son de controle, gestes a la souris, enregistrement)."""
     print("Correction des marques kick / snare / hat")
@@ -9124,6 +9182,25 @@ def check_tempo() -> None:
         if int(t / (60 / 70.0) * 100) % 100 == 0 and t > 3.0:        # des kicks a la moitie du tempo (70 BPM) : le tempo double l'emporte
             r2.update(t, {"flux": 0.0}, True)
     check(r2.bpm is not None and abs(r2.bpm / 140 - 1.0) < 0.05, "rythme: kicks a la moitie du tempo du son, le BPM est le tempo double", str(r2.bpm))
+    # periode de la batterie (engine.drums, #496) : elle tranche quand les kicks sont peu surs
+    r3 = Rhythm()
+    for t, f in train(120, 20.0, seed=7):                            # le son seul dirait 120 (motif en triolets sur 180)
+        r3.update(t, {"flux": f, "beat_bpm": 180.2}, False)
+    check(r3.bpm is not None and abs(r3.bpm / 180.2 - 1.0) < 0.01, "rythme: la periode de la batterie, stable, l'emporte sur le tempo du son", str(r3.bpm))
+    r4, wild = Rhythm(), (120.0, 145.0, 99.0, 171.0)
+    for i in range(2000):
+        r4.update(i * 0.0107, {"beat_bpm": wild[int(i * 0.0107 / 0.3) % 4]}, False)
+    check(r4.bpm is None, "rythme: une periode de batterie instable ne donne aucun BPM", str(r4.bpm))
+    r5 = Rhythm()
+    for i in range(3000):
+        r5.update(i * 0.01, {"beat_bpm": 100.0}, i % 60 == 0 and i > 0)                 # kicks tres reguliers a 100, batterie d'accord
+    for i in range(3000, 6000):
+        r5.update(i * 0.01, {"beat_bpm": 150.0}, i % 60 == 0)                           # la batterie se trompe : des kicks surs ne sont jamais contredits
+    check(r5.bpm is not None and abs(r5.bpm / 100.0 - 1.0) < 0.01, "rythme: des kicks surs ne sont pas contredits par la periode de la batterie", str(r5.bpm))
+    r6 = Rhythm()
+    for i in range(1500):
+        r6.update(i * 0.0107, {"beat_bpm": 150.0 if i < 900 else None}, False)
+    check(r6.bpm is None, "rythme: plus de periode de batterie ni de son rythme, plus de BPM perime", str(r6.bpm))
 
 
 def check_playback() -> None:
@@ -23813,7 +23890,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23827,7 +23904,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",

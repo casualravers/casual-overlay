@@ -12,6 +12,7 @@ import time
 from collections import deque
 
 from core.audio_layers import END_GRIDS, PHRASE_BEATS, PULSE_GRIDS, cycle_end
+from core.inputquality import InputQuality
 from core.onset import FastAttack, KickClassifier, OnsetDetector, WideRise
 from core.phase import PhaseTracker
 from core.pulse import LeadGate, PulseClock
@@ -101,6 +102,7 @@ BEAT_IDLE_S = 10.0           # valeur de since_beat tant qu'aucun kick n'est vu
 GRID_BEAT_EARLY = 0.05       # part de temps dont le numero de temps continu (grid_beat) devance le « 1 » de la grille : pas de scintillement pile sur le temps
 HIT_MIN = 0.0003             # energie minimale de la bande aigue pour declarer une frappe (charleys, claps)
 HIT_REFRACTORY_S = 0.09
+PHONE_HAT_LOSS = 0.30        # part de sensibilite retiree aux hats et snares au telephone (#496)
 HAT_DECAY_TAU_S = 0.05       # enveloppe des hats : une double-croche a 180 BPM dure 83 ms
 HIT_DECAY_TAU_S = 0.12       # decroissance de l'enveloppe des frappes (plus vive que celle du kick)
 # Lot 5 : 8 enveloppes continues, de la sub-basse a l'air (nom, bas, haut en Hz, attaque, relachement en s) : le visuel suit le corps du son, pas
@@ -118,6 +120,7 @@ HOLD_KEYS = ("bass", "mid", "high")       # enveloppes breves : `latest()` rend 
 READER_FORGET_S = 5.0                     # un lecteur de `latest()` qui ne lit plus est oublie
 BANDS8_GATE = 0.0005              # sous cette amplitude de bin : silence (comme BAND_GATE)
 EARLY_AGE_S = 0.010               # retard typique du detecteur temporel (core.onset.FastAttack) sur le debut du kick
+PHONE_GATE = 0.7                  # part du seuil de silence retiree quand l'entree est un telephone (#496)
 RISE_FLOOR = 0.1                  # ondulation d'une basse tenue dans une fenetre courte : ce n'est pas une montee
 RISE_MAX = 10.0                   # derivee publiee (unites d'enveloppe par seconde), plafonnee
 PULSE_USABLE = 0.30               # confiance minimale de l'horloge pour que les grilles de pulsation emettent des evenements
@@ -173,6 +176,7 @@ class FeatureExtractor:
         self.legacy = os.environ.get("CASUAL_AUDIO_ANCIEN", "").strip() == "1"
         self.bank = SpectralBank(rate, {n: b[0] for n, b in FAST_BANDS.items()})
         self.drums = DrumDetector(self.bank.hop / rate)      # kick, snare, hat (#96, #495)
+        self.quality = InputQuality()                        # cable, salle ou telephone (#496)
         self.attack_age = {}                                 # instrument -> secondes entre l'attaque et la decision, a la derniere detection (#500)
         self._fast_peak = {n: 0.0 for n in FAST_BANDS}
         self._fast_env = {n: 0.0 for n in FAST_BANDS}
@@ -233,7 +237,9 @@ class FeatureExtractor:
         if not self.legacy:
             new = min(int(round(dt * self.rate)), len(samples))
             self._steps = self.bank.push(samples[len(samples) - new:])
+            self._listen_quality(now)
             self._fast_levels(levels, self._steps, dt)
+            self._fill_bass(levels)
         bands, rises = [], []
         if not self.legacy:
             return levels, self._decide(levels, raw, flux, fast, dt)
@@ -278,6 +284,7 @@ class FeatureExtractor:
         levels["edge_hat"], levels["edge_snare"], levels["edge_hit"] = hat > 0.0, snare > 0.0, max(hat, snare) > 0.0
         levels["force"] = {"hat": hat, "snare": snare, "hit": max(hat, snare)}
         self._publish_raw(levels, raw, flux)
+        levels["beat_bpm"] = self.drums.beat_bpm()            # tempo de la batterie : core.rhythm le prefere au tempo du son entier
         return beat
 
     @staticmethod
@@ -286,6 +293,26 @@ class FeatureExtractor:
         levels["raw_bass"] = raw["bass"]
         levels["raw_mid"], levels["raw_high"], levels["raw_rms"] = raw["mid"], raw["high"], raw["rms"]       # bruts (hors auto-gain) pour les phases du morceau
 
+    def _listen_quality(self, now: float) -> None:
+        m, regs, _power, _ages = self._steps
+        if m:
+            low, body, air = (float((regs[n] ** 2).mean()) for n in ("low", "body", "air"))
+            self.quality.update(now, low, body, air, low + body + air + float((regs["mid"] ** 2).mean()) + float((regs["pres"] ** 2).mean()))
+
+    def _fill_bass(self, levels: dict) -> None:
+        """Au telephone il n'y a pas de graves : les sources basses et sub liraient du souffle (ou rien). Elles prennent, en fondu, la bande la plus
+        grave qui existe : le corps (150-400 Hz)."""
+        w = self.quality.phone
+        if w <= 0.0:
+            return
+        k = [b[0] for b in BANDS8].index("corps")
+
+        def mix(bass: float, body: float) -> float:
+            return bass + (body - bass) * w
+        for d, bands in ((levels, levels["bands"]), (levels["peaks"], levels["peaks"]["bands"])):
+            d["bass"] = mix(d["bass"], bands[k])
+            bands[0], bands[1] = mix(bands[0], bands[k]), mix(bands[1], bands[k])
+
     def _drum_events(self, fast: bool) -> dict:
         """{instrument (ou variante « kick:bg »): force 0..1} entendus dans ce bloc ; `attack_age` = retard de la decision sur l'attaque."""
         m, regs, _power, ages = self._steps
@@ -293,7 +320,8 @@ class FeatureExtractor:
             return {}
         self.drums.sort = self.classify
         s = max(self.sensitivity, 0.05)
-        sens = {"kick": s, "snare": s, "hat": s * self.hit_sens}
+        weak = 1.0 - PHONE_HAT_LOSS * self.quality.phone      # au telephone les hats faibles sont noyes : mieux vaut en manquer que clignoter sur du souffle
+        sens = {"kick": s, "snare": s * weak, "hat": s * self.hit_sens * weak}
         sens.update({"kick:" + n: s * mult for n, mult in self.layer_sens.items() if abs(mult - 1.0) >= 1e-6})
         out: dict = {}
         for inst, steps, force in self.drums.push(regs, sens):
@@ -311,9 +339,10 @@ class FeatureExtractor:
         m, _regs, power, _ages = steps
         h = self.bank.hop / self.rate
         decay = 0.5 ** (h / PEAK_HALF_LIFE_S)
+        quiet = 1.0 - PHONE_GATE * self.quality.phone         # un telephone joue 30 dB plus bas : le seuil de silence descend avec lui
         top_env, rise = {}, {}
         for name, (_parts, att, rel) in FAST_BANDS.items():
-            gate, peak, env = self._fast_gate[name], self._fast_peak[name], self._fast_env[name]
+            gate, peak, env = self._fast_gate[name] * quiet, self._fast_peak[name], self._fast_env[name]
             up, down, start, best = _coef(h, att), _coef(h, rel), env, 0.0
             for e in power[name].tolist():
                 peak = max(e, peak * decay)
@@ -927,6 +956,8 @@ class AudioAnalyzer:
         state["phrase_pos"] = self.phrase_pos if self._pulse_usable and self.rhythm.grid.active else None      # temps de la phrase (0..31) : renforts de fin de cycle
         state["one_origin"] = self.rhythm.grid.origin if self.rhythm.grid.active else None      # d'ou vient le « 1 » (manuel / drop / reprise)
         state["lead_s"] = self.lead_s
+        quality = getattr(self.extractor, "quality", None)
+        state["input"] = quality.snapshot() if quality is not None else {}
         since = BEAT_IDLE_S if t_beat is None else min(time.monotonic() - t_beat, BEAT_IDLE_S)
         state["since_beat"] = since
         state["beat"] = math.exp(-since / BEAT_DECAY_TAU_S) if t_beat is not None else 0.0

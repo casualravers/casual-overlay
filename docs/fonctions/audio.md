@@ -134,6 +134,19 @@ Un maximum local de la hausse du spectre est un **candidat** ; il recoit un scor
 
 **L'objectif de #96 n'est pas atteint** sur la vraie musique : il manque surtout des extraits varies. Synthetique : F1 0,96, datation mediane 21 ms (11 a 24 selon le morceau ; objectif 15).
 
+### Cable, salle ou telephone (#496 ; `core/inputquality.py`)
+
+L'analyse reconnait seule d'ou vient le son, sans reglage : `line` (cable), `room` (micro dans une salle), `phone` (haut-parleur de telephone). **Le cable reste conseille** quand il est possible : aucun algorithme ne retrouve les hats noyes dans le souffle.
+- **Mesures** (12 s, dB) : graves rapportes au corps, etendue de l'air entre moments forts et creux, niveau. Sur 9 extraits reels, les graves passent de +4 / +14 dB (cable) a -2 / -8 dB (telephone simule).
+- **Une cassure n'est pas un telephone** : graves disparus tout a fait, ou souffle tres bas : l'avis d'avant est garde. Un silence ne change rien.
+- **Hysteresis** 5 s, fondu 2 s (`phone` 0..1). Au telephone : `bass`, `sub` et `grave` prennent le corps (150-400 Hz), jamais une source muette ; hats et snares demandent une attaque plus franche (`PHONE_HAT_LOSS`). Le kick n'a pas de mode a part : ses indices sont relatifs au morceau.
+- **Seuil de silence** : il descend avec `phone` (`PHONE_GATE`), un telephone joue ~30 dB plus bas ; le souffle seul reste a 0.
+- **BPM lu sur la batterie** (`DrumDetector.beat_bpm`, `Rhythm._steady_beat`) : la periode que le detecteur de kick calcule deja (hausses des graves et du corps, 8 s) est bien plus sure que les
+  intervalles entre kicks ou que le son entier. Stable 1,5 s (1,2 %) et nette (`CLEAR_BEAT`), elle l'emporte, sauf sur des kicks surs (`KICK_SURE`). Plage de tempo portee a 190 (a 180, un morceau a 180 basculait sur 90).
+  Part du temps ou le BPM est juste a 1 % (10 extraits reels, apres 8 s), avant -> apres : cable 63 % -> 86 %, micro 62 % -> 86 %, telephone 46 % -> 73 %. Les passages sans batterie comptent
+  dans ces chiffres ; sur les extraits qui ont une batterie du debut a la fin, 79 a 100 % au telephone sauf un a 74 %. **La cible de 90 % n'est pas tenue partout.**
+- Voyant de l'onglet Sound (`explain.input_text`), ligne de taille fixe. Etat : `state["input"]`. `check_gl.py` : `check_input_quality`. **Non verifie** : un vrai telephone devant le vrai micro.
+
 ### Audio (FeatureExtractor, fonctions pures, testables sans fil ni temps reel)
 
 Fenetre 2048 + Hann, `rfft`, bandes basses 20-150 Hz / mediums 150-2000 / aigus 2000-10000 +

@@ -144,6 +144,8 @@ def install(c):
 
     # Hauteur FIXE (2 lignes) : le texte du voyant change avec l'etat de la pulsation ; une ligne qui en prenait 2 ou 3 faisait bouger toute la section
     # (regle de l'interface : rien ne decale ce que l'utilisateur vise). Texte long : voir `explain.pulse_text` (une phrase, 2 lignes au plus a cette largeur).
+    input_label = tk.Label(tab_sync, text="entree : a l'ecoute...", fg=a2w.GUI_MUTED_FG, anchor="nw", justify="left", height=1, width=46)      # emplacement fixe (#496)
+    input_label.grid(row=zone_sync.next_row(), column=0, columnspan=2, sticky="we", padx=ROW_PADX, pady=(0, 2))
     pulse_label = tk.Label(tab_sync, text="pulsation : -", fg=a2w.GUI_MUTED_FG, anchor="nw", justify="left", wraplength=360, height=2)
     pulse_label.grid(row=zone_sync.next_row(), column=0, columnspan=2, sticky="we", padx=ROW_PADX, pady=(0, 2))
     lead_gate(lead_mode.get() == "auto")
@@ -332,4 +334,4 @@ def install(c):
             status_label.config(text=text)
 
     import types
-    return types.SimpleNamespace(set_status=set_status, alert_label=alert_label, pulse_label=pulse_label, lead_label=lead_label, lead_gate=lead_gate, lead_mode=lead_mode, lead_var=lead_var, remote_box=remote_box, auto_master_var=auto_master_var, bars=bars, diag_btn=diag_btn, diagnostic_report=diagnostic_report, bug_btn=bug_btn, bug_report=bug_report, meter=meter, status_label=status_label)
+    return types.SimpleNamespace(set_status=set_status, alert_label=alert_label, pulse_label=pulse_label, input_label=input_label, lead_label=lead_label, lead_gate=lead_gate, lead_mode=lead_mode, lead_var=lead_var, remote_box=remote_box, auto_master_var=auto_master_var, bars=bars, diag_btn=diag_btn, diagnostic_report=diagnostic_report, bug_btn=bug_btn, bug_report=bug_report, meter=meter, status_label=status_label)

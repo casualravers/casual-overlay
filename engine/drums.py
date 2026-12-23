@@ -27,6 +27,7 @@ WARMUP_S = 0.5
 SENS_SLOPE = 1.6                       # sensibilite : decale le score de SENS_SLOPE x ln(sensibilite)
 CAP, KEEP = 8192, 3400                 # historique : ~9 s gardees (8 temps de 0,64 s, et 8 s d'autocorrelation)
 STAT_EVERY, PERIOD_EVERY = 24, 96      # pas entre deux mises a jour des niveaux de reference, de la periode
+CLEAR_BEAT = 0.12                      # nettete minimale d'une periode publiee (voir `beat_bpm`)
 P_LO, P_MID, P_HI = 0.32, 0.50, 0.64   # periode du temps : 120 a 187 BPM, plus lent (94) seulement si c'est nettement plus net
 
 
@@ -58,6 +59,7 @@ class DrumDetector:
         self.top = {b: 0.02 for b in BANDS}
         self.ct, self.cm = 1e-3, 0.0
         self.period = 0.0                              # en pas (0 = inconnue)
+        self.clarity = 0.0                             # nettete de cette periode : autocorrelation a un temps et a quatre, 0 (bruit) a 1
         self.gain = 1000.0
         self.level = 0.0                               # plus haut niveau recent, tous registres
         self.last = {}
@@ -168,6 +170,11 @@ class DrumDetector:
         r = np.arange(4 * p - 6, 4 * p + 7)
         r = r[r < m]
         self.period = float(r[int(ac[r].argmax())]) / 4.0 if len(r) else float(p)
+        self.clarity = float(min(ac[p], ac[r].max())) / float(ac[0]) if len(r) and ac[0] > 1e-9 else 0.0
+
+    def beat_bpm(self) -> float | None:
+        """Tempo lu sur la batterie, None quand rien de net ne se repete (voix, nappe, souffle, silence)."""
+        return 60.0 / (self.period * self.h) if self.period > 0.0 and self.clarity >= CLEAR_BEAT else None
 
     # --- candidats ----------------------------------------------------------------------------------------------
     def _features(self, c: int, t: int) -> tuple[list, list]:
