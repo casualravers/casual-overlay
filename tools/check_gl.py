@@ -8314,7 +8314,7 @@ def check_structure() -> None:
           "renforts: seuls le glitch et l'aberration sont renforces, le 'since' ne change pas", str(acc))
     check(al.accent_vectors([(0.8, 0.8, 0.8, 0.1)] * 4, 2.0)[3][:3] == (1.0, 1.0, 1.0), "renforts: plafonnes a 1")
     sp = {"bass": 0.0, "high": 0.0, "beat": 0.0, "since_beat": 9.0, "pulse_since": {"fin32": 0.0, "fin8": 0.2}}
-    check(al.layer_levels(sp, "fin32")[2] == 1.0 and 0.3 < al.layer_levels(sp, "fin8")[2] < 0.4 and al.layer_levels(sp, "fin16") == (0.0, 0.0, 0.0, al.NO_KICK),
+    check(al.layer_levels(sp, "fin32")[2] == 1.0 and 0.15 < al.layer_levels(sp, "fin8")[2] < 0.22 and al.layer_levels(sp, "fin16") == (0.0, 0.0, 0.0, al.NO_KICK),
           "fins de cycles: sources de pulsation (enveloppe qui part sur l'evenement), muettes sans evenement")
     check(all(s in al.SOURCES and s in al.LABELS for s in ("snare", *al.END_GRIDS)) and [s for grp in al.SOURCE_GROUPS for s in grp] == list(al.SOURCES),
           "sources: caisse claire et fins de cycles dans les menus")
