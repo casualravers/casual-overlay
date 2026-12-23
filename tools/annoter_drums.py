@@ -1,12 +1,15 @@
-"""Correction a l'oreille des marques kick / snare / hat du banc audio (#493).
+"""Correction a l'oreille des marques kick / snare / hat, et des zones de voix et de FX, du banc audio (#493, #504).
 
     python tools/annoter_drums.py D:\\banc            # tous les extraits du dossier
     python tools/annoter_drums.py D:\\banc\\x.wav      # un seul
 
-Quatre bandes : la forme d'onde, puis une par instrument, avec derriere les marques l'energie de SA bande de frequences (graves, mediums, aigus).
+La forme d'onde, puis une bande par instrument, avec derriere les marques l'energie de SA bande de frequences (graves, mediums, aigus).
   clic dans une bande vide : ajoute une marque (calee sur l'attaque la plus proche ; Alt = pile sous la souris)
   glisser une marque : la deplace      clic droit : la supprime      glisser dans le vide : selection, puis Suppr
+Bandes Voice et FX : des ZONES. Glisser peint une zone (deux zones qui se touchent n'en font qu'une), glisser un bord l'ajuste, clic : choisir puis Suppr,
+clic droit : supprimer. FX = riser, souffle, zap, sirene, son organique ; rien a preciser.
   Espace : lecture / pause    clic sur la forme d'onde : aller la    molette : zoom    Maj + molette, PgUp / PgDn : defiler
+  Fleches gauche / droite : deplacer toute la selection de 5 ms (Maj : 1 ms, Ctrl : 20 ms)    Ctrl+A : tout choisir dans la derniere bande cliquee
   Ctrl+Z : annuler            Ctrl+S : enregistrer
 « Save as checked » enregistre avec `source: corrige` : la reference devient une preuve pour `bench_audio.py`. « Save draft » garde le travail sans le dire fini.
 """
@@ -29,11 +32,14 @@ import bench_audio as ba                # noqa: E402
 import bench_kick as bk                 # noqa: E402
 import theme as T                       # noqa: E402
 
-BANDS = {"kick": (30.0, 150.0), "snare": (1000.0, 5000.0), "hat": (6000.0, 20000.0)}
-COLORS = {"kick": T.LIVE, "snare": T.PART_LOGO, "hat": T.OVERLAY}
+BANDS = {"kick": (30.0, 150.0), "snare": (1000.0, 5000.0), "hat": (6000.0, 20000.0), "voice": (300.0, 3400.0), "fx": (500.0, 16000.0)}
+COLORS = {"kick": T.LIVE, "snare": T.PART_LOGO, "hat": T.OVERLAY, "voice": "#4fc98a", "fx": "#f07ab0"}
 CLICK_HZ = {"kick": 700.0, "snare": 1400.0, "hat": 2800.0}      # le clic de controle : un ton par instrument
-WAVE_H, LANE_H = 100, 92
-HEIGHT = WAVE_H + LANE_H * len(ba.INSTRUMENTS)
+LANES = ba.INSTRUMENTS + ba.ZONES
+WAVE_H, LANE_H = 96, 78
+HEIGHT = WAVE_H + LANE_H * len(LANES)
+NUDGE_S = 0.005                         # pas des fleches ; Maj : 1 ms, Ctrl : 20 ms
+ZONE_MIN_S = 0.05                       # plus court : un geste rate, pas une zone
 GRAB_PX = 6                             # distance de prise d'une marque
 MIN_VIEW_S = 0.4
 AUDIO_EXT = (".wav", ".mp3", ".flac", ".aiff", ".m4a", ".ogg")
@@ -47,6 +53,8 @@ class Marks:
     def __init__(self, data: dict | None = None) -> None:
         data = data or {}
         self.t = {i: sorted(float(v) for v in data.get(i, [])) for i in ba.INSTRUMENTS}
+        self.t.update({z: ba.merge_zones(data.get(z) or []) for z in ba.ZONES})
+        self.known = {z for z in ba.ZONES if data.get(z) is not None}       # bandes deja annotees : « rien ici » y est une reponse
         self.source = str(data.get("source", "automatique"))
         self.dirty = False
         self._undo: list[dict] = []
@@ -81,6 +89,34 @@ class Marks:
     def move(self, inst: str, old: float, new: float) -> float:
         self.remove(inst, [old])
         return self.add(inst, new)
+
+    def shift(self, lane: str, items, dt: float, end: float) -> set:
+        """Decale `items` (marques ou zones) de `dt` sans sortir de [0, end] : le groupe garde ses ecarts. Rend les marques deplacees."""
+        zone, items = lane in ba.ZONES, set(items)
+        if not items:
+            return items
+        lo, hi = min(q[0] if zone else q for q in items), max(q[1] if zone else q for q in items)
+        dt = min(max(dt, -lo), end - hi)
+        new = {(a + dt, b + dt) for a, b in items} if zone else {t + dt for t in items}
+        self.t[lane] = sorted({q for q in self.t[lane] if q not in items} | new)
+        self.dirty = self.dirty or dt != 0.0
+        return new
+
+    def paint(self, zone: str, a: float, b: float) -> None:
+        self.t[zone] = ba.merge_zones([*self.t[zone], (min(a, b), max(a, b))])
+        self.dirty = True
+
+    def zone_at(self, zone: str, t: float) -> tuple | None:
+        return next((q for q in self.t[zone] if q[0] <= t <= q[1]), None)
+
+    def edge_at(self, zone: str, t: float, tol: float) -> tuple | None:
+        """(zone, bord fixe) si `t` est sur un bord : c'est l'autre bord qui suivra la souris."""
+        near = [(abs(q[k] - t), q, q[1 - k]) for q in self.t[zone] for k in (0, 1) if abs(q[k] - t) <= tol]
+        return min(near)[1:] if near else None
+
+    def export(self, checked: bool) -> dict:
+        """Ce qui s'ecrit : une bande de zones vide n'est ecrite que si l'extrait est declare verifie, ou si elle etait deja annotee."""
+        return {i: v for i, v in self.t.items() if i in ba.INSTRUMENTS or v or checked or i in self.known}
 
     def nearest(self, inst: str, t: float, tol: float) -> float | None:
         v = self.t[inst]
@@ -180,6 +216,8 @@ class App:
         self.view = [0.0, 1.0]
         self.sel: tuple[str, set] | None = None
         self.drag: dict | None = None
+        self.last_lane = ba.INSTRUMENTS[0]      # bande visee par Ctrl+A
+        self._nudged: tuple | None = None       # selection laissee par la derniere fleche : tant que c'est elle, une seule annulation
         root.title("Drum marks")
         root.configure(bg=T.BG)
         root.protocol("WM_DELETE_WINDOW", self.quit)
@@ -217,7 +255,7 @@ class App:
             self.over.bind(ev, lambda e: self.center(e.x / max(self.over.winfo_width(), 1) * self.duration))
         self.message = tk.Label(root, bg=T.BG, fg=T.MUTED, font=T.FONT_SMALL, anchor="w",
                                 text="Clic : ajouter   Glisser : deplacer   Clic droit : supprimer   Glisser dans le vide puis Suppr : supprimer plusieurs   "
-                                     "Espace : lecture   Molette : zoom")
+                                     "Espace : lecture   Molette : zoom   Voice / FX : glisser = zone   Fleches : decaler la selection")
         self.message.pack(fill="x", padx=10, pady=(4, 10))
         c = self.canvas
         c.bind("<Configure>", lambda _e: self.redraw())
@@ -228,6 +266,10 @@ class App:
         c.bind("<MouseWheel>", lambda e: self.wheel(e.x, 1 if e.delta > 0 else -1, bool(e.state & 0x1)))
         root.bind("<space>", lambda _e: self.toggle_play())
         root.bind("<Delete>", lambda _e: self.delete_selection())
+        for key, way in (("Left", -1), ("Right", 1)):
+            for mod, k in (("", 1.0), ("Shift-", 0.2), ("Control-", 4.0)):
+                root.bind(f"<{mod}{key}>", lambda _e, d=way * k * NUDGE_S: self.nudge(d))
+        root.bind("<Control-a>", lambda _e: self.select_all())
         root.bind("<Control-z>", lambda _e: self.undo())
         root.bind("<Control-s>", lambda _e: self.save())
         root.bind("<Prior>", lambda _e: self.pan(-0.8))
@@ -243,7 +285,7 @@ class App:
         path = self.files[index]
         self.x, self.rate = bk.read_audio(path)
         self.duration = len(self.x) / self.rate
-        self.bands = {i: band_signal(self.x, self.rate, *BANDS[i]) for i in ba.INSTRUMENTS}
+        self.bands = {i: band_signal(self.x, self.rate, *BANDS[i]) for i in LANES}
         tp = ba.truth_path(path)
         self.marks = Marks(ba.read_truth(tp) if tp.exists() else ba.auto_marks(self.x, self.rate))
         self.sel = self.drag = None
@@ -261,11 +303,12 @@ class App:
     def save(self, checked: bool = False) -> bool:
         source = "corrige" if checked else self.marks.source           # un brouillon ne declasse pas une reference deja corrigee
         try:
-            ba.write_truth(ba.truth_path(self.files[self.index]), self.marks.t, source)
+            ba.write_truth(ba.truth_path(self.files[self.index]), self.marks.export(checked), source)
         except OSError as exc:
             messagebox.showerror("Drum marks", f"Enregistrement impossible : {exc}", parent=self.root)
             return False
         self.marks.source, self.marks.dirty = source, False
+        self.marks.known = {z for z in ba.ZONES if checked or z in self.marks.known or self.marks.t[z]}
         self.redraw()
         return True
 
@@ -367,7 +410,7 @@ class App:
     @staticmethod
     def lane(y: float) -> str | None:
         k = int((y - WAVE_H) // LANE_H)
-        return ba.INSTRUMENTS[k] if y >= WAVE_H and k < len(ba.INSTRUMENTS) else None
+        return LANES[k] if y >= WAVE_H and k < len(LANES) else None
 
     def grab_s(self) -> float:
         return GRAB_PX / self.width * (self.view[1] - self.view[0])
@@ -381,7 +424,10 @@ class App:
         if inst is None:
             self.player.pos = t * self.rate
             return
-        self.drag = {"inst": inst, "px": px, "mark": self.marks.nearest(inst, t, self.grab_s()), "moved": False, "exact": exact, "end": px}
+        self.last_lane = inst
+        zone = inst in ba.ZONES
+        self.drag = {"inst": inst, "px": px, "mark": None if zone else self.marks.nearest(inst, t, self.grab_s()), "moved": False, "exact": exact, "end": px,
+                     "edge": self.marks.edge_at(inst, t, self.grab_s()) if zone else None}
         self.sel = None
         self.redraw()
 
@@ -393,6 +439,19 @@ class App:
             if not d["moved"]:
                 self.marks.snapshot()
             d["mark"] = self.marks.move(d["inst"], d["mark"], min(max(self.to_t(px), 0.0), self.duration))
+        if d["edge"] is not None:
+            old, fixed = d["edge"]
+            t = min(max(self.to_t(px), 0.0), self.duration)
+            if abs(t - fixed) >= ZONE_MIN_S:
+                if not d["moved"]:
+                    self.marks.snapshot()
+                self.marks.remove(d["inst"], [old])
+                new = (min(t, fixed), max(t, fixed))
+                bisect.insort(self.marks.t[d["inst"]], new)            # la fusion avec une voisine attend la fin du geste
+                self.marks.dirty = True
+                d["edge"], d["moved"] = (new, fixed), True
+            self.redraw()
+            return
         d["moved"], d["end"] = True, px
         self.redraw()
 
@@ -401,6 +460,18 @@ class App:
         if d is None:
             return
         inst = d["inst"]
+        if inst in ba.ZONES:
+            a, b = sorted(min(max(self.to_t(q), 0.0), self.duration) for q in (d["px"], px))
+            if d["edge"] is not None and d["moved"]:
+                self.marks.t[inst] = ba.merge_zones(self.marks.t[inst])
+            elif d["moved"] and b - a >= ZONE_MIN_S:
+                self.marks.snapshot()
+                self.marks.paint(inst, a, b)
+            elif not d["moved"]:
+                hit = self.marks.zone_at(inst, a)
+                self.sel = (inst, {hit}) if hit else None
+            self.redraw()
+            return
         if d["mark"] is None and d["moved"]:                            # glisser dans le vide : selection
             a, b = sorted((self.to_t(d["px"]), self.to_t(px)))
             self.sel = (inst, {t for t in self.marks.t[inst] if a <= t <= b})
@@ -417,7 +488,10 @@ class App:
 
     def erase(self, px: float, y: float) -> None:
         inst = self.lane(y)
-        t = self.marks.nearest(inst, self.to_t(px), self.grab_s()) if inst else None
+        if inst in ba.ZONES:
+            t = self.marks.zone_at(inst, self.to_t(px))
+        else:
+            t = self.marks.nearest(inst, self.to_t(px), self.grab_s()) if inst else None
         if t is not None:
             self.marks.snapshot()
             self.marks.remove(inst, [t])
@@ -432,6 +506,20 @@ class App:
             self.sel = None
             self.refresh_audio()
             self.redraw()
+
+    def select_all(self) -> None:
+        self.sel = (self.last_lane, set(self.marks.t[self.last_lane]))
+        self.redraw()
+
+    def nudge(self, dt: float) -> None:
+        """Decale la selection. Une suite de fleches sur la meme selection est UNE seule annulation."""
+        if not self.sel or not self.sel[1] or self.drag is not None:
+            return
+        if self._nudged is None or self._nudged is not self.sel:
+            self.marks.snapshot()
+        self.sel = self._nudged = (self.sel[0], self.marks.shift(*self.sel, dt, self.duration))
+        self.refresh_audio()
+        self.redraw()
 
     def undo(self) -> None:
         if self.marks.undo():
@@ -451,13 +539,27 @@ class App:
         pts = np.concatenate((np.stack((px, mid - v), 1), np.stack((px, mid + v), 1)[::-1]))
         self.canvas.create_polygon(*pts.ravel().tolist(), fill=color, outline="")
 
+    def _draw_zones(self, zone: str, y: float) -> None:
+        c, chosen = self.canvas, self.sel[1] if self.sel and self.sel[0] == zone else ()
+        shown = [(q, self.to_px(q[0]), self.to_px(q[1])) for q in self.marks.t[zone] if q[1] >= self.view[0] and q[0] <= self.view[1]]
+        for _q, a, b in shown:
+            c.create_rectangle(a, y + 4, b, y + LANE_H - 4, fill=T.mix(COLORS[zone], T.TROUGH, 0.82), outline="", tags=("zone", zone))
+        self._wave(self.bands[zone], y, LANE_H, T.mix(COLORS[zone], T.TROUGH, 0.6))
+        for q, a, b in shown:
+            c.create_rectangle(a, y + 4, b, y + LANE_H - 4, outline=T.FG if q in chosen else COLORS[zone], width=2)
+        state = len(self.marks.t[zone]) or ("none" if zone in self.marks.known else "to mark")
+        c.create_text(8, y + 6, anchor="nw", text=f"{zone.upper()}  {state}", fill=T.FG, font=T.FONT_KICKER)
+
     def redraw(self) -> None:
         c = self.canvas
         c.delete("all")
         self._wave(self.x, 0, WAVE_H, T.FAINT)
-        for k, inst in enumerate(ba.INSTRUMENTS):
+        for k, inst in enumerate(LANES):
             y = WAVE_H + k * LANE_H
             c.create_line(0, y, self.width, y, fill=T.SEPARATOR)
+            if inst in ba.ZONES:
+                self._draw_zones(inst, y)
+                continue
             self._wave(self.bands[inst], y, LANE_H, T.mix(COLORS[inst], T.TROUGH, 0.72))
             chosen = self.sel[1] if self.sel and self.sel[0] == inst else ()
             v = self.marks.t[inst]
@@ -466,8 +568,8 @@ class App:
                 c.create_line(px, y + 4, px, y + LANE_H - 4, fill=T.FG if t in chosen else COLORS[inst], width=2, tags=("mark", inst))
             c.create_text(8, y + 6, anchor="nw", text=f"{inst.upper()}  {len(v)}", fill=T.FG, font=T.FONT_KICKER)
         d = self.drag
-        if d and d["mark"] is None and d["moved"]:
-            y = WAVE_H + ba.INSTRUMENTS.index(d["inst"]) * LANE_H
+        if d and d["mark"] is None and d["edge"] is None and d["moved"]:
+            y = WAVE_H + LANES.index(d["inst"]) * LANE_H
             c.create_rectangle(d["px"], y + 1, d["end"], y + LANE_H - 1, outline=T.FG, dash=(3, 3))
         self.over.delete("all")
         k = max(self.over.winfo_width(), 1) / self.duration

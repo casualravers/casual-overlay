@@ -11,6 +11,8 @@ terrain. `bench_kick.py` reste le banc historique du kick (non-regression de la 
 
 Verite : `<audio>.drums.json` = {"kick": [s...], "snare": [...], "hat": [...], "source": "automatique" | "corrige"}. Une reference « automatique »
 n'est PAS une preuve : le rapport la compte a part. Les audios et leurs marques restent hors du depot (droits).
+Facultatif (#504) : "voice" et "fx" = zones [[debut, fin]...]. Cle absente = pas annote (jamais « pas de voix ») ; elles servent a compter les hats
+entendus a tort pendant la voix ou un FX.
 
 Datation : une detection est datee a la FIN du bloc qui l'a vue (comme en direct) : l'erreur contient le retard d'analyse. Les 2 premieres secondes ne
 comptent pas (apprentissage du detecteur).
@@ -38,6 +40,7 @@ import bench_kick as bk                 # noqa: E402
 from engine.audio import FeatureExtractor      # noqa: E402
 
 INSTRUMENTS = ("kick", "snare", "hat")
+ZONES = ("voice", "fx")                 # marques en zones [debut, fin], pas en attaques (#504)
 VERSIONS = ("cable", "micro", "telephone")
 SKIP_S = 2.0                            # debut du morceau non juge
 # Fenetre d'appariement [vrai - avant, vrai + apres] : plus etroite que la moitie d'une double-croche a 180 BPM (42 ms) pour les hats, sinon une
@@ -69,6 +72,43 @@ def _rates(tp: int, fp: int, fn: int, errors_ms: list, duration_s: float) -> dic
             "erreur_p95_ms": round(errs[min(len(errs) - 1, int(0.95 * len(errs)))], 1) if errs else None,
             "faux_par_minute": round(fp * 60.0 / duration_s, 1) if duration_s > 0 else 0.0,
             "errors_ms": [round(e, 2) for e in errs]}
+
+
+def merge_zones(zones) -> list[tuple[float, float]]:
+    """Zones triees, sans chevauchement ; une zone vide ou a l'envers disparait."""
+    out: list[tuple[float, float]] = []
+    for a, b in sorted((float(a), float(b)) for a, b in zones):
+        if b <= a:
+            continue
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(b, out[-1][1]))
+        else:
+            out.append((a, b))
+    return out
+
+
+def false_hats(got, truth, zones, duration_s: float, skip: float = SKIP_S) -> dict:
+    """Hats entendus dans `zones` alors qu'aucun n'y est marque : une voix prise pour des hats (#504)."""
+    early, late = WINDOWS["hat"]
+    zs = merge_zones((max(a, skip), min(b, duration_s)) for a, b in zones)
+    bad = [d for d in got if any(a <= d < b for a, b in zs) and not any(t - early <= d <= t + late for t in truth)]
+    return _zone_rate(len(bad), sum(b - a for a, b in zs))
+
+
+def _zone_rate(faux: int, seconds: float) -> dict:
+    return {"faux_hats": faux, "secondes": round(seconds, 2), "faux_par_minute": round(faux * 60.0 / seconds, 1) if seconds > 0 else 0.0}
+
+
+def zone_totals(rows: list[dict]) -> dict:
+    """{version: {zone: faux hats}}. Seulement les verites sures : sans hats verifies, un faux hat ne veut rien dire."""
+    acc: dict = {}
+    for r in rows:
+        if r["verite"] != "automatique":
+            for z, m in r.get("zones", {}).items():
+                c = acc.setdefault(r["version"], {}).setdefault(z, [0, 0.0])
+                c[0] += m["faux_hats"]
+                c[1] += m["secondes"]
+    return {v: {z: _zone_rate(*c) for z, c in per.items()} for v, per in acc.items()}
 
 
 def totals(rows: list[dict]) -> dict:
@@ -261,9 +301,11 @@ def truth_path(audio) -> Path:
 
 
 def read_truth(path) -> dict:
-    """Verite relue : trois listes triees et `source` (« automatique » si absente : on ne presume jamais qu'une verite a ete corrigee)."""
+    """Verite relue : trois listes triees, les zones (`None` = pas annote) et `source` (« automatique » si absente : on ne presume jamais qu'une
+    verite a ete corrigee)."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     out = {i: sorted(float(t) for t in data.get(i, [])) for i in INSTRUMENTS}
+    out.update({z: merge_zones(data[z]) if data.get(z) is not None else None for z in ZONES})
     out["source"] = str(data.get("source", "automatique"))
     return out
 
@@ -272,6 +314,7 @@ def write_truth(path, marks: dict, source: str) -> Path:
     """Ecriture par un fichier voisin puis remplacement : une coupure ne laisse jamais une verite a moitie ecrite."""
     path = Path(path)
     data = {"source": source, **{i: [round(float(t), 4) for t in sorted(marks.get(i, []))] for i in INSTRUMENTS}}
+    data.update({z: [[round(a, 4), round(b, 4)] for a, b in merge_zones(marks[z])] for z in ZONES if marks.get(z) is not None})
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     os.replace(tmp, path)
@@ -427,7 +470,8 @@ def auto_marks(x, rate: int) -> dict:
 def annotate(audio) -> Path:
     """Ecrit la verite « automatique » d'un audio. Refuse d'ecraser une verite corrigee a la main."""
     out = truth_path(audio)
-    if out.exists() and read_truth(out)["source"] != "automatique":
+    old = read_truth(out) if out.exists() else None
+    if old and (old["source"] != "automatique" or any(old[z] is not None for z in ZONES)):     # des zones ne viennent que d'une main humaine
         raise FileExistsError(f"{out.name} a ete corrige a la main : je ne l'ecrase pas")
     x, rate = bk.read_audio(Path(audio))
     return write_truth(out, auto_marks(x, rate), "automatique")
@@ -442,7 +486,8 @@ def bench_one(job: tuple) -> dict:
         sig, rate = bk.read_audio(Path(sig))
     r = replay(degrade(sig, rate, version), rate, sens)
     dur = len(sig) / rate
-    return {"nom": name, "version": version, "verite": source, "instruments": {i: score(r[i], truth[i], i, dur) for i in INSTRUMENTS}}
+    return {"nom": name, "version": version, "verite": source, "instruments": {i: score(r[i], truth[i], i, dur) for i in INSTRUMENTS},
+            "zones": {z: false_hats(r["hat"], truth["hat"], truth[z], dur) for z in ZONES if truth.get(z) is not None}}
 
 
 def jobs_synthetic(seconds: float, versions, sens: float) -> list:
@@ -496,6 +541,11 @@ def report(rows: list[dict], env: dict | None = None, detail: bool = True) -> st
     for title, g in groups(rows):
         lines += [title, head]
         lines += [_line(f"{v:9s} {i}", m) for v, per in totals(g).items() for i, m in per.items()] + [""]
+    zt = zone_totals(rows)
+    if zt:
+        lines.append("HATS ENTENDUS A TORT pendant la voix et les FX (verites corrigees)")
+        lines += [f"  {v:9s} {z:5s} : {m['faux_hats']} en {m['secondes']:.0f} s, soit {m['faux_par_minute']:.0f} par minute"
+                  for v, per in zt.items() for z, m in per.items()] + [""]
     if env:
         lines.append("ENVELOPPES (sons isoles) : montee a 50 % / 90 % du pic, retombee a 30 %")
         lines += [f"  {i:6s} {m['montee_50_ms']} / {m['montee_90_ms']} ms, {m['retombee_30_ms']} ms" for i, m in env["reponse"].items()]
@@ -508,7 +558,7 @@ def export(rows: list[dict], env: dict | None, sens: float) -> dict:
     slim = [{**r, "instruments": {i: {k: v for k, v in m.items() if k != "errors_ms"} for i, m in r["instruments"].items()}} for r in rows]
     sure = [r for r in rows if r["verite"] != "automatique"]
     auto = [r for r in rows if r["verite"] == "automatique"]
-    return {"sensibilite": sens, "totaux": totals(sure), "totaux_automatiques": totals(auto), "enveloppes": env, "morceaux": slim}
+    return {"sensibilite": sens, "totaux": totals(sure), "totaux_automatiques": totals(auto), "zones": zone_totals(rows), "enveloppes": env, "morceaux": slim}
 
 
 def compare(old: dict, new: dict) -> str:
@@ -521,6 +571,11 @@ def compare(old: dict, new: dict) -> str:
                 if o:
                     lines.append(f"  {v:9s} {i:5s}{title} : F1 {o['f1']:.2f} -> {m['f1']:.2f} ({m['f1'] - o['f1']:+.2f}), "
                                  f"retard median {o['erreur_mediane_ms']} -> {m['erreur_mediane_ms']} ms")
+    for v, per in new.get("zones", {}).items():
+        for z, m in per.items():
+            o = old.get("zones", {}).get(v, {}).get(z)
+            if o:
+                lines.append(f"  {v:9s} faux hats pendant {z} : {o['faux_par_minute']:.0f} -> {m['faux_par_minute']:.0f} par minute")
     if len(lines) == 1:
         lines.append("  rien de comparable (ni les memes versions, ni les memes sources de verite)")
     return "\n".join(lines)
