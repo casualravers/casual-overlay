@@ -5685,6 +5685,28 @@ def check_bench_audio() -> None:
             rows = ba.run(ba.jobs_folder(d, ("cable", "telephone"), 1.0), 1)
         check([(r["nom"], r["version"], r["verite"]) for r in rows] == [("extrait [1]", "cable", "corrige"), ("extrait [1]", "telephone", "corrige")] and "introuvable" in err.getvalue(),
               "banc audio: un dossier est mesure dans chaque version, une verite sans audio est signalee", str([(r["nom"], r["version"]) for r in rows]))
+    # --- zones voix et FX (#504) : hats entendus a tort, « pas annote » n'est pas « pas de voix »
+    check(ba.merge_zones([(5, 6), (1, 3), (2, 4), (7, 7)]) == [(1.0, 4.0), (5.0, 6.0)], "banc audio: zones triees, fusionnees, une zone vide disparait")
+    fh = ba.false_hats([1.0, 4.01, 4.5, 5.0, 9.0], [4.0], [(0.0, 6.0)], 10.0)
+    check(fh == {"faux_hats": 2, "secondes": 4.0, "faux_par_minute": 30.0}, "banc audio: faux hats dans la voix : ni le vrai hat, ni hors zone, ni les 2 premieres secondes", str(fh))
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "z.drums.json"
+        ba.write_truth(p, {"hat": [4.0]}, "corrige")
+        bare = ba.read_truth(p)
+        ba.write_truth(p, {"hat": [4.0], "voice": [(3.0, 5.0)], "fx": []}, "automatique")
+        full = ba.read_truth(p)
+        check(bare["voice"] is None and bare["fx"] is None and full["voice"] == [(3.0, 5.0)] and full["fx"] == [], "banc audio: zone absente = pas annotee, zone vide = verifiee", f"{bare} {full}")
+        try:
+            ba.annotate(p.with_name("z.wav"))
+            check(False, "banc audio: le pre-marquage n'ecrase pas des zones posees a la main")
+        except FileExistsError:
+            check(True, "banc audio: le pre-marquage n'ecrase pas des zones posees a la main")
+    x, tr = ba.song(150, 6.0)
+    row = ba.bench_one(("n", x, 48000, {**tr, "hat": [], "voice": [(2.0, 5.0)]}, "corrige", "cable", 1.0))
+    ex = ba.export([row, {**row, "verite": "automatique"}], None, 1.0)
+    z = ex["zones"]["cable"]
+    check(set(z) == {"voice"} and z["voice"]["faux_hats"] > 3 and z["voice"]["secondes"] == 3.0 and "HATS ENTENDUS A TORT" in ba.report([row], detail=False)
+          and "faux hats pendant voice" in ba.compare(ex, ex), "banc audio: le rapport et la comparaison comptent les hats entendus a tort, verites sures seulement", str(z))
     # --- non-regression du detecteur d'aujourd'hui (synthetique) : les seuils se relevent avec les tickets #494, #96 et #495
     tot = ba.totals(ba.run([j for j in ba.jobs_synthetic(10.0, ("cable",), 1.0) if j[0].startswith("150")], 1))["cable"]
     check(tot["kick"]["f1"] >= 0.75 and tot["hat"]["precision"] >= 0.9, "banc audio: non-regression a 150 BPM (kick et hats)", str({i: m["f1"] for i, m in tot.items()}))
@@ -5755,6 +5777,31 @@ def check_annoter_drums() -> None:
             check(picked == 3 and len(app.marks.t["hat"]) == h - 3, "marques: selection au glisser dans le vide, puis Suppr", f"{picked} {h} {len(app.marks.t['hat'])}")
             app.undo()
             check(len(app.marks.t["hat"]) == h, "marques: Ctrl+Z rend les marques supprimees")
+            # zones Voice / FX (#504)
+            yv = an.WAVE_H + (an.LANES.index("voice") + 0.5) * an.LANE_H
+
+            def drag(a: float, b: float) -> None:
+                app.press(app.to_px(a), yv)
+                app.motion(app.to_px(b))
+                app.release(app.to_px(b))
+            near = lambda got, want: len(got) == len(want) and all(abs(p - q) < 0.005 for g, w in zip(got, want) for p, q in zip(g, w))     # noqa: E731
+            app.save()
+            check(ba.read_truth(d / "a.drums.json")["voice"] is None, "marques: un brouillon sans zone ne dit pas « pas de voix »")
+            drag(0.2, 0.6)
+            drag(1.0, 1.4)
+            check(near(app.marks.t["voice"], [(0.2, 0.6), (1.0, 1.4)]), "marques: glisser dans la bande Voice cree une zone", str(app.marks.t["voice"]))
+            drag(0.6, 0.8)
+            check(near(app.marks.t["voice"], [(0.2, 0.8), (1.0, 1.4)]), "marques: glisser un bord ajuste la zone", str(app.marks.t["voice"]))
+            drag(1.0, 0.7)
+            check(near(app.marks.t["voice"], [(0.2, 1.4)]), "marques: deux zones qui se touchent n'en font qu'une", str(app.marks.t["voice"]))
+            app.undo()
+            check(near(app.marks.t["voice"], [(0.2, 0.8), (1.0, 1.4)]), "marques: Ctrl+Z annule un bord glisse en une fois", str(app.marks.t["voice"]))
+            app.press(app.to_px(1.2), yv)
+            app.release(app.to_px(1.2))
+            app.delete_selection()
+            app.erase(app.to_px(0.5), yv)
+            check(app.marks.t["voice"] == [], "marques: Suppr et clic droit suppriment une zone", str(app.marks.t["voice"]))
+            drag(0.2, 0.6)
             t0 = app.to_t(300)
             app.wheel(300, 1, False)
             check(abs(app.to_t(300) - t0) < 1e-6 and app.view[1] - app.view[0] < 2.0, "marques: le zoom garde l'instant sous la souris")
@@ -5769,6 +5816,7 @@ def check_annoter_drums() -> None:
             app.save(True)
             back = ba.read_truth(d / "a.drums.json")
             check(back["source"] == "corrige" and back["kick"] == [round(t, 4) for t in app.marks.t["kick"]], "marques: Save as checked fait de la reference une preuve, relue a l'identique")
+            check(near(back["voice"], [(0.2, 0.6)]) and back["fx"] == [], "marques: Save as checked enregistre les zones, une bande vide veut dire « rien ici »", f"{back['voice']} {back['fx']}")
             app.toggle_speed()
             app.toggle_loop()
             root.update()

@@ -74,6 +74,7 @@ python tools/bench_audio.py --dossier D:\banc --comparer depart.json            
 ```
 
 - **Verite** : `<audio>.drums.json` (`kick`, `snare`, `hat`, `source`). `automatique` = pre-marque : le rapport la totalise A PART et ecrit « PAS une preuve ». `corrige` = passe par « Save as checked » ; `annoter` refuse alors de l'ecraser. Audios et marques restent hors du depot.
+- **Zones Voice et FX** (#504) : cles `voice` et `fx` = `[[debut, fin], ...]`, posees a la main (aucun pre-marquage, pas de type de FX : riser, souffle, zap, sirene ou son organique). **Cle absente = pas annote**, liste vide = « rien ici » (ecrite par « Save as checked ») ; `annoter` n'ecrase jamais un fichier qui en contient. Le banc compte les **hats entendus a tort** pendant ces zones, sur les verites corrigees seulement : point de depart de #505 (voix) et #506 (FX).
 - **Pre-marquage** (`auto_marks`) : calcul hors ligne qui voit le morceau entier (periode globale, voisinage des deux cotes) ; rien de commun avec le detecteur juge, sinon le banc le mesurerait contre lui-meme.
 - **Appariement** : fenetre des hats de -15 a +45 ms, pour qu'un hat vu trop tard ne soit pas compte pour le suivant (83 ms entre deux a 180 BPM). Les 2 premieres secondes ne comptent pas.
 - **Enveloppes** (synthetique seulement) : montee a 50 % / 90 % du pic, retombee a 30 %, contraste entre deux doubles-croches.
