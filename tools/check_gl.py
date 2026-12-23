@@ -5913,7 +5913,9 @@ def check_fond_details() -> None:
         check(abs(float(img["hat"].mean() - ref.mean())) < 6.0, f"fond {name}: le grain d'un hat ne fait pas clignoter l'ecran", f"{float(img['hat'].mean() - ref.mean()):.2f}")
         p["bg_react"] = 0.0
         zero = shot()
-        check(int(np.abs(shot(beat=1.0, since_beat=0.0, snare=1.0, hat=1.0, hits=2) - zero).max()) == 0, f"fond {name}: reaction a 0, aucune reaction")
+        loud, again = shot(beat=1.0, since_beat=0.0, snare=1.0, hat=1.0, hits=2), shot()
+        by_sound, alone = int(np.abs(loud - zero).max()), int(np.abs(again - zero).max())      # temoin sans son : le rendu logiciel de la CI peut varier seul
+        check(by_sound <= min(alone, 3), f"fond {name}: reaction a 0, le son ne change rien", f"ecart max avec son {by_sound}, temoin sans son {alone}")
 
 
 def check_analyse_processus() -> None:
