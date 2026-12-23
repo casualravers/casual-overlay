@@ -138,7 +138,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--projeter", action="store_true",
                    help="Avec --gui : ouvre aussi la projection tout de suite, sans attendre le bouton")
     p.add_argument("--background", choices=["live", "pattern", "video"], default=None,
-                   help="Fond: live = spectre ffmpeg, pattern = motif genere, video = fichier video brut (--bg-video) "
+                   help="Fond: live = spectre d'audio2wave, pattern = motif genere, video = fichier video brut (--bg-video) "
                         "(defaut: reglage sauve, sinon live)")
     p.add_argument("--bg-video", default=None, metavar="FICHIER",
                    help="Fond video : fichier video ou animation lu en boucle plein cadre (active --background video)")

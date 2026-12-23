@@ -1432,8 +1432,13 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
              *, parent: object | None = None,
              on_change: Callable[[argparse.Namespace], None] | None = None,
              embedded: bool = False, presets_first: bool = False,
-             compact: bool = False) -> "GuiController":
+             compact: bool = False,
+             instant: Callable[[], bool] | None = None) -> "GuiController":
     """Petite fenetre de reglages.
+
+    `instant` (casual-overlay, #501) : l'hote dessine lui-meme le fond et relit
+    `args` a chaque image. Tant qu'il rend True, un reglage est applique tout de
+    suite (INSTANT_APPLY_MS, sans attendre l'immobilite), courbes comprises.
 
     Options pour un programme HOTE, memes qu'audio2wave_snap.py (voir sa
     docstring) : `parent`, `embedded`, `presets_first`, `compact`, `on_change`.
@@ -1524,15 +1529,20 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
     APPLY_DEBOUNCE_MS = 400
     apply_after_id: dict[str, str | None] = {"id": None}
 
+    INSTANT_APPLY_MS = 10
+
     def schedule_apply(*_args: object) -> None:
+        now = instant is not None and instant()
         if apply_after_id["id"] is not None:
+            if now:
+                return          # deja programme dans quelques ms : une rafale ne le repousse pas
             root.after_cancel(apply_after_id["id"])
 
         def run_apply() -> None:
             apply_after_id["id"] = None
             apply()
 
-        apply_after_id["id"] = root.after(APPLY_DEBOUNCE_MS, run_apply)
+        apply_after_id["id"] = root.after(INSTANT_APPLY_MS if now else APPLY_DEBOUNCE_MS, run_apply)
 
     # Memes constantes de marge et memes helpers (add_label/add_section_title/
     # add_separator) qu'audio2wave_snap.py/audio2wave_ridge.py --gui, a la

@@ -257,3 +257,19 @@ les basses).
   large que la barre = ecran noir (preset `devil` a 1,4) : plafonne a `MAX_BAR_GAP` = 0,7 dans `build_filter` ET dans la plage du curseur ;
   (2) analyzer en courbe (`--shape line`) = escalier flou avec 128 points / fenetre de 512 : 400 points (`LINE_ANALYZER_BARS`) et fenetre de 2048
   (`LINE_WIN_SIZE`) par defaut. Overlay n'y touche plus (`limit_bar_gap` et `sharpen_line` supprimes).
+
+## Fond Live dessine en OpenGL (#501)
+
+Le spectre d'audio2wave_live (`--style analyzer`) est dessine par `engine/live_mode.py` + `gl_shaders/mode_live.frag` depuis le tampon de l'analyse commune : **aucun ffmpeg de
+capture, une seule ouverture du micro**, une image par image d'ecran. `engine/live_link.py` (sans GL, importable partout) dit qui dessine : `covers(s)`, `active_source(s)`.
+`CASUAL_LIVE_FFMPEG=1`, ou l'absence de numpy / moderngl, rend tout le mode au `ProducerManager`.
+
+- **Meme dessin** : formules mesurees sur le vrai `showfreqs` : amplitude = |X| / somme des w^2 (un sinus d'amplitude A donne 2A/3) ; colonnes `log` = `w - w^((n-f-1)/(n-1))` (graves
+  etales), `rlog` = `w^(f/(n-1))` (aigus etales), `lin` = proportionnel. `resolve_gain`, `live_win_size`, `resolve_bars` d'audio2wave sont appeles, pas recopies.
+- **Mouvement** : montee immediate, `averaging` ne regle que la retombee (duree = (images - 1) / 30 s, la meme a 60 et a 144 Hz).
+- **Attaques** : une fenetre de Hann ne voit un son neuf qu'a moitie de sa duree (16 ms en barres, 64 ms en courbe). Un deuxieme spectre, dont la fenetre redescend en 6 ms du cote du
+  present, est ajoute la ou il depasse 1,4 fois ce que les sons stables y laissent fuir (`LiveTracker._leak`). **Piege** : sans cette table de fuite, chaque note stable
+  s'entoure d'une jupe large. Mesure : un tic atteint 70 % de sa hauteur en 5 ms ; cout 0,2 a 0,3 ms par image (CPU).
+- **Stereo** : le tampon est mono. Case cochee, les couleurs des deux canaux s'additionnent (comme ffmpeg la ou ils se recouvrent) ; l'ecart gauche / droite n'existe plus.
+- La GUI passe `instant=` a `build_gui` : un reglage ou une courbe s'applique en 10 ms au lieu de 400 ms (plus de ffmpeg a relancer).
+- Verification : `check_live_mode` (comparaison avec le vrai filtre, retard, retombee, couleurs, bascules). **Non verifie** : projecteur.

@@ -17,6 +17,7 @@ from core.latency import LeadEstimator, effective_lead_ms
 from core.textcycle import TextCycle, text_at, texts_of
 from core.controls import panic, strobe_press, strobe_release
 from core.params import FX_NAMES, load_params, save_params
+from engine import live_link
 from engine.preview import PREVIEW_WIDTH, write_preview
 from engine.recorder import RecordingControl
 from engine.render import PerfGuard, Renderer, ShaderError, load_logo, render_text
@@ -247,8 +248,9 @@ def _gl_main(s: Session) -> None:
             s.renderer.gpu_level = None
         if getattr(s, "bgvideo", None) is not None:
             s.bgvideo.stop()
-        if getattr(s.pysrc, "native", False):
-            s.pysrc.release_gl()                      # les ressources GL d'un mode se liberent dans le fil GL
+        for src in (s.pysrc, s.live_src):
+            if getattr(src, "native", False):
+                src.release_gl()                      # les ressources GL d'un mode se liberent dans le fil GL
         if s.renderer is not None:
             s.renderer.release_logo_video()
         s.renderer = None
@@ -566,7 +568,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         bg_reader = bgvideo.reader_for(params)
         if bg_reader is not None:               # fond "video" pret : son flux remplace celui d'audio2wave
             reader = bg_reader
-        native = s.pysrc if getattr(s.pysrc, "native", False) else None      # Snap / Ridge dessines en GL : leur texture remplace le flux
+        native = live_link.active_source(s)      # Live / Snap / Ridge / Sphere dessines en GL : leur texture remplace le flux
         if native is not last_native:
             if last_native is not None:
                 last_native.release_gl()
@@ -584,7 +586,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         if reader.upload_to(renderer.video_tex):
             up_ms += (time.perf_counter() - u0) * 1000.0
             up_n += 1
-        producer = s.manager.producer if s.manager and s.mode == "live" else None
+        producer = s.manager.producer if s.manager and s.mode == "live" and native is None else None
         if s.manager and s.manager.restarts != last_restarts:
             last_restarts, warned = s.manager.restarts, False
         if producer is not None and not warned and producer.poll() is not None:

@@ -7,6 +7,7 @@ Avant de modifier un module, lis sa fiche :
 - `analysis_process.py` (capture et analyse dans un processus a part, #497) : [docs/fonctions/audio.md](../docs/fonctions/audio.md)
 - `audio.py`, `spectral.py` (analyse multi-resolution, #494), `drums.py` et `drum_weights.py` (kick, snare, hat, #96 et #495 ; poids ecrits par `tools/regler_detecteurs.py`) : [docs/fonctions/audio.md](../docs/fonctions/audio.md) et [docs/fonctions/synchro.md](../docs/fonctions/synchro.md)
 - `video.py`, `reaction.py` : [docs/fonctions/fond.md](../docs/fonctions/fond.md) ; `video.py` (ProducerManager) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
+- `live_mode.py`, `live_link.py` (fond Live en GL, #501) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
 - `native_modes.py`, `sphere_mode.py` : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
 - `preview.py` : [docs/fonctions/scenes-vj.md](../docs/fonctions/scenes-vj.md)
 - `doodle_feed.py`, `recorder.py`, `remote.py`, `spout.py` (sortie Spout, #316) : [docs/fonctions/medias-externes.md](../docs/fonctions/medias-externes.md)
