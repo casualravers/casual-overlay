@@ -77,7 +77,7 @@ class DrumDetector:
         self.top = {b: 0.02 for b in BANDS}
         self.ct, self.cm = 1e-3, 0.0
         self.period = 0.0                              # en pas (0 = inconnue)
-        self.clarity = 0.0                             # nettete de cette periode : autocorrelation a un temps et a quatre, 0 (bruit) a 1
+        self.tempo = (0.0, 0.0)                        # periode du tempo publie, et sa nettete : autocorrelation a un temps et a quatre, 0 (bruit) a 1
         self.gain = 1000.0
         self.level = 0.0                               # plus haut niveau recent, tous registres
         self.last = {}
@@ -180,8 +180,18 @@ class DrumDetector:
             self._period()
 
     def _period(self) -> None:
-        """Periode du temps sur les 8 dernieres secondes (autocorrelation), affinee sur quatre temps."""
-        y = self.sm[max(0, self.n - int(8.0 / self.h)):self.n]
+        """Periode du motif des kicks (hausses des graves) ; celle du TEMPO ajoute a parts egales les kicks lus par le reseau : le BPM tient mieux, surtout
+        au telephone (#496). Separees : la seconde, donnee au motif, faisait passer une snare de rock pour un kick."""
+        first = max(0, self.n - int(8.0 / self.h))
+        y = self.sm[first:self.n]
+        self.period, clarity = self._beat(y)
+        self.tempo = self.period, clarity
+        if self.net is not None:
+            p = np.convolve(self.P[first:self.n, 0], np.full(5, 0.2, np.float32))[:len(y)]
+            self.tempo = self._beat(y / (float(y.std()) + 1e-6) + p / (float(p.std()) + 1e-2))
+
+    def _beat(self, y) -> tuple[float, float]:
+        """(periode en pas, nettete) des 8 dernieres secondes : autocorrelation, affinee sur quatre temps."""
         y = y - y.mean()
         m = len(y)
         size = 1 << (2 * m - 1).bit_length()
@@ -194,12 +204,13 @@ class DrumDetector:
         p = lo + (slow if s[slow] > 1.25 * s[fast] else fast)
         r = np.arange(4 * p - 6, 4 * p + 7)
         r = r[r < m]
-        self.period = float(r[int(ac[r].argmax())]) / 4.0 if len(r) else float(p)
-        self.clarity = float(min(ac[p], ac[r].max())) / float(ac[0]) if len(r) and ac[0] > 1e-9 else 0.0
+        return (float(r[int(ac[r].argmax())]) / 4.0 if len(r) else float(p),
+                float(min(ac[p], ac[r].max())) / float(ac[0]) if len(r) and ac[0] > 1e-9 else 0.0)
 
     def beat_bpm(self) -> float | None:
         """Tempo lu sur la batterie, None quand rien de net ne se repete (voix, nappe, souffle, silence)."""
-        return 60.0 / (self.period * self.h) if self.period > 0.0 and self.clarity >= CLEAR_BEAT else None
+        period, clarity = self.tempo
+        return 60.0 / (period * self.h) if period > 0.0 and clarity >= CLEAR_BEAT else None
 
     # --- candidats ----------------------------------------------------------------------------------------------
     def _features(self, c: int, t: int) -> tuple[list, list]:

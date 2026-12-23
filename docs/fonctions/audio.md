@@ -180,7 +180,8 @@ L'analyse reconnait seule d'ou vient le son, sans reglage : `line` (cable), `roo
 - **BPM lu sur la batterie** (`DrumDetector.beat_bpm`, `Rhythm._steady_beat`) : la periode que le detecteur de kick calcule deja (hausses des graves et du corps, 8 s) est bien plus sure que les
   intervalles entre kicks ou que le son entier. Stable 1,5 s (1,2 %) et nette (`CLEAR_BEAT`), elle l'emporte, sauf sur des kicks surs (`KICK_SURE`). Plage de tempo portee a 190 (a 180, un morceau a 180 basculait sur 90).
   Part du temps ou le BPM est juste a 1 % (10 extraits reels, apres 8 s), avant -> apres : cable 63 % -> 86 %, micro 62 % -> 86 %, telephone 46 % -> 73 %. Les passages sans batterie comptent
-  dans ces chiffres ; sur les extraits qui ont une batterie du debut a la fin, 79 a 100 % au telephone sauf un a 74 %. **La cible de 90 % n'est pas tenue partout.**
+  dans ces chiffres. Avec les kicks lus par le reseau (#502) ajoutes a parts egales aux hausses des graves (`DrumDetector.tempo`, a part de la periode du motif des kicks) : cable et micro 86 % -> 89 %, telephone 74 % -> 78 %, aucun extrait
+  ne recule. Avant cet ajout, sur les extraits qui ont une batterie du debut a la fin, 79 a 100 % au telephone sauf un a 74 %. **La cible de 90 % n'est pas tenue partout.**
 - Voyant de l'onglet Sound (`explain.input_text`), ligne de taille fixe. Etat : `state["input"]`. `check_gl.py` : `check_input_quality`. **Non verifie** : un vrai telephone devant le vrai micro.
 
 ### Audio (FeatureExtractor, fonctions pures, testables sans fil ni temps reel)
