@@ -23946,6 +23946,37 @@ def check_live_mode() -> None:
     quiet.update(ring_of(np.zeros(rate, np.float32)), rate, 1 / 60, options("--amp-scale log"))
     check(float(quiet.heights.max()) == 0.0, "fond Live: silence = aucune barre")
 
+    # --- onde (`--style radio`, #510) : meme dessin que showwaves, centree, immediate, sans tremblement ---
+    wave_x = 0.5 * np.sin(2 * np.pi * 300 * tt)
+    for opt in ("--gain 0 --amp-scale lin", "--gain -10 --amp-scale log --bars 128", "--gain -6 --amp-scale sqrt --bg-color 0x313131 --colors 0xe2e2e2"):
+        args = options("--style radio " + opt)
+        tracker, draw = lm.LiveTracker(live, size[0]), lm.LiveGL(ctx, size, live)
+        tracker.update(ring_of(wave_x), rate, 1 / 60, args)
+        ours = np.frombuffer(draw.draw(tracker, args).read(), np.uint8).reshape(size[1], size[0], 3)
+        res = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=0.5*sin(2*PI*300*t):s={rate}:d=1", "-filter_complex", live.build_filter(args), "-map", "[v]",
+                              "-frames:v", "20", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+        ref = np.frombuffer(res.stdout, np.uint8).reshape(-1, size[1], size[0], 3)[-1]
+
+        def shape(img):                                        # hauteur totale, milieu, luminosite moyenne
+            rows = np.flatnonzero((np.abs(img.astype(int) - img[0, 0].astype(int)).max(axis=2) > 12).any(axis=1))
+            return len(rows), (rows[0] + rows[-1]) / 2, float(img.mean())
+        (ha, ma, la), (hb, mb, lb) = shape(ours), shape(ref)
+        check(abs(ha - hb) <= 0.05 * size[1] and abs(ma - (size[1] - 1) / 2) <= 1 and abs(la - lb) <= 0.06 * 255, f"onde Live: meme dessin que ffmpeg, centree ({opt})",
+              f"hauteur {ha} / {hb}, milieu {ma} / {mb}, luminosite {la:.0f} / {lb:.0f}")
+        draw.release()
+    args, ring, tracker = options("--style radio --gain 0 --amp-scale lin"), ring_of(np.zeros(rate, np.float32)), lm.LiveTracker(live, size[0])
+    ring.write(np.full(480, 0.5, np.float32))
+    tracker.update(ring, rate, 1 / 60, args)
+    check(tracker.wave[:, -10:].max() > 0.45 and tracker.wave[:, :-60].max() == 0, "onde Live: les 10 dernieres ms sont deja a droite de l'image")
+    noise = rng.standard_normal(rate).astype(np.float32) * 0.1
+    ring = ring_of(noise)
+    tracker.update(ring, rate, 1 / 60, args)
+    before = tracker.wave.copy()
+    ring.write(rng.standard_normal(777).astype(np.float32) * 0.1)               # avance quelconque, pas un multiple des colonnes
+    tracker.update(ring, rate, 1 / 60, args)
+    moved = min(range(0, 140), key=lambda k: float(np.abs(before[:, k:] - tracker.wave[:, :before.shape[1] - k]).mean()))
+    check(moved > 0 and np.array_equal(before[:, moved:], tracker.wave[:, :before.shape[1] - moved]), "onde Live: elle glisse d'un nombre entier de colonnes, sans changer de forme", str(moved))
+
     # --- couleurs : stereo (deux canaux additionnes), fond, nom a moitie tape ---
     args = options("--colors gray --stereo --bg-color 0x102030")
     audio = NS(rate=rate, ring=ring_of(steady), synthetic=True)
@@ -23968,6 +23999,9 @@ def check_live_mode() -> None:
     manager = NS(suspend=lambda: calls.append("suspend"), resume=lambda a: calls.append("resume"), reader="flux", args=args, suspended=False)
     sess = NS(mode="live", pysrc=None, live_src=src, manager=manager, reader="flux", live_args=args, mode_args={}, render_size=size, audio=audio)
     check(live_link.covers(sess) and live_link.active_source(sess) is src, "fond Live: la source GL dessine le spectre")
+    args.style = "radio"
+    check(live_link.covers(sess) and np.frombuffer(src.render(ctx, 0.1).read(), np.uint8).max() > 40, "fond Live: l'onde aussi, sans ffmpeg ni image noire a la bascule")
+    args.style = "analyzer"
     msg = gl_gui.activate_mode(sess, live, "sphere")
     check(msg is None and live_link.active_source(sess).name == "sphere", "fond Live: bascule vers Sphere")
     gl_gui.activate_mode(sess, live, "live")

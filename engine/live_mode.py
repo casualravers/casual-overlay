@@ -1,4 +1,4 @@
-"""Fond Live dessine en GL depuis l'analyse commune (#501) : plus de ffmpeg ni de seconde ouverture du micro.
+"""Fond Live dessine en GL depuis l'analyse commune (#501, #510) : plus de ffmpeg ni de seconde ouverture du micro.
 
 Le spectre (`--style analyzer`, barres ou courbe) garde le dessin de `showfreqs` : memes echelles de frequence et d'amplitude, meme gain, memes
 nombres de barres et d'espaces (mesures sur le vrai filtre, voir docs/fonctions/fond.md). Ce qui change est le mouvement :
@@ -7,6 +7,8 @@ nombres de barres et d'espaces (mesures sur le vrai filtre, voir docs/fonctions/
   il depasse nettement ce que les sons deja la expliquent. Un son stable garde donc exactement le trace fin de la fenetre de Hann ;
 - `averaging` (Smoothing) ne regle plus que la RETOMBEE ; la montee est immediate ;
 - une image par image d'ecran, au lieu de 30 par seconde.
+
+L'onde (`--style radio`) garde le dessin de `showwaves` en `cline` : le dernier 1/30 s, un trait vertical centre par echantillon, empiles par colonne.
 
 `LiveTracker` (numpy) se teste sans fenetre ; `LiveGL` dessine ; `LiveSource` a la meme interface que `NativeModeSource`. L'analyse se fait dans le fil GL
 (une FFT par image). `CASUAL_LIVE_FFMPEG=1` revient au producteur ffmpeg.
@@ -19,15 +21,16 @@ import threading
 import moderngl
 
 from engine.deps import np
-from engine.native_modes import SHADER_DIR, NativeModeSource
+from engine.native_modes import SHADER_DIR, NativeModeSource, bar_scale
 from engine.programs import make_program
 
-STYLES = ("analyzer",)      # styles d'audio2wave_live dessines ici ; les autres restent sur ffmpeg
+STYLES = ("analyzer", "radio")      # styles d'audio2wave_live dessines ici (tous)
 FALL_S = 0.006              # retombee de la fenetre d'analyse du cote du present
 FAST_WIN = 512              # fenetre du spectre des attaques (la courbe, elle, est analysee sur 2048)
 FAST_OVER = 1.4             # il ne compte que la ou il depasse d'autant ce que les sons stables y laissent fuir
 AVERAGING_FPS = 30.0        # `averaging` est un nombre d'images a 30 images/s : duree de retombee
 MAX_COLS = 2048
+WAVE_ROWS = 16              # onde : traits empiles par colonne (les amplitudes de ses echantillons, triees)
 
 
 def split_hann(n: int, fall: int):
@@ -80,6 +83,7 @@ class LiveTracker:
     def __init__(self, module, width: int) -> None:
         self.module, self.width = module, width
         self.heights = np.zeros(1, dtype=np.float32)
+        self.wave = np.zeros((WAVE_ROWS, 1), dtype=np.float32)      # onde : demi-hauteurs 0..1, une rangee par trait
         self._cache: dict = {}
 
     def _once(self, key, make):
@@ -130,8 +134,29 @@ class LiveTracker:
         peak = np.maximum.reduceat(np.append(mag, 0.0), idx)[0::2]
         return amp_scale(peak, args.amp_scale)
 
+    def update_wave(self, ring, rate: float, args, cols: int) -> None:
+        """Le dernier 1/30 s. Les colonnes sont calees sur le numero ABSOLU des echantillons : d'une image a l'autre l'onde glisse d'un nombre entier de
+        colonnes, chacune gardant sa forme (sinon elle tremble)."""
+        step = rate / (AVERAGING_FPS * cols)
+        for _ in range(3):                             # le tampon peut avancer entre les deux lectures
+            total = int(ring.total)
+            x = ring.latest(int(math.ceil((cols + 2) * step)) + 2)
+            if ring.total == total:
+                break
+        edges = np.floor((np.floor(total / step) - cols + np.arange(cols + 1)) * step).astype(np.int64) - (total - len(x))
+        start, count = edges[:-1], np.maximum(np.diff(edges), 1)
+        widest = int(count.max())
+        idx = np.clip(start[None, :] + np.arange(widest)[:, None], 0, len(x) - 1)
+        mag = np.sort(np.where(np.arange(widest)[:, None] < count[None, :], np.abs(x[idx]), -1.0), axis=0)      # -1 : hors de la colonne, rangees du haut
+        rows = widest - count + ((np.arange(WAVE_ROWS)[:, None] + 0.5) * count / WAVE_ROWS).astype(np.int64)
+        gain = 10.0 ** (self.module.resolve_gain(args) / 20.0)
+        self.wave = bar_scale(np.take_along_axis(mag, rows, axis=0) * gain, args.amp_scale).astype(np.float32)
+
     def update(self, ring, rate: float, dt: float, args) -> None:
         cols = self.columns(args)
+        if args.style == "radio":
+            self.update_wave(ring, rate, args, cols)
+            return
         if len(self.heights) != cols:                 # nombre de barres change : l'ancienne forme est etiree, pas de retour a zero
             old = self.heights
             self.heights = np.interp((np.arange(cols) + 0.5) / cols, (np.arange(len(old)) + 0.5) / len(old), old).astype(np.float32)
@@ -175,15 +200,15 @@ class LiveGL:
         self._ink, self._bg = (0.5, 0.5, 0.5), (0.0, 0.0, 0.0)
 
     def _colors(self, args):
-        spec = (str(args.colors), str(args.bg_color), bool(args.stereo))
+        spec = (str(args.colors), str(args.bg_color), bool(args.stereo), args.style == "radio")
         if spec != self._spec:
             self._spec = spec
             parts = [read_color(c) for c in spec[0].split("|") if c.strip()]
             bg = read_color(spec[1])
             if parts and None not in parts:
                 ink = parts[0]
-                if spec[2]:                            # stereo : ffmpeg additionne les deux canaux la ou ils se recouvrent
-                    ink = tuple(min(1.0, a + b) for a, b in zip(ink, parts[1] if len(parts) > 1 else ink))
+                if spec[2]:                            # stereo, la ou les canaux se recouvrent : showfreqs les additionne, showwaves en fait la moyenne
+                    ink = tuple(min(1.0, (a + b) * (0.5 if spec[3] else 1.0)) for a, b in zip(ink, parts[1] if len(parts) > 1 else ink))
                 self._ink = ink
             if bg is not None:
                 self._bg = bg
@@ -205,10 +230,13 @@ class LiveGL:
 
     def draw(self, tracker: LiveTracker, args):
         ink, bg = self._colors(args)
-        self.upload(tracker.heights.reshape(1, -1))
-        cell = self.size[0] / len(tracker.heights)
+        wave = args.style == "radio"
+        data = tracker.wave if wave else tracker.heights.reshape(1, -1)
+        self.upload(data)
+        cols = data.shape[1]
+        cell = self.size[0] / cols
         gap = min(max(float(args.bar_gap), 0.0), self.module.MAX_BAR_GAP)
-        self._set(u_size=(float(self.size[0]), float(self.size[1])), u_cols=len(tracker.heights), u_line=int(args.shape == "line"), u_data=0,
+        self._set(u_size=(float(self.size[0]), float(self.size[1])), u_cols=cols, u_line=2 if wave else int(args.shape == "line"), u_data=0,
                   u_gap=min(max(1.0, cell * gap), cell * self.module.MAX_BAR_GAP) if gap > 0 else 0.0, u_half=max(1.0, self.size[1] / 720.0),
                   u_ink=ink, u_bg=bg, u_alpha=key_alpha(ink) if any(bg) else 1.0)
         self.data_tex.use(0)

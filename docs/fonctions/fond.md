@@ -273,3 +273,6 @@ capture, une seule ouverture du micro**, une image par image d'ecran. `engine/li
 - **Stereo** : le tampon est mono. Case cochee, les couleurs des deux canaux s'additionnent (comme ffmpeg la ou ils se recouvrent) ; l'ecart gauche / droite n'existe plus.
 - La GUI passe `instant=` a `build_gui` : un reglage ou une courbe s'applique en 10 ms au lieu de 400 ms (plus de ffmpeg a relancer).
 - Verification : `check_live_mode` (comparaison avec le vrai filtre, retard, retombee, couleurs, bascules). **Non verifie** : projecteur.
+- **Onde** (`--style radio`, #510) : le dernier 1/30 s, comme `showwaves` en `cline` : un trait centre par echantillon, empiles par colonne (la luminosite dit combien d'echantillons
+  atteignent cette hauteur ; `WAVE_ROWS` = 16 rangees d'amplitudes triees). Les colonnes sont calees sur le numero absolu des echantillons : l'onde glisse d'un nombre entier de colonnes, sans
+  trembler. Stereo : `showwaves` fait la **moyenne** des deux couleurs, la ou `showfreqs` les additionne. Depuis #510 aucun style Live ne lance ffmpeg (hors repli).
