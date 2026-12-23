@@ -124,15 +124,24 @@ Un maximum local de la hausse du spectre est un **candidat** ; il recoit un scor
 
 | Hat, 7 extraits corriges (F1) | Avant | Extrait non vu au reglage | Objectif de #495 |
 |---|---|---|---|
-| cable | 0,44 | **0,70** | 0,75 |
-| telephone | 0,30 | **0,71** | - |
+| cable | 0,44 | 0,70, **0,75** avec le reseau | 0,75 |
+| telephone | 0,30 | 0,71, **0,74** avec le reseau | - |
 
-**Snare, clap et hats (#495)** : trois detecteurs independants, une meme attaque peut etre kick ET snare. Synthetique, cable : hats 0,99 (0,42 avant) dates a 11 ms, snare posee sur un kick 0,86 (jamais vue avant) datee a 16 ms. Sur la vraie musique, la **snare reste faible** (0,18 non vue, 0,08 avant, objectif 0,70) : les marques notent aussi le claquement de certains kicks, elles pesent donc peu dans le reglage (`TRUST`).
+**Snare, clap et hats (#495)** : trois detecteurs independants, une meme attaque peut etre kick ET snare. Synthetique, cable : hats 0,99 (0,42 avant) dates a 11 ms, snare posee sur un kick 0,86 (jamais vue avant) datee a 16 ms. Sur la vraie musique, la **snare reste faible** (0,18 non vue avec les scores, 0,37 avec le reseau, objectif 0,70) : les marques notent aussi le claquement de certains kicks, elles pesent donc peu dans le reglage (`TRUST`).
 - Source **`hats`** (« Hats ») : les charleys seuls ; `frappes` = hats et snares, `snare` garde son nom : aucune scene a refaire. `since_hat`, enveloppe de 50 ms.
 - **Force** : `state["hat"]`, `["snare"]`, `["hit"]` partent de la force de la frappe (0..1), une ghost note donne un petit effet. Le cerveau recoit les hats seuls, avec leur force (#218, point 2).
 - Bruit, souffle, nappe : au plus 5 attaques par minute. `check_gl.py` : `check_drums`.
 
 **L'objectif de #96 n'est pas atteint** sur la vraie musique : il manque surtout des extraits varies. Synthetique : F1 0,96, datation mediane 21 ms (11 a 24 selon le morceau ; objectif 15).
+
+### Petit reseau pour la snare et le hat (#502 ; `engine/drumnet.py`, `engine/drumnet.npz`, `tools/etude_reseau.py`)
+
+Etude, chiffres et limites : [docs/plans/2026-12-23-etude-reseau-502.md](../plans/2026-12-23-etude-reseau-502.md).
+- **Qui decide** : kick = le score seul ; snare = le reseau seul (`NET_SNARE`) ; hat = score + avis du reseau (`NET_HAT`). Un hat evident (`HAT_SURE`) part sans attendre, un hat douteux attend l'avis du reseau, 5 ms au plus (`NET_WAIT` : avec un seul pas d'attente, une frappe sur deux etait perdue selon sa place dans le pas de 2,7 ms).
+- **Voix et FX** : le reseau a ces deux sorties, mais elles se trompent trop souvent (49 et 60 % de faux) : **rien ne les lit**, aucune source de routage n'existe (#505, #506).
+- Entraine sur des morceaux fabriques seulement, execute en numpy : aucune dependance. Cout +6,6 % d'un coeur, retard de la snare 12 -> 16 ms.
+- Snare : trois annonces sur quatre sont encore fausses (precision 0,27, contre 0,16 avant).
+- `DrumDetector(net=False)` = les scores seuls, pour comparer. `regler_detecteurs.py --valider` note les scores seuls ; apres `--ecrire`, revoir `NET_HAT`.
 
 ### Analyse dans un processus a part (#497 ; `engine/analysis_process.py`)
 

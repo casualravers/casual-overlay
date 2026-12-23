@@ -6,12 +6,15 @@ Pour chaque instrument, un maximum local de la hausse du spectre est un CANDIDAT
   2. le motif et le portrait : ce meme score aux memes places des 8 temps precedents, et l'ecart au kick habituel de CE morceau. La periodicite pousse ou retient un score, elle ne declenche JAMAIS seule :
      sans candidat, pas de kick (une cassure n'en invente pas).
 
+La snare est lue par le petit reseau de `engine.drumnet` (#502) et le hat additionne les deux avis (score + reseau) ; le kick reste au score, meilleur en cable.
+
 Causal : la decision tombe `DELAY` pas (2,7 ms chacun) apres le sommet du candidat, le temps de voir le son s'installer.
 """
 from __future__ import annotations
 
 import math
 
+from engine import drumnet
 from engine.deps import np
 
 BANDS = ("low2", "low", "body", "mid", "pres", "air")
@@ -20,6 +23,10 @@ INSTRUMENTS = ("kick", "snare", "hat")
 SOURCE = {"kick": {"low": 1.0, "body": 1.0}, "snare": {"mid": 1.0, "pres": 1.0}, "hat": {"air": 1.0, "pres": 0.3}}      # hausse dont on suit les sommets
 GAP = {"kick": 12, "snare": 12, "hat": 7}                                       # un candidat domine ce nombre de pas avant lui
 DELAY = {"kick": 2, "snare": 2, "hat": 1}
+NET_WAIT = 2                           # hat : pas d'attente au plus pour l'avis du reseau ; un seul raterait une frappe sur deux, selon sa place dans le pas
+HAT_SURE = 1.5                         # hat : au-dessus de ce score, la frappe est evidente et part sans attendre
+NET_HAT = (0.5, 0.25)                  # hat : poids du logit du reseau, seuil de la somme (regles par validation croisee sur les extraits, #502)
+NET_SNARE = 0.65                       # snare : seuil du reseau, choisi sur des morceaux fabriques
 REFRACTORY_S = {"kick": 0.13, "snare": 0.12, "hat": 0.045}
 CAND_MIN = 0.03
 EARLY_MIN = 0.6                        # raccourci du kick : score moyen des memes places des temps passes
@@ -31,12 +38,23 @@ CLEAR_BEAT = 0.12                      # nettete minimale d'une periode publiee 
 P_LO, P_MID, P_HI = 0.32, 0.50, 0.64   # periode du temps : 120 a 187 BPM, plus lent (94) seulement si c'est nettement plus net
 
 
+def _logit(p: float) -> float:
+    p = min(max(p, 1e-4), 1.0 - 1e-4)
+    return math.log(p / (1.0 - p))
+
+
 def _sigmoid(z: float) -> float:
     return 1.0 / (1.0 + math.exp(-min(max(z, -30.0), 30.0)))
 
 
 class DrumDetector:
-    def __init__(self, step_s: float, weights: dict | None = None):
+    def __init__(self, step_s: float, weights: dict | None = None, net: bool = True):
+        """`net=False` (ou des `weights` donnes : l'outil de reglage) : les scores seuls, comme avant #502, pour comparer au banc."""
+        self.net = drumnet.DrumNet() if net and weights is None else None
+        self.norm = drumnet.Normalizer()
+        self.P = np.zeros((CAP, len(drumnet.OUTPUTS)), np.float32)      # avis du reseau par pas
+        self.wait: list = []                           # hats en attente de l'avis du reseau : (pas absolu, score, force)
+        self.armed = True                              # snare du reseau : il faut repasser sous le seuil entre deux
         if weights is None:
             from engine.drum_weights import WEIGHTS as weights
         self.h = step_s
@@ -72,7 +90,7 @@ class DrumDetector:
             for a in group.values():
                 a[:KEEP] = a[cut:self.n].copy()
                 a[KEEP:] = 0.0
-        for a in self.E.values():
+        for a in (*self.E.values(), self.P):
             a[:KEEP] = a[cut:self.n].copy()
         for a in (self.tot, self.sm, self.mx, self.comb):
             a[:KEEP] = a[cut:self.n].copy()
@@ -117,6 +135,8 @@ class DrumDetector:
             for q, v in enumerate(r.tolist()):
                 top = max(v, top * decay)
                 self.M[name][a + q] = top
+        if self.net is not None:
+            self.P[a:b] = self.net.push(self.norm.push(regs))
         self.tot[a:b] = sum(self.R[n][a:b] for n in BANDS)
         for v in self.tot[a:b].tolist():
             self.level = max(v, self.level * 0.5 ** (self.h / 15.0))
@@ -135,10 +155,15 @@ class DrumDetector:
         self.n = b
         out = []
         for inst in self.names:
+            if self.net is not None and inst == "snare":
+                out += self._net_snares(a, b, sens)
+                continue
             for t in range(a, b):
                 c = t - DELAY[inst]
                 if c > 12:
                     out += [(key, b - 1 - c, f) for key, f in self._candidate(inst, c, t, sens)]
+                if inst == "hat" and self.wait:
+                    out += self._net_hat(t, b)
         return out
 
     def _stats(self, at: int) -> None:
@@ -216,12 +241,48 @@ class DrumDetector:
         if inst == "kick" and self.sort and lone_snare(new, before):
             self.imp[inst][c] = 0.0                    # elle ne doit pas non plus dessiner le motif des kicks
             return []
+        if self.net is not None and inst == "hat":
+            z += model["seuil"] + SENS_SLOPE * math.log(max(float(sens.get("hat", 1.0)), 0.05))
+            if z <= HAT_SURE:
+                self.wait.append((at, z, self._force(inst, c, t)))
+                return []
+            return self._hat(at, self._force(inst, c, t))
         out = []
         for key in (inst, *(k for k in sens if k.startswith(inst + ":"))):
             zs = z + SENS_SLOPE * math.log(max(float(sens.get(key, 1.0)), 0.05))
             if zs > 0.0 and (at - self.last.get(key, -10 ** 9)) * self.h > REFRACTORY_S[inst]:
                 self.last[key] = at
                 out.append((key, self._force(inst, c, t)))
+        return out
+
+    def _net_hat(self, t: int, b: int) -> list:
+        """Score du candidat + avis du reseau autour de lui : chacun rattrape les hats que l'autre manque."""
+        at, z, force = self.wait[0]
+        c = at - self.base
+        z += NET_HAT[0] * _logit(float(self.P[c:t + 1, drumnet.OUTPUTS.index("hat")].max())) - NET_HAT[1]
+        if z > 0.0 or t - c >= DELAY["hat"] + NET_WAIT:
+            self.wait.pop(0)
+        return [(key, b - 1 - c, f) for key, f in self._hat(at, force)] if z > 0.0 else []
+
+    def _hat(self, at: int, force: float) -> list:
+        if (at - self.last.get("hat", -10 ** 9)) * self.h <= REFRACTORY_S["hat"]:
+            return []
+        self.last["hat"] = at
+        return [("hat", force)]
+
+    def _net_snares(self, a: int, b: int, sens: dict) -> list:
+        """Snares et claps lus par le reseau, y compris poses sur un kick. L'attaque est `LOOK` pas avant la reponse."""
+        lim = _sigmoid(_logit(NET_SNARE) - SENS_SLOPE * math.log(max(float(sens.get("snare", 1.0)), 0.05)))
+        out, look = [], drumnet.LOOK["snare"]
+        for t, p in enumerate(self.P[a:b, drumnet.OUTPUTS.index("snare")].tolist(), a):
+            if p <= lim:
+                self.armed = True
+            elif self.armed and t - look > 12:
+                at = self.base + t
+                if at * self.h < WARMUP_S or (at - self.last.get("snare", -10 ** 9)) * self.h <= REFRACTORY_S["snare"]:
+                    continue
+                self.last["snare"], self.armed = at, False
+                out.append(("snare", b - 1 - t + look, self._force("snare", t - look, t)))
         return out
 
     def early(self, sens: dict) -> list[str]:
