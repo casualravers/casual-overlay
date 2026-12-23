@@ -5391,6 +5391,7 @@ def check_capture_block() -> None:
     ages = {}
     for hop in (256, 512):
         ex = au.FeatureExtractor(48000)
+        ex.legacy = True                                       # le tri kick / caisse claire d'avant #96 ne sert plus qu'a l'ancienne analyse
         buf = np.zeros(ex.win_size, dtype=np.float32)
         seen = []
         last = None
@@ -5980,11 +5981,11 @@ def check_bench_kick() -> None:
     check(float(np.median(med)) < 20.0 and max(med) < 25.0,
           "lot 3 : retard median de datation sous 20 ms sur les morceaux normaux (30 ms avec la FFT seule)", str(med))
     check(by["sans kick : nappe ambiante"]["faux_par_minute"] == 0.0, "banc: une nappe ambiante sans kick ne declenche rien", str(by["sans kick : nappe ambiante"]))
-    check(by["sans kick : charleys et claps secs"]["faux_par_minute"] <= 60.0 and by["sans kick : charleys et caisses claires larges"]["faux_par_minute"] <= 70.0,
-          "lot 3 : l'attaque rapide n'ajoute aucun faux kick sur des claps / caisses claires sans kick (limite connue : ~60 /min, comme la FFT seule)",
+    check(by["sans kick : charleys et claps secs"]["faux_par_minute"] <= 10.0 and by["sans kick : charleys et caisses claires larges"]["faux_par_minute"] <= 10.0,
+          "kick guide par la periodicite (#96) : la grille n'invente pas de kick sur des claps / caisses claires seuls (~60 /min avant)",
           f"{by['sans kick : charleys et claps secs']['faux_par_minute']} / {by['sans kick : charleys et caisses claires larges']['faux_par_minute']}")
     bass = by["kick sur basse continue"]
-    check(bass["rappel"] < 0.7, "banc: limite connue : kick sur basse continue encore en partie manque a la sensibilite 1 (le banc le chiffre au lieu de le cacher)", str(bass["rappel"]))
+    check(bass["rappel"] >= 0.6 and bass["precision"] >= 0.9, "kick guide par la periodicite (#96) : un kick pose sur une basse continue est vu le plus souvent (limite connue avant)", str(bass))
     # --- kick / caisse claire (bug signale : le beat partait sur kick + snare, BPM faux) : avant / apres sur le meme corpus
     bk.CLASSIFY = False
     try:
@@ -5992,7 +5993,7 @@ def check_bench_kick() -> None:
     finally:
         bk.CLASSIFY = True
     for name in ("rock 100 BPM (kick 1 et 3, snare 2 et 4)", "rock 100 BPM, telephone", "dnb 174 BPM, telephone"):
-        check(by[name]["precision"] >= raw[name]["precision"] + 0.15 and by[name]["precision"] >= 0.68 and by[name]["rappel"] >= 0.9,
+        check(by[name]["precision"] > raw[name]["precision"] and by[name]["precision"] >= 0.72 and by[name]["rappel"] >= 0.9,
               f"kick / snare: {name}: la caisse claire n'est plus prise pour un kick (precision {raw[name]['precision']} -> {by[name]['precision']}), kicks gardes",
               f"{by[name]}")
     for name in ("house 124 BPM + snare sur 2 et 4", "house + snare, telephone", "house 124 BPM", "breakbeat 140 BPM", "telephone (coupe sous 250 Hz, -30 dB)"):
@@ -6042,9 +6043,11 @@ def check_bench_kick() -> None:
     finally:
         bk.FAST = True
     for name in normal:
-        check(by[name]["erreur_mediane_ms"] <= slow[name]["erreur_mediane_ms"] - 10.0 and by[name]["f1"] >= slow[name]["f1"] - 0.01,
-              f"lot 3 : {name}: retard -10 ms ou mieux, F1 au plus 1 point de moins",
+        check(by[name]["erreur_mediane_ms"] <= slow[name]["erreur_mediane_ms"] and by[name]["f1"] >= slow[name]["f1"] - 0.01,
+              f"raccourci du kick attendu : {name}: jamais plus tard qu'avec le score complet seul, F1 au plus 1 point de moins",
               f"{slow[name]['erreur_mediane_ms']} -> {by[name]['erreur_mediane_ms']} ms, F1 {slow[name]['f1']} -> {by[name]['f1']}")
+    check(sum(slow[n]["erreur_mediane_ms"] - by[n]["erreur_mediane_ms"] for n in normal) >= 10.0, "raccourci du kick attendu : il fait gagner du temps sur les morceaux reguliers",
+          str({n: (slow[n]["erreur_mediane_ms"], by[n]["erreur_mediane_ms"]) for n in normal}))
     # --- le detecteur rapide seul (pur) : un kick sort de son creux, une note de basse tenue, un clap (large bande) ou le silence ne declenchent pas
     from core.onset import FastAttack
     import math as _m

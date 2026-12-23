@@ -18,6 +18,7 @@ from core.pulse import LeadGate, PulseClock
 from core.rhythm import Rhythm
 from engine.audio_capture import capture_age        # noqa: F401 (la capture du son de l'enregistrement, dans un processus a part, date ses blocs de la meme facon)
 from engine.deps import np, sd
+from engine.drums import DrumDetector
 from engine.spectral import SpectralBank
 
 
@@ -115,6 +116,7 @@ FAST_BANDS = {"bass": (((1024, 20.0, 150.0),), 0.006, 0.18), "mid": (((2048, 150
 HOLD_KEYS = ("bass", "mid", "high")       # enveloppes breves : `latest()` rend leur maximum depuis la derniere image lue (et celui des bandes)
 READER_FORGET_S = 5.0                     # un lecteur de `latest()` qui ne lit plus est oublie
 BANDS8_GATE = 0.0005              # sous cette amplitude de bin : silence (comme BAND_GATE)
+EARLY_AGE_S = 0.010               # retard typique du detecteur temporel (core.onset.FastAttack) sur le debut du kick
 RISE_FLOOR = 0.1                  # ondulation d'une basse tenue dans une fenetre courte : ce n'est pas une montee
 RISE_MAX = 10.0                   # derivee publiee (unites d'enveloppe par seconde), plafonnee
 PULSE_USABLE = 0.30               # confiance minimale de l'horloge pour que les grilles de pulsation emettent des evenements
@@ -169,6 +171,8 @@ class FeatureExtractor:
         # `CASUAL_AUDIO_ANCIEN=1` : l'analyse d'avant #494 (une fenetre de 43 ms pour tout), seulement pour comparer au banc
         self.legacy = os.environ.get("CASUAL_AUDIO_ANCIEN", "").strip() == "1"
         self.bank = SpectralBank(rate, {n: b[0] for n, b in FAST_BANDS.items()})
+        self.drums = DrumDetector(self.bank.hop / rate)      # kick, snare, hat (#96, #495)
+        self.attack_age = {}                                 # instrument -> secondes entre l'attaque et la decision, a la derniere detection (#500)
         self._fast_peak = {n: 0.0 for n in FAST_BANDS}
         self._fast_env = {n: 0.0 for n in FAST_BANDS}
         # un bruit etale pese plus dans une fenetre courte (moins de bins) : le seuil de silence suit
@@ -240,6 +244,7 @@ class FeatureExtractor:
             rises.append(min(max((self.b8_smooth[i] - prev) / dt, 0.0), RISE_MAX) if dt > 0 else 0.0)
         if self.legacy:
             levels["bands"], levels["band_rise"] = bands, rises            # enveloppes continues par bande et leur montee (voir core.audio_layers.BAND_SOURCES)
+        found = {} if self.legacy else self._drum_events(fast)
         beat = self._detect_kick(raw["bass"], dt, now, fast)
         spec = mag[self._att].copy()
         self._snare = False
@@ -254,10 +259,33 @@ class FeatureExtractor:
             mult = self.layer_sens[name]
             own = det.update(raw["bass"], dt, now, max(self.sensitivity, 0.05) * mult, self._wide)
             levels["edge_" + name] = beat if abs(mult - 1.0) < 1e-6 else own
+        if not self.legacy:                               # kick guide par la periodicite (engine.drums) ; une couche a sa propre sensibilite a sa variante
+            beat = "kick" in found
+            for name, mult in self.layer_sens.items():
+                levels["edge_" + name] = beat if abs(mult - 1.0) < 1e-6 else "kick:" + name in found
         levels["flux"] = flux                                  # flux d'attaques : le tempo se lit sur sa periodicite (core.tempo), sans dependre des kicks
         levels["raw_bass"] = raw["bass"]
         levels["raw_mid"], levels["raw_high"], levels["raw_rms"] = raw["mid"], raw["high"], raw["rms"]       # bruts (hors auto-gain) pour les phases du morceau
         return levels, beat
+
+    def _drum_events(self, fast: bool) -> dict:
+        """{instrument (ou variante « kick:bg »): force 0..1} entendus dans ce bloc ; `attack_age` = retard de la decision sur l'attaque."""
+        m, regs, _power, ages = self._steps
+        if not m:
+            return {}
+        self.drums.sort = self.classify
+        s = max(self.sensitivity, 0.05)
+        sens = {"kick": s, "snare": s, "hat": s * self.hit_sens}
+        sens.update({"kick:" + n: s * mult for n, mult in self.layer_sens.items() if abs(mult - 1.0) >= 1e-6})
+        out: dict = {}
+        for inst, steps, force in self.drums.push(regs, sens):
+            out[inst] = max(force, out.get(inst, 0.0))
+            self.attack_age[inst] = steps * self.drums.h + ages[-1]
+        if fast and "kick" not in out:
+            for key in self.drums.early(sens):
+                out[key] = 0.8                            # attendu et franc ; l'attaque a commence il y a quelques ms
+                self.attack_age[key] = EARLY_AGE_S
+        return out
 
     def _fast_levels(self, levels: dict, steps: tuple, dt: float) -> None:
         """Enveloppes par registre, avancees pas par pas (2,7 ms) : remplace bass / mid / high, `bands` et `band_rise`. `peaks` = leur maximum dans ce

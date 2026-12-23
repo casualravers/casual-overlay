@@ -104,6 +104,26 @@ Avant, une seule fenetre de 2048 echantillons (43 ms) lisait tout : deux doubles
 
 **Piege du banc** : `_ramp` partait de la premiere valeur APRES l'attaque et ecartait donc les attaques vues des le premier bloc ; il part maintenant de la derniere valeur d'avant. `check_gl.py` : `check_multiresolution`.
 
+### Kick, snare et hat par score pondere (#96, #495 ; `engine/drums.py`, `engine/drum_weights.py`, `tools/regler_detecteurs.py`)
+
+Un maximum local de la hausse du spectre est un **candidat** ; il recoit un score en deux etages, puis un seuil.
+1. **Le son** : pour chaque registre, hausse, niveau et part, compares au passe recent du morceau ; pour le kick, la hausse aux memes places des 8 temps passes.
+2. **Le motif et le portrait** : le score du premier etage 1 a 8 temps plus tot, un temps sur deux, a mi-chemin et aux quarts, et l'ecart au kick habituel de CE morceau. Le portrait ne s'apprend que sur les attaques les plus sures (sur un rock, une snare seule le brouillait).
+
+- **La periodicite ne declenche jamais seule** : sans candidat, pas de kick. Passage sans kick du corpus : 0 faux par minute (54 a 60 avant).
+- **Periode** : autocorrelation des 8 dernieres secondes, 120 a 187 BPM, plus lent seulement si c'est nettement plus net.
+- **Snare seule** (`lone_snare`) : nettement moins de graves et plus de mediums que le portrait du kick = pas un kick. Reutiliser `KickClassifier` comme veto a ete essaye : il ecartait la moitie des vrais kicks satures.
+- **Raccourci** (`early`) : le score complet demande ~23 ms. Quand le detecteur temporel (`FastAttack`) entend une attaque franche LA OU le morceau place ses kicks, elle part tout de suite.
+- **Sensibilite** : decale le score (`SENS_SLOPE`) ; une couche a sa propre sensibilite est une variante (« kick:bg ») du meme calcul.
+- **Reglage** : `python tools/regler_detecteurs.py --dossier <extraits annotes> --valider` note chaque extrait avec un reglage qui ne l'a **pas vu** ; `--ecrire` regle sur tout et ecrit les poids. `bench_audio.py` sur les memes extraits flatte donc le resultat : c'est `--valider` qui compte.
+
+| Kick, 7 extraits corriges (F1) | Avant | Extrait non vu au reglage | Objectif de #96 |
+|---|---|---|---|
+| cable | 0,41 | **0,72** | 0,90 |
+| telephone | 0,72 | **0,70** | 0,80 |
+
+**L'objectif de #96 n'est pas atteint** sur la vraie musique : il manque surtout des extraits varies. Synthetique : F1 0,96, datation mediane 21 ms (11 a 24 selon le morceau ; objectif 15).
+
 ### Audio (FeatureExtractor, fonctions pures, testables sans fil ni temps reel)
 
 Fenetre 2048 + Hann, `rfft`, bandes basses 20-150 Hz / mediums 150-2000 / aigus 2000-10000 +
