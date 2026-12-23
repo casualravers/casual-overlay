@@ -101,6 +101,7 @@ BEAT_IDLE_S = 10.0           # valeur de since_beat tant qu'aucun kick n'est vu
 GRID_BEAT_EARLY = 0.05       # part de temps dont le numero de temps continu (grid_beat) devance le « 1 » de la grille : pas de scintillement pile sur le temps
 HIT_MIN = 0.0003             # energie minimale de la bande aigue pour declarer une frappe (charleys, claps)
 HIT_REFRACTORY_S = 0.09
+HAT_DECAY_TAU_S = 0.05       # enveloppe des hats : une double-croche a 180 BPM dure 83 ms
 HIT_DECAY_TAU_S = 0.12       # decroissance de l'enveloppe des frappes (plus vive que celle du kick)
 # Lot 5 : 8 enveloppes continues, de la sub-basse a l'air (nom, bas, haut en Hz, attaque, relachement en s) : le visuel suit le corps du son, pas
 # seulement l'impact. Les graves ont un relachement long (une basse tenue), les aigus un relachement court (un charley ne traine pas).
@@ -120,7 +121,7 @@ EARLY_AGE_S = 0.010               # retard typique du detecteur temporel (core.o
 RISE_FLOOR = 0.1                  # ondulation d'une basse tenue dans une fenetre courte : ce n'est pas une montee
 RISE_MAX = 10.0                   # derivee publiee (unites d'enveloppe par seconde), plafonnee
 PULSE_USABLE = 0.30               # confiance minimale de l'horloge pour que les grilles de pulsation emettent des evenements
-EDGES = ("hit", "bg", "logo", "snare")     # attaques suivies : frappes aigues, kick de la couche fond, kick de la couche logo, caisse claire (#164)
+EDGES = ("hit", "bg", "logo", "snare", "hat")     # attaques suivies : frappes aigues, kick de la couche fond, kick de la couche logo, caisse claire (#164), hats seuls (#495)
 BRAIN_STATUS_S = 0.05             # visualizer du cerveau (#192) : statut du rythme publie au plus tous les 50 ms
 STAMP_KEEP = 2048                 # blocs dont l'horodatage de capture est garde (~11 s a 48 kHz en blocs de 256, ~22 s en blocs de 512)
 AGE_FLOOR_S = 3.0                 # fenetre du plancher du retard de capture (le retard stable, sans la gigue du fil d'analyse)
@@ -207,6 +208,7 @@ class FeatureExtractor:
 
     def process(self, samples, dt: float, now: float) -> tuple[dict, bool]:
         """Retourne (niveaux normalises lisses, kick_detecte)."""
+        self._clock = now
         samples = np.asarray(samples, dtype=np.float32)
         mag = np.abs(np.fft.rfft(samples * self.window)) * self.scale
         raw = {name: float(math.sqrt(float(np.mean(mag[sl] ** 2)))) for name, sl in self.slices.items()}
@@ -233,6 +235,8 @@ class FeatureExtractor:
             self._steps = self.bank.push(samples[len(samples) - new:])
             self._fast_levels(levels, self._steps, dt)
         bands, rises = [], []
+        if not self.legacy:
+            return levels, self._decide(levels, raw, flux, fast, dt)
         for i, (sl, (_n, _lo, _hi, att, rel)) in enumerate(zip(self.b8_slices, BANDS8)):
             e = float(math.sqrt(float(np.mean(mag[sl] ** 2)))) if sl.stop > sl.start else 0.0
             self.b8_peak[i] = max(e, self.b8_peak[i] * 0.5 ** (dt / PEAK_HALF_LIFE_S))
@@ -242,9 +246,7 @@ class FeatureExtractor:
             self.b8_smooth[i] += (n - prev) * _coef(dt, att if n > prev else rel)
             bands.append(self.b8_smooth[i])
             rises.append(min(max((self.b8_smooth[i] - prev) / dt, 0.0), RISE_MAX) if dt > 0 else 0.0)
-        if self.legacy:
-            levels["bands"], levels["band_rise"] = bands, rises            # enveloppes continues par bande et leur montee (voir core.audio_layers.BAND_SOURCES)
-        found = {} if self.legacy else self._drum_events(fast)
+        levels["bands"], levels["band_rise"] = bands, rises            # enveloppes continues par bande et leur montee (voir core.audio_layers.BAND_SOURCES)
         beat = self._detect_kick(raw["bass"], dt, now, fast)
         spec = mag[self._att].copy()
         self._snare = False
@@ -259,14 +261,30 @@ class FeatureExtractor:
             mult = self.layer_sens[name]
             own = det.update(raw["bass"], dt, now, max(self.sensitivity, 0.05) * mult, self._wide)
             levels["edge_" + name] = beat if abs(mult - 1.0) < 1e-6 else own
-        if not self.legacy:                               # kick guide par la periodicite (engine.drums) ; une couche a sa propre sensibilite a sa variante
-            beat = "kick" in found
-            for name, mult in self.layer_sens.items():
-                levels["edge_" + name] = beat if abs(mult - 1.0) < 1e-6 else "kick:" + name in found
+        self._publish_raw(levels, raw, flux)
+        return levels, beat
+
+    def _decide(self, levels: dict, raw: dict, flux: float, fast: bool, dt: float) -> bool:
+        """Attaques du bloc (engine.drums) : kick, snare et hat sont INDEPENDANTS, une meme attaque peut etre un kick et une snare. `frappes` reste
+        « toutes les attaques aigues » (hats et snares) ; `force` module l'effet (une ghost note donne un petit effet)."""
+        self.elapsed += dt
+        found = self._drum_events(fast)
+        beat = "kick" in found
+        if beat:
+            self.last_beat = self._clock                      # periode refractaire du detecteur temporel
+        for name, mult in self.layer_sens.items():            # une couche a sa propre sensibilite : sa variante du kick
+            levels["edge_" + name] = beat if abs(mult - 1.0) < 1e-6 else "kick:" + name in found
+        hat, snare = found.get("hat", 0.0), found.get("snare", 0.0)
+        levels["edge_hat"], levels["edge_snare"], levels["edge_hit"] = hat > 0.0, snare > 0.0, max(hat, snare) > 0.0
+        levels["force"] = {"hat": hat, "snare": snare, "hit": max(hat, snare)}
+        self._publish_raw(levels, raw, flux)
+        return beat
+
+    @staticmethod
+    def _publish_raw(levels: dict, raw: dict, flux: float) -> None:
         levels["flux"] = flux                                  # flux d'attaques : le tempo se lit sur sa periodicite (core.tempo), sans dependre des kicks
         levels["raw_bass"] = raw["bass"]
         levels["raw_mid"], levels["raw_high"], levels["raw_rms"] = raw["mid"], raw["high"], raw["rms"]       # bruts (hors auto-gain) pour les phases du morceau
-        return levels, beat
 
     def _drum_events(self, fast: bool) -> dict:
         """{instrument (ou variante « kick:bg »): force 0..1} entendus dans ce bloc ; `attack_age` = retard de la decision sur l'attaque."""
@@ -669,6 +687,7 @@ class AudioAnalyzer:
         self._holds: dict[int, list] = {}       # fil lecteur -> [maxima depuis sa derniere lecture, instant de cette lecture]
         self.t_beat: float | None = None
         self.t_edge: dict[str, float | None] = {name: None for name in EDGES}
+        self.force: dict[str, float] = {}       # force 0..1 de la derniere attaque (hats, snares, frappes)
         self.hits = 0                           # frappes aigues comptees (le strobe auto compte les nouvelles)
         self.beats = 0
         self.rhythm = Rhythm()                  # BPM et drop, nourris ici (kick par kick) : independants de la projection
@@ -763,7 +782,7 @@ class AudioAnalyzer:
             for name in ("bg", "logo"):
                 if abs(self.extractor.layer_sens.get(name, 1.0) - 1.0) < 1e-6:
                     edges[name] = fire
-        peaks = levels.pop("peaks", None)
+        peaks, force = levels.pop("peaks", None), levels.pop("force", {})
         with self.lock:
             self.levels = levels
             if peaks is not None:
@@ -773,6 +792,8 @@ class AudioAnalyzer:
             for name, hit in edges.items():
                 if hit:
                     self.t_edge[name] = now
+                    if name in force:
+                        self.force[name] = force[name]
                     if name == "hit":
                         self.hits += 1
             if fire:
@@ -789,9 +810,9 @@ class AudioAnalyzer:
             if beat:
                 brain.publish("kick", _unit01(levels.get("bass", 0.0)), t=t_audio)
             if edges.get("snare"):
-                brain.publish("snare", _unit01(levels.get("mid", 0.0)), t=t_audio)
-            if edges.get("hit"):
-                brain.publish("hihat", _unit01(levels.get("high", 0.0)), t=t_audio)
+                brain.publish("snare", _unit01(levels.get("force", {}).get("snare", levels.get("mid", 0.0))), t=t_audio)
+            if edges.get("hat"):
+                brain.publish("hihat", _unit01(levels.get("force", {}).get("hat", levels.get("high", 0.0))), t=t_audio)
             phase = self.phase
             if phase.phase != self._brain_phase:
                 self._brain_phase = phase.phase
@@ -887,7 +908,7 @@ class AudioAnalyzer:
             state = dict(self.levels)
             self._held(state, time.monotonic())
             t_beat = self.t_beat
-            t_edge = dict(self.t_edge)
+            t_edge, force = dict(self.t_edge), dict(self.force)
             state["beats"] = self.beats
             state["hits"] = self.hits
         state["phase"] = self.phase.snapshot()                  # phase du morceau et multiplicateurs lisses (voir core/phase.py)
@@ -912,8 +933,8 @@ class AudioAnalyzer:
         now = time.monotonic()
         for name, te in t_edge.items():                          # frappes aigues et kicks par couche (voir core/audio_layers.py)
             gap = BEAT_IDLE_S if te is None else min(now - te, BEAT_IDLE_S)
-            sharp = name in ("hit", "snare")                     # frappes et caisse claire : enveloppe vive ; kicks des couches : celle du kick
+            sharp = name in ("hit", "snare", "hat")              # frappes, caisse claire et hats : enveloppe vive ; kicks des couches : celle du kick
             key = name if sharp else "beat_" + name
             state["since_" + name] = gap
-            state[key] = math.exp(-gap / (HIT_DECAY_TAU_S if sharp else BEAT_DECAY_TAU_S)) if te is not None else 0.0
+            state[key] = force.get(name, 1.0) * math.exp(-gap / (HAT_DECAY_TAU_S if name == "hat" else HIT_DECAY_TAU_S if sharp else BEAT_DECAY_TAU_S)) if te is not None else 0.0
         return state

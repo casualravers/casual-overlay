@@ -13,12 +13,12 @@ import math
 
 from core.audio_layers import NO_KICK, layer_levels
 
-MOD_SOURCES = ("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare")     # sources audio modulantes (celles de core.audio_layers)
+MOD_SOURCES = ("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "snare")     # sources audio modulantes (celles de core.audio_layers)
 MOD_MODES = ("mul", "add")                                                            # multiplier (la courbe est le plafond) ou ajouter
 EVENT_SOURCES = ("kick", "drop", "build", "snare")                                    # evenements qui declenchent le geste « On event »
 TRIGGER_LENGTHS = (0.25, 0.5, 1.0, 2.0, 4.0)                                          # durees proposees (secondes) ; toute duree de 0,1 a 8 s est acceptee
 LENGTH_MIN, LENGTH_MAX = 0.1, 8.0
-_LEVEL_INDEX = {"basses": 0, "mediums": 0, "aigus": 0, "kick": 2, "frappes": 2, "snare": 2}   # quelle valeur de `layer_levels` porte le niveau de la source
+_LEVEL_INDEX = {"basses": 0, "mediums": 0, "aigus": 0, "kick": 2, "frappes": 2, "hats": 2, "snare": 2}   # quelle valeur de `layer_levels` porte le niveau de la source
 
 
 def _num(value) -> float | None:

@@ -202,6 +202,7 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("curve.mids", "Mids", ()),
     ("curve.highs", "Highs", ()),
     ("curve.hits", "Hits", ()),
+    ("curve.hats", "Hats", ()),
     ("curve.all", "All", ()),
     ("curve.off", "Off", ()),
     ("curve.multiply", "Multiply", ()),

@@ -214,8 +214,7 @@ class DrumDetector:
             zs = z + SENS_SLOPE * math.log(max(float(sens.get(key, 1.0)), 0.05))
             if zs > 0.0 and (at - self.last.get(key, -10 ** 9)) * self.h > REFRACTORY_S[inst]:
                 self.last[key] = at
-                # force : a quel point l'attaque sort du passe recent (une ghost note donne un petit effet)
-                out.append((key, min(max(0.3 + 0.7 * min(v / (self.top_src(inst) + 1e-6), 1.0) * _sigmoid(2.0 * zs), 0.0), 1.0)))
+                out.append((key, self._force(inst, c, t)))
         return out
 
     def early(self, sens: dict) -> list[str]:
@@ -234,6 +233,13 @@ class DrumDetector:
                 self.last[key] = at
                 out.append(key)
         return out
+
+    def _force(self, inst: str, c: int, t: int) -> float:
+        """0,25..1 : amplitude de l'attaque dans son registre, rapportee a la plus forte recente (une ghost note donne un petit effet)."""
+        name = {"kick": "low", "snare": "mid", "hat": "air"}[inst]
+        r = self.R[name]
+        rise = max(r[c:t + 1].tolist()) - float(r[c - 10])
+        return 0.25 + 0.75 * min(max(rise / (float(self.M[name][c]) + 1e-9), 0.0), 1.0) ** 0.7
 
     def top_src(self, inst: str) -> float:
         return sum(g * self.top[n] for n, g in SOURCE[inst].items())

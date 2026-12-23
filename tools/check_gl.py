@@ -5783,6 +5783,67 @@ def check_multiresolution() -> None:
     check(not au.FeatureExtractor(rate).legacy, "multi-resolution: la nouvelle analyse est celle par defaut")
 
 
+def check_drums() -> None:
+    """#495 : kick, snare et hat independants (une snare posee sur un kick est les deux), frappes faibles vues, rien sur du bruit."""
+    print("Kick, snare et hat : detecteurs independants")
+    import bench_audio as ba
+    from core import audio_layers as al, automod as am, routing as rt
+    from engine import audio as au, drums as dr
+    jobs = [j for j in ba.jobs_synthetic(10.0, ("cable", "telephone"), 1.0) if j[0].startswith(("124", "150", "180"))]
+    tot = ba.totals(ba.run(jobs))
+    cab, tel = tot["cable"], tot["telephone"]
+    check(cab["hat"]["f1"] >= 0.90 and cab["hat"]["erreur_mediane_ms"] <= 12.0, "hats: F1 0,90 au moins en doubles-croches accentuees, dates a ~10 ms (0,42 avant : les faibles etaient perdus)",
+          str({k: cab["hat"][k] for k in ("f1", "rappel", "erreur_mediane_ms")}))
+    check(cab["snare"]["rappel"] >= 0.80 and cab["snare"]["f1"] >= 0.80 and cab["snare"]["erreur_mediane_ms"] <= 17.0, "snare: posee sur un kick, elle est vue (jamais avant)",
+          str({k: cab["snare"][k] for k in ("f1", "rappel", "erreur_mediane_ms")}))
+    check(cab["kick"]["f1"] >= 0.97 and tel["kick"]["f1"] >= 0.97 and tel["hat"]["f1"] >= 0.85, "telephone: kicks et hats restent vus sur un son propre", str({i: m["f1"] for i, m in tel.items()}))
+    # bruit et nappe : au plus 5 attaques par minute
+    rate, rg = 48000, np.random.default_rng(12)
+    tt = np.arange(rate * 30) / rate
+    for name, sig in (("bruit", 0.05 * rg.standard_normal(len(tt))), ("souffle de micro", 0.003 * rg.standard_normal(len(tt))),
+                      ("nappe", 0.1 * np.sin(2 * np.pi * 220 * tt) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.2 * tt)) + 0.002 * rg.standard_normal(len(tt)))):
+        r = ba.replay(sig.astype(np.float32))
+        n = {i: len(r[i]) for i in ba.INSTRUMENTS}
+        check(max(n.values()) <= 3, f"{name}: au plus 5 attaques par minute et par instrument", str(n))
+    # une frappe faible est vue, avec une force plus petite ; `frappes` = hats et snares, `hats` sans les snares
+    x, tr = ba.song(124, 8.0, True)
+    ex, buf, seen = au.FeatureExtractor(rate), np.zeros(2048, np.float32), []
+    for i in range(0, len(x) - 512, 512):
+        buf = np.concatenate((buf[512:], x[i:i + 512]))
+        lv, beat = ex.process(buf, 512 / rate, (i + 512) / rate)
+        seen.append(((i + 512) / rate, lv["edge_hat"], lv["edge_snare"], lv["edge_hit"], lv["force"]["hat"], beat))
+    step = 60.0 / 124 / 4
+    force = {True: [], False: []}
+    for t, hat, _s, _h, f, _b in seen:
+        q = round((t - 0.011) / step)
+        if hat and t > 3.0 and q % 4 in (1, 2, 3):
+            force[q % 4 == 2].append(f)
+    check(len(force[False]) >= 20 and np.mean(force[True]) > np.mean(force[False]) + 0.05, "hats: une frappe faible est vue, avec une force plus petite",
+          f"forte {np.mean(force[True]):.2f}, faible {np.mean(force[False]):.2f}")
+    check(all(h == (a or s) for _t, a, s, h, _f, _b in seen), "frappes = hats ou snares")
+    check(sum(1 for _t, _a, s, _h, _f, b in seen if s) >= 6 and any(s and b for (_t, _a, s, _h, _f, b) in seen), "une meme attaque peut etre un kick ET une snare")
+    # le decoupage en blocs ne change pas les decisions
+    from engine.spectral import SpectralBank
+    runs = []
+    for block in (512, 256, 3000):
+        bank, det, got, done = SpectralBank(rate), dr.DrumDetector(128 / rate), [], 0
+        for i in range(0, len(x), block):
+            m, regs, _p, _a = bank.push(x[i:i + block])
+            done += m
+            got += [(inst, done - age) for inst, age, _f in det.push(regs)] if m else []
+        runs.append(got)
+    check(sorted(runs[0]) == sorted(runs[1]) == sorted(runs[2]) and len(runs[0]) > 60, "decisions identiques quel que soit le bloc de capture", str([len(r) for r in runs]))
+    # source de routage « hats »
+    st = {"bass": 0.0, "high": 0.0, "beat": 0.0, "since_beat": 9.0, "hat": 0.7, "since_hat": 0.01, "hit": 1.0, "since_hit": 0.0}
+    check(al.layer_levels(st, "hats") == (0.0, 0.0, 0.7, 0.01) and al.LABELS["hats"] == "Hats" and "hats" in rt.ROUTE_SOURCES and am.mod_level(st, "hats") == 0.7,
+          "source « hats » : niveaux, libelle, routage et modulation des automations")
+    check(al.layer_levels({"bass": 0, "high": 0, "beat": 0, "since_beat": 9}, "hats") == (0.0, 0.0, 0.0, al.NO_KICK), "source « hats » : muette sans hat")
+    an = au.AudioAnalyzer(au.RingBuffer(), au.FeatureExtractor(rate))
+    an.t_edge["hat"], an.force["hat"] = time.monotonic(), 0.4
+    lt = an.latest()
+    check(0.2 < lt["hat"] <= 0.4 and "since_hat" in lt and lt["snare"] == 0.0, "latest(): l'enveloppe des hats part de la force de la frappe", str(round(lt["hat"], 2)))
+
+
 def check_annoter_drums() -> None:
     """#493 : outil de correction des marques (modele, son de controle, gestes a la souris, enregistrement)."""
     print("Correction des marques kick / snare / hat")
@@ -13633,7 +13694,7 @@ def check_routage() -> None:
     # --- chaque ligne se declenche sur CHAQUE source : la composante qu'elle lit recoit le niveau de la source (retour de test : aberration
     # routee sur les mediums immobile, elle lisait l'enveloppe du kick que les mediums n'ont pas)
     loud = {"bass": 0.8, "mid": 0.7, "high": 0.6, "rms": 0.5, "beat": 0.9, "since_beat": 0.1, "beat_bg": 0.9, "since_bg": 0.1, "beat_logo": 0.9,
-            "since_logo": 0.1, "hit": 0.7, "since_hit": 0.1, "snare": 0.8, "since_snare": 0.1, "bands": [0.6] * 8, "band_rise": [5.0] * 8,
+            "since_logo": 0.1, "hit": 0.7, "since_hit": 0.1, "hat": 0.6, "since_hat": 0.1, "snare": 0.8, "since_snare": 0.1, "bands": [0.6] * 8, "band_rise": [5.0] * 8,
             "pulse_since": {g: 0.05 for g in (*al.PULSE_GRIDS, *al.END_GRIDS)}}
     dead = [(rid, s) for rid in rt.READS for s in rt.ROUTE_SOURCES if s not in ("herite", "rien")
             for c in rt.READS[rid] if rt.RouteBank().vector(0.0, loud, {rt.source_key(rid): s}, rid, base, "mediums", 0.0, 0.0)[c] <= 0.0]
@@ -23752,7 +23813,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23766,7 +23827,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
@@ -24843,7 +24904,7 @@ def check_automod_pure() -> None:
     import math
     from core import automod as am
     from core.audio_layers import layer_levels
-    check(am.MOD_SOURCES == ("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare") and am.MOD_MODES == ("mul", "add")
+    check(am.MOD_SOURCES == ("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "snare") and am.MOD_MODES == ("mul", "add")
           and am.EVENT_SOURCES == ("kick", "drop", "build", "snare") and am.TRIGGER_LENGTHS == (0.25, 0.5, 1.0, 2.0, 4.0), "tables : sources, modes, evenements, durees", "")
     # modulation
     check(am.apply_mod(0.6, 0.3, "mul", 0.0) == 0.6 and am.apply_mod(0.6, 0.3, "add", 0.0) == 0.6, "modulation : profondeur 0 = aucun effet (mul et add)", "")

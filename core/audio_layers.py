@@ -28,20 +28,20 @@ PULSE_GRIDS = {"pouls": (1, 1), "croches": (2, 1), "doubles": (4, 1), "mesure": 
 # « 1 » de la grille (Temps 1, manuel ou auto) : sans grille, rien (une fin tomberait n'importe ou).
 END_GRIDS = {"fin8": (8, 1), "fin16": (16, 2), "fin32": (32, 4)}
 PHRASE_BEATS = 32
-SOURCES = ("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare", "rien", "auto", *BAND_SOURCES, "elan", *PULSE_GRIDS, *END_GRIDS)
+SOURCES = ("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "snare", "rien", "auto", *BAND_SOURCES, "elan", *PULSE_GRIDS, *END_GRIDS)
 # Menus : les sources par famille, une ligne de separation entre deux familles (voir gui_effects.source_menu)
-SOURCE_GROUPS = (("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare", "rien", "auto"), (*BAND_SOURCES, "elan"), (*PULSE_GRIDS, *END_GRIDS))
+SOURCE_GROUPS = (("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "snare", "rien", "auto"), (*BAND_SOURCES, "elan"), (*PULSE_GRIDS, *END_GRIDS))
 RISE_REF = 3.0              # montee d'enveloppe (unites / s) qui donne un « elan » de 1
 DEFAULT = "tout"
 PULSE_DECAY_S = 0.20        # decroissance de l'enveloppe d'un evenement de pulsation (comme celle du kick)
 NO_KICK = 1000.0            # « since » d'une couche sans attaque : l'onde de choc est eteinte depuis longtemps
 LAYERS = ("bg", "logo")
 
-LABELS = {"tout": "All", "basses": "Bass", "mediums": "Mids", "aigus": "Highs", "kick": "Kick", "frappes": "Hits", "rien": "None", "auto": "Auto",
+LABELS = {"tout": "All", "basses": "Bass", "mediums": "Mids", "aigus": "Highs", "kick": "Kick", "frappes": "Hits", "hats": "Hats", "rien": "None", "auto": "Auto",
           "elan": "Rise (sound building)", "sub": "Sub bass", "corps": "Body (150-1000 Hz)", "presence": "Presence (1-5 kHz)", "air": "Air (5-12 kHz)",
           "pouls": "Pulse (every beat)", "croches": "Pulse x2 (8ths)", "doubles": "Pulse x4 (16ths)", "mesure": "Bar (1 beat in 4)",
           "phrase8": "Phrase (1 beat in 8)", "phrase16": "Phrase (1 beat in 16)", "phrase32": "Phrase (1 beat in 32)",
-          "snare": "Snare (2 and 4)", "fin8": "End of 8 (last beat)", "fin16": "End of 16 (last 2 beats)", "fin32": "End of 32 (last 4 beats)"}
+          "snare": "Snare / clap", "fin8": "End of 8 (last beat)", "fin16": "End of 16 (last 2 beats)", "fin32": "End of 32 (last 4 beats)"}
 
 
 def cycle_end(name: str, beat: int) -> bool:
@@ -186,7 +186,9 @@ def layer_levels(state: dict, source, layer: str = "bg") -> tuple[float, float, 
         return 0.0, 0.0, beat, since
     if source == "frappes":             # seulement les attaques des aigus : charleys, claps (rythme secondaire)
         return 0.0, 0.0, float(state.get("hit", 0.0)), float(state.get("since_hit", NO_KICK))
-    if source == "snare":               # les attaques que le classifieur range dans la famille « caisse claire » (temps 2 et 4 si elle est sur le temps)
+    if source == "hats":                # les charleys seuls, sans les snares ni les claps (#495)
+        return 0.0, 0.0, float(state.get("hat", 0.0)), float(state.get("since_hat", NO_KICK))
+    if source == "snare":               # caisses claires et claps, y compris poses sur un kick (#495)
         return 0.0, 0.0, float(state.get("snare", 0.0)), float(state.get("since_snare", NO_KICK))
     if source in BAND_SOURCES:          # une bande fine : son enveloppe continue (le corps du son, pas seulement l'impact), sans attaque
         bands = state.get("bands")

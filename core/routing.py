@@ -69,7 +69,7 @@ READS = {"bg_wobble": (0,), "bg_ripple": (), "lg_ripple": (), "bg_glitch": (2,),
          "lg_wobble": (0,), "lg_glitch": (2,), "lg_chroma": (2,), "lg_pulse": (2,), "lg_jitter": (1,), "lg_glow": (0,),
          "lg_holo": (0,), "lg_melt": (0,), "lg_cells": (0,), "breath": (0,),
          **{f"lg_holo_{n}": (0,) for n in ("intensity", "reach", "warp", "dust", "speed", "wobble")}}
-_PROBE = {"bass": 1.0, "mid": 1.0, "high": 1.0, "beat": 1.0, "since_beat": 0.0, "hit": 1.0, "since_hit": 0.0, "snare": 1.0, "since_snare": 0.0,
+_PROBE = {"bass": 1.0, "mid": 1.0, "high": 1.0, "beat": 1.0, "since_beat": 0.0, "hit": 1.0, "since_hit": 0.0, "hat": 1.0, "since_hat": 0.0, "snare": 1.0, "since_snare": 0.0,
           "bands": [1.0] * 8, "band_rise": [1e6] * 8, "pulse_since": {g: 0.0 for g in (*al.PULSE_GRIDS, *al.END_GRIDS)}}
 _PROVIDES: dict[str, frozenset] = {}
 
@@ -105,7 +105,7 @@ SOURCE_FAMILIES = (
     ("Setting", (INHERIT, "auto", "rien")),
     ("Levels", ("tout", "basses", "mediums", "aigus")),
     ("Bands", tuple(al.BAND_SOURCES)),
-    ("Rhythm", ("kick", "frappes", "snare", "elan")),
+    ("Rhythm", ("kick", "frappes", "hats", "snare", "elan")),
     ("Structure", (*al.PULSE_GRIDS, *al.END_GRIDS)),
 )
 
@@ -163,9 +163,9 @@ AUTOMAP_ATTEMPTS = 8             # tirages successifs essayes avant de corriger 
 # Poids par profil de lecture de la ligne (`READS` : 0 basses, 1 aigus, 2 kick ; aucun = l'instant de l'attaque ; global = teinte). A ajuster a l'oeil sur de la vraie musique.
 AUTOMAP_WEIGHTS = {
     "basses": {"basses": 5, "tout": 3, "sub": 3, "corps": 2, "kick": 1, "mediums": 1, "elan": 1},
-    "aigus": {"aigus": 5, "frappes": 3, "presence": 2, "air": 2, "mediums": 1, "tout": 1},
-    "kick": {"kick": 5, "frappes": 3, "snare": 2, "elan": 2, "basses": 1, "tout": 1},
-    "instant": {"kick": 4, "frappes": 3, "snare": 3, "pouls": 2, "mesure": 2, "fin8": 1},
+    "aigus": {"aigus": 5, "frappes": 3, "hats": 3, "presence": 2, "air": 2, "mediums": 1, "tout": 1},
+    "kick": {"kick": 5, "frappes": 2, "hats": 2, "snare": 2, "elan": 2, "basses": 1, "tout": 1},
+    "instant": {"kick": 4, "frappes": 3, "hats": 1, "snare": 3, "pouls": 2, "mesure": 2, "fin8": 1},
     "global": {"tout": 4, "basses": 2, "mediums": 2, "aigus": 2},
 }
 
@@ -256,7 +256,7 @@ def routed_ids(params: dict) -> list[str]:
 
 # --- Aides de l'interface (onglet Routage, pastilles) ------------------------------------------------------------------------------------------
 SHORT_LABELS = {INHERIT: "Like layer", "tout": "All", "basses": "Bass", "mediums": "Mids", "aigus": "Highs", "kick": "Kick",
-                "frappes": "Hits", "snare": "Snare", "rien": "None", "auto": "Auto", "sub": "Sub", "corps": "Body",
+                "frappes": "Hits", "hats": "Hats", "snare": "Snare", "rien": "None", "auto": "Auto", "sub": "Sub", "corps": "Body",
                 "presence": "Presence", "air": "Air", "elan": "Rise", "pouls": "Pulse", "croches": "8ths", "doubles": "16ths",
                 "mesure": "Bar", "phrase8": "Phrase 8", "phrase16": "Phrase 16", "phrase32": "Phrase 32", "fin8": "End 8", "fin16": "End 16",
                 "fin32": "End 32"}

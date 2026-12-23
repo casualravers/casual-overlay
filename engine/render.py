@@ -61,13 +61,13 @@ BRAIN_BANDS_S = 0.1        # niveaux par couche (jauge sources du cerveau) : au 
 
 def brain_cause(source: str | None) -> str | None:
     """Instrument qui declenche un effet, d'apres le nom de sa source (`core.audio_layers`) : kick / basses -> kick, snare / caisse ->
-    snare, aigus / frappes -> hihat, sinon None."""
+    snare, aigus / frappes / hats -> hihat, sinon None."""
     src = str(source or "")
     if "kick" in src or "basses" in src:
         return "kick"
     if "snare" in src or "caisse" in src:
         return "snare"
-    if "aigus" in src or "frappes" in src:
+    if "aigus" in src or "frappes" in src or "hats" in src:
         return "hihat"
     return None
 
@@ -1378,7 +1378,7 @@ class Renderer:
         react_m = _unit(float(p["react_master"]) * float(p["phase_react"]) * (1.0 + build), 0.0, 3.0)
         tempo = effective_tempo(p)                                      # master x phase du morceau (tres lent en ambiance)
         if react_m != 1.0:
-            state = {**state, **{k: float(state[k]) * react_m for k in ("bass", "mid", "high", "rms", "beat", "hit", "beat_bg", "beat_logo") if k in state}}
+            state = {**state, **{k: float(state[k]) * react_m for k in ("bass", "mid", "high", "rms", "beat", "hit", "snare", "hat", "beat_bg", "beat_logo") if k in state}}
             if "bands" in state:                                       # les bandes fines (lot 5) suivent aussi le master de reactivite
                 state["bands"] = [float(v) * react_m for v in state["bands"]]
                 state["band_rise"] = [float(v) * react_m for v in state.get("band_rise", ())]

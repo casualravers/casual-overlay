@@ -186,7 +186,7 @@ def replay(signal, rate: int = RATE, sensitivity: float = 1.0, hop: int = bk.HOP
             got["kick"].append(t)
         if levels["edge_snare"]:
             got["snare"].append(t)
-        if levels["edge_hit"]:
+        if levels.get("edge_hat", levels["edge_hit"]):          # l'ancienne analyse n'a que les frappes
             got["hat"].append(t)
         bass[i], high[i], air[i] = levels["bass"], levels["high"], levels["bands"][-1]
     return {**got, "T": T, "env_kick": bass, "env_snare": high, "env_hat": air, "env_high": high}
