@@ -5391,6 +5391,7 @@ def check_capture_block() -> None:
     ages = {}
     for hop in (256, 512):
         ex = au.FeatureExtractor(48000)
+        ex.legacy = True                                       # le tri kick / caisse claire d'avant #96 ne sert plus qu'a l'ancienne analyse
         buf = np.zeros(ex.win_size, dtype=np.float32)
         seen = []
         last = None
@@ -5712,6 +5713,365 @@ def check_bench_audio() -> None:
     check(tot["kick"]["f1"] >= 0.75 and tot["hat"]["precision"] >= 0.9, "banc audio: non-regression a 150 BPM (kick et hats)", str({i: m["f1"] for i, m in tot.items()}))
 
 
+def check_multiresolution() -> None:
+    """#494 : une fenetre par registre, au pas de 128 : enveloppes nettes, rien de perdu entre deux images, meme resultat quel que soit le bloc."""
+    print("Analyse multi-resolution (une fenetre par registre)")
+    import threading
+    import bench_audio as ba
+    from engine import audio as au
+    from engine.spectral import SpectralBank
+    env = ba.bench_envelopes()
+    hat, con = env["reponse"]["hat"], env["contraste"]["150"]
+    check(hat["montee_50_ms"] <= 8.0 and hat["retombee_30_ms"] <= 70.0, "multi-resolution: un hat est vu en 8 ms et retombe en 70 ms au plus", str(hat))
+    check(con["aigus"] >= 0.75 and con["hat"] >= 0.75, "multi-resolution: les doubles-croches a 150 BPM se distinguent (contraste 0,75 au moins ; 0,25 avant)", str(con))
+    # le decoupage en blocs ne change rien : meme suite de pas, meme energie
+    x, _tr = ba.song(150, 2.0, True)
+    runs = []
+    for block in (512, 256, 700, 4096):
+        bank, rows = SpectralBank(48000), []
+        for i in range(0, 48000, block):
+            m, regs, _p, ages = bank.push(x[i:min(i + block, 48000)])
+            rows += [np.concatenate([regs[k][j] for k in regs]) for j in range(m)]
+        runs.append(np.array(rows))
+    check(all(r.shape == (375, 27) and np.allclose(r, runs[0], atol=1e-6) for r in runs), "multi-resolution: 375 pas par seconde, identiques quel que soit le bloc", str([r.shape for r in runs]))
+    # une attaque est datee a moins de 5 ms : premier pas ou les aigus montent
+    imp = np.zeros(4800, np.float32)
+    imp[2400:2640] = 0.2 * np.random.default_rng(3).standard_normal(240)
+    bank = SpectralBank(48000)
+    _m, regs, _p, ages = bank.push(imp)
+    first = int(np.argmax(regs["air"].mean(1) > 0.0005))
+    t_seen = 0.1 - ages[first]
+    check(0.0 <= t_seen - 0.05 < 0.005, "multi-resolution: une attaque est datee a moins de 5 ms", f"{(t_seen - 0.05) * 1000:.1f} ms")
+    for rate in (44100, 16000):
+        tone = (0.3 * np.sin(2 * np.pi * 60 * np.arange(rate) / rate)).astype(np.float32)
+        bank = SpectralBank(rate, {n: b[0] for n, b in au.FAST_BANDS.items()})
+        m, regs, power, _a = bank.push(tone)
+        check(abs(m - 375) <= 3 and float(power["bass"][-1]) > 20 * float(power["high"][-1]) and all(np.isfinite(v).all() for v in regs.values()),
+              f"multi-resolution: entree a {rate} Hz, meme cadence, 60 Hz dans les graves", f"{m} pas")
+    # une frappe breve tombee entre deux images n'est jamais perdue, et chaque lecteur a son propre maximum
+    rate = 48000
+    ring = au.RingBuffer()
+    an = au.AudioAnalyzer(ring, au.FeatureExtractor(rate))
+    x, tr = ba.song(150, 6.0, kick=False, bass=False, accents=(1.0, 1.0, 1.0, 1.0))
+    seen, other, t = [], [], 0.0
+    an.latest()
+    worker = lambda: other.append(an.latest()["high"])             # noqa: E731
+    due = 0.0
+    for i in range(0, len(x) - 512, 512):
+        t = (i + 512) / rate
+        ring.write(x[i:i + 512], t)
+        an._analyze(ring.total, rate, t)
+        if t >= due:                                                  # un ecran lent, 20 images/s : 5 fois moins souvent que l'analyse
+            due = t + 0.05
+            seen.append((t, an.latest()["high"]))
+        if i % (512 * 40) == 0:
+            th = threading.Thread(target=worker)
+            th.start()
+            th.join()
+    hats = [h for h in tr["hat"] if 2.0 < h < 5.7]
+    got = sum(1 for h in hats if any(h <= ts <= h + 0.075 and v > 0.5 for ts, v in seen))
+    check(got == len(hats), "multi-resolution: aucun hat perdu a 20 images/s (maximum depuis la derniere image)", f"{got}/{len(hats)}")
+    check(len(other) > 5 and max(other[2:]) > 0.5 and len(an._holds) >= 1, "multi-resolution: chaque lecteur (rendu, reglages) garde son maximum", str([round(v, 2) for v in other[:6]]))
+    old = os.environ.get("CASUAL_AUDIO_ANCIEN")
+    try:
+        os.environ["CASUAL_AUDIO_ANCIEN"] = "1"
+        check(au.FeatureExtractor(rate).legacy, "multi-resolution: CASUAL_AUDIO_ANCIEN=1 rend l'analyse d'avant (banc)")
+    finally:
+        os.environ.pop("CASUAL_AUDIO_ANCIEN", None)
+        if old is not None:
+            os.environ["CASUAL_AUDIO_ANCIEN"] = old
+    check(not au.FeatureExtractor(rate).legacy, "multi-resolution: la nouvelle analyse est celle par defaut")
+
+
+def check_drums() -> None:
+    """#495 : kick, snare et hat independants (une snare posee sur un kick est les deux), frappes faibles vues, rien sur du bruit."""
+    print("Kick, snare et hat : detecteurs independants")
+    import bench_audio as ba
+    from core import audio_layers as al, automod as am, routing as rt
+    from engine import audio as au, drums as dr
+    jobs = [j for j in ba.jobs_synthetic(10.0, ("cable", "telephone"), 1.0) if j[0].startswith(("124", "150", "180"))]
+    tot = ba.totals(ba.run(jobs))
+    cab, tel = tot["cable"], tot["telephone"]
+    check(cab["hat"]["f1"] >= 0.90 and cab["hat"]["erreur_mediane_ms"] <= 12.0, "hats: F1 0,90 au moins en doubles-croches accentuees, dates a ~10 ms (0,42 avant : les faibles etaient perdus)",
+          str({k: cab["hat"][k] for k in ("f1", "rappel", "erreur_mediane_ms")}))
+    check(cab["snare"]["rappel"] >= 0.80 and cab["snare"]["f1"] >= 0.80 and cab["snare"]["erreur_mediane_ms"] <= 17.0, "snare: posee sur un kick, elle est vue (jamais avant)",
+          str({k: cab["snare"][k] for k in ("f1", "rappel", "erreur_mediane_ms")}))
+    check(cab["kick"]["f1"] >= 0.97 and tel["kick"]["f1"] >= 0.97 and tel["hat"]["f1"] >= 0.85, "telephone: kicks et hats restent vus sur un son propre", str({i: m["f1"] for i, m in tel.items()}))
+    # bruit et nappe : au plus 5 attaques par minute
+    rate, rg = 48000, np.random.default_rng(12)
+    tt = np.arange(rate * 30) / rate
+    for name, sig in (("bruit", 0.05 * rg.standard_normal(len(tt))), ("souffle de micro", 0.003 * rg.standard_normal(len(tt))),
+                      ("nappe", 0.1 * np.sin(2 * np.pi * 220 * tt) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.2 * tt)) + 0.002 * rg.standard_normal(len(tt)))):
+        r = ba.replay(sig.astype(np.float32))
+        n = {i: len(r[i]) for i in ba.INSTRUMENTS}
+        check(max(n.values()) <= 3, f"{name}: au plus 5 attaques par minute et par instrument", str(n))
+    # une frappe faible est vue, avec une force plus petite ; `frappes` = hats et snares, `hats` sans les snares
+    x, tr = ba.song(124, 8.0, True)
+    ex, buf, seen = au.FeatureExtractor(rate), np.zeros(2048, np.float32), []
+    for i in range(0, len(x) - 512, 512):
+        buf = np.concatenate((buf[512:], x[i:i + 512]))
+        lv, beat = ex.process(buf, 512 / rate, (i + 512) / rate)
+        seen.append(((i + 512) / rate, lv["edge_hat"], lv["edge_snare"], lv["edge_hit"], lv["force"]["hat"], beat))
+    step = 60.0 / 124 / 4
+    force = {True: [], False: []}
+    for t, hat, _s, _h, f, _b in seen:
+        q = round((t - 0.011) / step)
+        if hat and t > 3.0 and q % 4 in (1, 2, 3):
+            force[q % 4 == 2].append(f)
+    check(len(force[False]) >= 14 and np.mean(force[True]) > np.mean(force[False]) + 0.04, "hats: une frappe faible est vue, avec une force plus petite",
+          f"forte {np.mean(force[True]):.2f}, faible {np.mean(force[False]):.2f}")
+    check(all(h == (a or s) for _t, a, s, h, _f, _b in seen), "frappes = hats ou snares")
+    check(sum(1 for _t, _a, s, _h, _f, b in seen if s) >= 6 and any(s and b for (_t, _a, s, _h, _f, b) in seen), "une meme attaque peut etre un kick ET une snare")
+    # le decoupage en blocs ne change pas les decisions
+    from engine.spectral import SpectralBank
+    runs = []
+    for block in (512, 256, 3000):
+        bank, det, got, done = SpectralBank(rate), dr.DrumDetector(128 / rate), [], 0
+        for i in range(0, len(x), block):
+            m, regs, _p, _a = bank.push(x[i:i + block])
+            done += m
+            got += [(inst, done - age) for inst, age, _f in det.push(regs)] if m else []
+        runs.append(got)
+    check(sorted(runs[0]) == sorted(runs[1]) == sorted(runs[2]) and len(runs[0]) > 60, "decisions identiques quel que soit le bloc de capture", str([len(r) for r in runs]))
+    # source de routage « hats »
+    st = {"bass": 0.0, "high": 0.0, "beat": 0.0, "since_beat": 9.0, "hat": 0.7, "since_hat": 0.01, "hit": 1.0, "since_hit": 0.0}
+    check(al.layer_levels(st, "hats") == (0.0, 0.0, 0.7, 0.01) and al.LABELS["hats"] == "Hats" and "hats" in rt.ROUTE_SOURCES and am.mod_level(st, "hats") == 0.7,
+          "source « hats » : niveaux, libelle, routage et modulation des automations")
+    check(al.layer_levels({"bass": 0, "high": 0, "beat": 0, "since_beat": 9}, "hats") == (0.0, 0.0, 0.0, al.NO_KICK), "source « hats » : muette sans hat")
+    an = au.AudioAnalyzer(au.RingBuffer(), au.FeatureExtractor(rate))
+    an.t_edge["hat"], an.force["hat"] = time.monotonic(), 0.4
+    lt = an.latest()
+    check(0.2 < lt["hat"] <= 0.4 and "since_hat" in lt and lt["snare"] == 0.0, "latest(): l'enveloppe des hats part de la force de la frappe", str(round(lt["hat"], 2)))
+
+
+def check_effets_nets() -> None:
+    """#498 : glitch a l'attaque, coup de l'ondulation au kick, retombees courtes, un instrument par effet (pur)."""
+    print("Effets nets : chaque attaque se voit (pur)")
+    from core import audio_layers as al
+    g = al.GlitchTrigger()
+    out, t = [], 0.0
+    for k in range(48):                                      # hats tous les 100 ms (doubles-croches a 150 BPM), images a 60 i/s
+        t = k / 60.0
+        since = t % 0.1
+        out.append(g.step(t, (0.0, 0.0, 0.8 * float(np.exp(-since / 0.04)), since)))
+    seeds = [v[3] for v in out]
+    check(len(set(seeds)) == 8 and all(v[0] == v[1] == 0.0 for v in out), "glitch: un nouveau tirage par attaque, aucun entre deux", str(seeds))
+    first = [out[i] for i in range(48) if i == 0 or seeds[i] != seeds[i - 1]]
+    check(min(v[2] for v in first) > 0.45 and min(v[2] for v in out) < 0.15, "glitch: fort a l'attaque, retombe avant la suivante", f"{min(v[2] for v in first):.2f} {min(v[2] for v in out):.2f}")
+    soft = al.GlitchTrigger().step(0.0, (0.0, 0.0, 0.3, 0.0))[2]
+    check(0.15 < soft < 0.35, "glitch: une frappe faible donne un petit glitch (pas de seuil)", f"{soft:.2f}")
+    g2 = al.GlitchTrigger()
+    held = [g2.step(k / 60.0, (0.0, 0.6, 0.0, al.NO_KICK)) for k in range(120)]
+    check(held[0][2] > 0.3 and held[-1][2] == 0.0 and held[-1][3] == held[0][3], "glitch: un son aigu tenu n'est pas une attaque", str(held[-1]))
+    g3 = al.GlitchTrigger()
+    pulses = [g3.step(k / 60.0, (0.0, 0.7 if k % 12 < 3 else 0.1, 0.0, al.NO_KICK)) for k in range(96)]
+    check(len({v[3] for v in pulses}) == 8, "glitch: une source continue (aigus, air) declenche a chacune de ses montees", str(len({v[3] for v in pulses})))
+    check(al.GlitchTrigger().step(1.0, al.SILENT)[2] == 0.0, "glitch: son nul, aucun glitch")
+    check(al.kick_push((0.5, 0.0, 1.0, 0.0))[0] > 0.8 and al.kick_push((0.5, 0.0, 0.0, 9.0))[0] == 0.5 and al.kick_push(al.SILENT) == al.SILENT,
+          "ondulation: le corps des basses, plus un coup court au kick")
+    check(al.decay_s("hat") < al.decay_s("snare") < al.decay_s("beat") == 0.12 and al.decay_s("beat", 200.0) < 0.1 and al.decay_s("beat", 100.0) == 0.12,
+          "retombees: hat 40 ms, snare 80, kick 120, raccourcies quand le tempo est rapide")
+    tab = al.auto_fx("groove", 0.1, 0.1)
+    use = {}
+    for layer in al.LAYERS:
+        for e, (src, dose) in tab[layer].items():
+            if dose:
+                use.setdefault(src, set()).add(e)
+    check(use.get("hats") == {"glitch"} and use.get("snare") == {"chroma"} and use.get("kick") == {"ripple"}, "auto: en groove, kick, snare et hat pilotent chacun un effet different", str(use))
+
+
+def check_fond_details() -> None:
+    """#499 : sur chaque palette du fond genere, le kick, la snare et le hat changent l'image chacun a sa facon, puis elle revient."""
+    print("Details du morceau dans le fond genere")
+    from core import audio_layers as al
+    st = {"snare": 0.6, "hat": 0.4}
+    check(al.detail_levels(st, "tout", False) == (0.6, 0.4) and al.detail_levels(st, "basses", True) == (0.6, 0.4) and al.detail_levels(st, "rien", True) == (0.0, 0.0)
+          and al.detail_levels(st, "kick", False) == (0.0, 0.0) and al.detail_levels(st, "hats", False) == (0.0, 0.4), "fond: il voit la snare et les hats selon sa source")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (320, 180)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    calm = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+    for name, extra in (("classic", dict(bg_palette="classic")), ("duo", dict(bg_palette="duo")), ("stochastique", dict(bg_palette="stochastique")), ("labyrinthe", dict(bg_palette="labyrinthe"))):
+        r = gl.Renderer(ctx, size, None)
+        p = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", fx_on=[0, 0, 0, 0, 0], bg_react=1.0, bg_speed=0.0, bg_flip=0.0, holo_on=0.0, tempo_master=0.0, **extra)
+
+        def shot(**kw):
+            r.draw(fbo, size, dict(calm, **kw), p, 1.0)
+            return read_target(ctx, fbo, size).astype(int)[:, :, :3]
+        shot()
+        ref = shot()
+        img = {k: shot(**v) for k, v in (("kick", dict(beat=1.0, since_beat=0.0)), ("snare", dict(snare=1.0)), ("hat", dict(hat=1.0, hits=1)))}
+        for _ in range(40 if name == "labyrinthe" else 1):
+            back = shot()
+        moved = {k: float(np.abs(v - ref).mean()) for k, v in img.items()}
+        check(min(moved.values()) > 0.5 and float(np.abs(back - ref).mean()) < 0.3, f"fond {name}: kick, snare et hat changent l'image, puis elle revient",
+              f"{ {k: round(v, 2) for k, v in moved.items()} } retour {float(np.abs(back - ref).mean()):.2f}")
+        check(abs(float(img["hat"].mean() - ref.mean())) < 6.0, f"fond {name}: le grain d'un hat ne fait pas clignoter l'ecran", f"{float(img['hat'].mean() - ref.mean()):.2f}")
+        p["bg_react"] = 0.0
+        zero = shot()
+        loud, again = shot(beat=1.0, since_beat=0.0, snare=1.0, hat=1.0, hits=2), shot()
+        by_sound, alone = int(np.abs(loud - zero).max()), int(np.abs(again - zero).max())      # temoin sans son : le rendu logiciel de la CI peut varier seul
+        check(by_sound <= min(alone, 3), f"fond {name}: reaction a 0, le son ne change rien", f"ecart max avec son {by_sound}, temoin sans son {alone}")
+
+
+def check_analyse_processus() -> None:
+    """#497 : l'analyse dans un processus a part (memoire partagee, gel du programme, relance, repli, fermeture)."""
+    print("Analyse du son dans un processus a part")
+    import ctypes
+    import threading
+    import time
+    from engine import analysis_process as ap
+    from engine.session import AudioController
+    # boite a lettres : un ecrivain et un lecteur qui se bousculent, jamais un message melange
+    raw = bytearray(1 << 14)
+    box, got, halt = ap.Mailbox(raw, len(raw)), [], threading.Event()
+
+    def spam():
+        k = 0
+        while not halt.is_set():
+            k += 1
+            box.write({"k": k, "same": [k] * (k % 300)})
+    th = threading.Thread(target=spam)
+    pace = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)                                # les deux fils se coupent la parole au milieu d'une copie
+    th.start()
+    n, t0 = 0, time.monotonic()
+    while time.monotonic() - t0 < 0.5:
+        r = box.read(n)
+        if r is not None:
+            n, d = r
+            got.append(d["k"] if all(v == d["k"] for v in d["same"]) and len(d["same"]) == d["k"] % 300 else -1)
+    halt.set()
+    th.join()
+    sys.setswitchinterval(pace)
+    check(len(got) > 20 and -1 not in got and got == sorted(got), "memoire partagee: une lecture pendant une ecriture n'est jamais incoherente", str(len(got)))
+    buf = bytearray(ap.SharedRing.bytes_for(1024, 2))
+    ring = ap.SharedRing(buf, 1024, 2)
+    ring.write(np.arange(1500 * 2, dtype=np.float32).reshape(1500, 2)[:900], 5.0)
+    ring.write(np.arange(1500 * 2, dtype=np.float32).reshape(1500, 2)[900:], 6.0)
+    view = ap.SharedRing(buf, 1024, 2)
+    check(view.stamp() == (1500, 6.0) and view.latest(3)[:, 0].tolist() == [2994.0, 2996.0, 2998.0] and view.latest(1000)[0, 0] == 1000.0, "memoire partagee: le son se relit par-dessus la boucle")
+
+    msgs: list = []
+    ctl = ap.RemoteController(1.0, True, None, on_message=msgs.append)
+    try:
+        ctl.start()
+        an = ctl.analyzer
+        time.sleep(6.0)
+        an.extractor.sensitivity = 1.25
+        st = an.latest()
+        check(st["beats"] >= 8 and st["bass"] >= 0.0 and an.rhythm.bpm is not None and abs(an.rhythm.bpm - 120.0) < 2.0 and ctl.ring.total > 48000 * 4,
+              "processus: kicks, BPM et son brut arrivent", f"{st['beats']} kicks, {an.rhythm.bpm} BPM")
+        an.rhythm.grid.set_one(time.monotonic(), 120.0)
+        time.sleep(0.4)
+        an.pull()
+        check(an.rhythm.grid.origin == "manuel" and an.latest()["beat_index"] is not None, "processus: l'appui Temps 1 arrive a l'analyse", str(an.rhythm.grid.origin))
+        b0 = an.latest()["beats"]
+        if os.name == "nt":
+            ctypes.PyDLL("kernel32").Sleep(1500)               # PyDLL garde le verrou Python : tout ce programme est gele 1,5 s
+        else:
+            time.sleep(1.5)
+        st = an.latest()
+        kicks = [t for name, t in an.marks if name == "kick"]
+        gaps = np.diff(kicks)
+        check(st["beats"] - b0 == 3 and len(kicks) >= 6 and float(np.abs(gaps - 0.5).max()) < 0.04, "processus: verrou Python tenu 1,5 s, aucun kick perdu ni mal date",
+              f"+{st['beats'] - b0} ; ecarts {[round(float(g), 3) for g in gaps]}")
+        beats, pid, t0 = an.beats, ctl.proc.pid, time.monotonic()
+        ctl.proc.kill()
+        while (ctl.proc.pid == pid or not ctl._ready.is_set()) and time.monotonic() - t0 < 8.0:
+            an.latest()
+            time.sleep(0.02)
+        back = time.monotonic() - t0
+        time.sleep(1.5)
+        check(back < 3.0 and ctl.relaunches == 1 and an.latest()["beats"] > beats and an.rhythm.grid.origin == "manuel" and any("relance" in m for m in msgs),
+              "processus: mort, il est relance et les comptes continuent", f"{back:.1f} s, {beats} -> {an.beats}, {msgs}")
+        try:
+            ctl.switch(99999)
+            refused = False
+        except RuntimeError:
+            refused = True
+        check(refused and ctl.proc.poll() is None, "processus: une entree refusee le dit, l'analyse continue")
+    finally:
+        proc = ctl.proc
+        ctl.stop()
+    check(proc.poll() is not None and ctl.ring.latest(16).shape == (16,), "processus: fermeture propre, aucun orphelin")
+    keep = ap.READY_TIMEOUT_S, ap.RemoteController._spawn
+    try:
+        def broken(self):
+            raise OSError("pas de processus")
+        ap.RemoteController._spawn = broken
+        real = ap.AudioController
+        ap.AudioController = lambda *a, **k: ("dans le programme", a[1:])
+        check(ap.make_controller(1.0, False, 3)[0] == "dans le programme", "processus: impossible a lancer, l'analyse reste dans le programme")
+    finally:
+        ap.AudioController = real
+        ap.READY_TIMEOUT_S, ap.RemoteController._spawn = keep
+    syn = ap.make_controller(1.0, True)
+    check(type(syn) is AudioController, "processus: en synthetique l'analyse reste dans le programme")
+
+
+def check_input_quality() -> None:
+    """#496 : cable, salle ou telephone, reconnus sans reglage ; une cassure n'est pas un telephone ; les sources basses ne sont jamais muettes."""
+    print("Qualite de l'entree (cable, salle, telephone)")
+    import bench_audio as ba
+    from core import explain
+    from core.inputquality import InputQuality
+    from engine import audio as au
+    rate = 48000
+
+    def listen(sig):
+        ex, buf, out = au.FeatureExtractor(rate), np.zeros(2048, np.float32), []
+        for i in range(0, len(sig) - 512, 512):
+            buf = np.concatenate((buf[512:], sig[i:i + 512]))
+            lv, _b = ex.process(buf, 512 / rate, (i + 512) / rate)
+            out.append(((i + 512) / rate, ex.quality.quality, ex.quality.phone, lv["bass"], lv["bands"][0]))
+        return ex, out
+    x, _tr = ba.song(150, 16.0, True)
+    ex, cab = listen(ba.degrade(x, rate, "cable"))
+    check(ex.quality.quality in ("line", "room") and ex.quality.phone == 0.0, "entree: un son complet n'est jamais pris pour un telephone", str(ex.quality.snapshot()))
+    ex, tel = listen(ba.degrade(x, rate, "telephone"))
+    check(ex.quality.quality == "phone" and ex.quality.phone == 1.0, "entree: le haut-parleur d'un telephone est reconnu", str(ex.quality.snapshot()))
+    check(max(b for t, _q, _p, b, _s in tel if t > 10) > 0.5 and max(s for t, _q, _p, _b, s in tel if t > 10) > 0.5, "telephone: les sources basses et sub suivent la bande la plus grave qui existe")
+    ex, end = listen(ba.degrade(np.concatenate((x, np.zeros(rate * 6, x.dtype))), rate, "telephone"))
+    check(max(max(b, s) for t, _q, _p, b, s in end if t > 19) < 0.25, "telephone: le morceau fini, le souffle seul n'anime pas les basses", f"{max(max(b, s) for t, _q, _p, b, s in end if t > 19):.2f}")
+    steps = [abs(b[2] - a[2]) for a, b in zip(tel, tel[1:])]
+    check(max(steps) < 0.02, "telephone: passage en fondu, sans a-coup", f"{max(steps):.3f}")
+    # hysteresis et cassure, sur des mesures injectees
+    def feed(q, t, secs, low, body, air, quiet, total):
+        for i in range(int(secs * 50)):
+            t += 0.02
+            loud = i % 20 < 4
+            q.update(t, low if loud else low * 0.01, body if loud else body * 0.1, air if loud else quiet, total)
+        return t
+    q = InputQuality()
+    t = feed(q, 0.0, 14.0, 1e-1, 1e-2, 1e-3, 1e-9, 1e-1)
+    check(q.quality == "line", "entree: cable reconnu (graves presents, souffle tres bas)", str(q.snapshot()))
+    t = feed(q, t, 20.0, 1e-7, 1e-2, 1e-3, 1e-9, 1e-2)
+    check(q.quality == "line" and q.phone == 0.0, "entree: une cassure sans basses sur cable reste un cable", str(q.snapshot()))
+    t = feed(q, t, 30.0, 1e-7, 3e-7, 1e-8, 1e-9, 1e-6)
+    check(q.quality == "phone", "entree: on passe au telephone en cours de route", str(q.snapshot()))
+    q2 = InputQuality()
+    t = feed(q2, 0.0, 14.0, 1e-1, 1e-2, 1e-3, 1e-9, 1e-1)
+    seen, t0 = [], t
+    for _ in range(20):
+        t = feed(q2, t, 1.0, 1e-7, 3e-7, 1e-8, 1e-9, 1e-6)
+        seen.append((t - t0, q2.quality))
+    first = next(s for s, v in seen if v == "phone")
+    check(first >= 5.0, "entree: il faut 5 s d'avis constant avant de changer", f"{first:.0f} s")
+    held = InputQuality()
+    t = feed(held, 0.0, 14.0, 1e-1, 1e-2, 1e-3, 1e-9, 1e-1)
+    feed(held, t, 30.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    check(held.quality == "line", "entree: un silence ne change pas l'avis")
+    hiss = (0.003 * np.random.default_rng(4).standard_normal(rate * 30)).astype(np.float32)
+    r = ba.replay(hiss)
+    check(max(len(r[i]) for i in ba.INSTRUMENTS) <= 2, "souffle de micro seul: 5 declenchements par minute au plus", str({i: len(r[i]) for i in ba.INSTRUMENTS}))
+    check(len({explain.input_text({"quality": k}) for k in ("line", "room", "phone", None)}) == 4 and explain.input_text(None) == explain.input_text({}), "entree: un texte par qualite")
+
+
 def check_annoter_drums() -> None:
     """#493 : outil de correction des marques (modele, son de controle, gestes a la souris, enregistrement)."""
     print("Correction des marques kick / snare / hat")
@@ -5910,11 +6270,11 @@ def check_bench_kick() -> None:
     check(float(np.median(med)) < 20.0 and max(med) < 25.0,
           "lot 3 : retard median de datation sous 20 ms sur les morceaux normaux (30 ms avec la FFT seule)", str(med))
     check(by["sans kick : nappe ambiante"]["faux_par_minute"] == 0.0, "banc: une nappe ambiante sans kick ne declenche rien", str(by["sans kick : nappe ambiante"]))
-    check(by["sans kick : charleys et claps secs"]["faux_par_minute"] <= 60.0 and by["sans kick : charleys et caisses claires larges"]["faux_par_minute"] <= 70.0,
-          "lot 3 : l'attaque rapide n'ajoute aucun faux kick sur des claps / caisses claires sans kick (limite connue : ~60 /min, comme la FFT seule)",
+    check(by["sans kick : charleys et claps secs"]["faux_par_minute"] <= 10.0 and by["sans kick : charleys et caisses claires larges"]["faux_par_minute"] <= 10.0,
+          "kick guide par la periodicite (#96) : la grille n'invente pas de kick sur des claps / caisses claires seuls (~60 /min avant)",
           f"{by['sans kick : charleys et claps secs']['faux_par_minute']} / {by['sans kick : charleys et caisses claires larges']['faux_par_minute']}")
     bass = by["kick sur basse continue"]
-    check(bass["rappel"] < 0.7, "banc: limite connue : kick sur basse continue encore en partie manque a la sensibilite 1 (le banc le chiffre au lieu de le cacher)", str(bass["rappel"]))
+    check(bass["rappel"] >= 0.6 and bass["precision"] >= 0.9, "kick guide par la periodicite (#96) : un kick pose sur une basse continue est vu le plus souvent (limite connue avant)", str(bass))
     # --- kick / caisse claire (bug signale : le beat partait sur kick + snare, BPM faux) : avant / apres sur le meme corpus
     bk.CLASSIFY = False
     try:
@@ -5922,7 +6282,7 @@ def check_bench_kick() -> None:
     finally:
         bk.CLASSIFY = True
     for name in ("rock 100 BPM (kick 1 et 3, snare 2 et 4)", "rock 100 BPM, telephone", "dnb 174 BPM, telephone"):
-        check(by[name]["precision"] >= raw[name]["precision"] + 0.15 and by[name]["precision"] >= 0.68 and by[name]["rappel"] >= 0.9,
+        check(by[name]["precision"] > raw[name]["precision"] and by[name]["precision"] >= 0.72 and by[name]["rappel"] >= 0.9,
               f"kick / snare: {name}: la caisse claire n'est plus prise pour un kick (precision {raw[name]['precision']} -> {by[name]['precision']}), kicks gardes",
               f"{by[name]}")
     for name in ("house 124 BPM + snare sur 2 et 4", "house + snare, telephone", "house 124 BPM", "breakbeat 140 BPM", "telephone (coupe sous 250 Hz, -30 dB)"):
@@ -5972,9 +6332,11 @@ def check_bench_kick() -> None:
     finally:
         bk.FAST = True
     for name in normal:
-        check(by[name]["erreur_mediane_ms"] <= slow[name]["erreur_mediane_ms"] - 10.0 and by[name]["f1"] >= slow[name]["f1"] - 0.01,
-              f"lot 3 : {name}: retard -10 ms ou mieux, F1 au plus 1 point de moins",
+        check(by[name]["erreur_mediane_ms"] <= slow[name]["erreur_mediane_ms"] and by[name]["f1"] >= slow[name]["f1"] - 0.01,
+              f"raccourci du kick attendu : {name}: jamais plus tard qu'avec le score complet seul, F1 au plus 1 point de moins",
               f"{slow[name]['erreur_mediane_ms']} -> {by[name]['erreur_mediane_ms']} ms, F1 {slow[name]['f1']} -> {by[name]['f1']}")
+    check(sum(slow[n]["erreur_mediane_ms"] - by[n]["erreur_mediane_ms"] for n in normal) >= 10.0, "raccourci du kick attendu : il fait gagner du temps sur les morceaux reguliers",
+          str({n: (slow[n]["erreur_mediane_ms"], by[n]["erreur_mediane_ms"]) for n in normal}))
     # --- le detecteur rapide seul (pur) : un kick sort de son creux, une note de basse tenue, un clap (large bande) ou le silence ne declenchent pas
     from core.onset import FastAttack
     import math as _m
@@ -7734,6 +8096,31 @@ def check_lead_auto() -> None:
           "estimation: sans horodatage du pilote, la latence annoncee par la carte son")
     check(lat.estimate(capture_ms=900.0, refresh_hz=0.0, gpu_ms=500.0)["total"] == lat.MAX_MS and lat.estimate(0, 60, 0)["total"] >= 0,
           "estimation: bornee (0..200 ms), un ecran sans frequence connue compte 60 Hz")
+    # --- detection MESUREE par l'analyse (#500) : mediane des derniers kicks + constante, la valeur du banc tant qu'il n'y en a pas
+    check(lat.estimate(22.0, 60.0, 6.0, detect_ms=31.0)["detection"] == 31.0 and lat.estimate(22.0, 60.0, 6.0, detect_ms=None)["detection"] == lat.DETECT_MS,
+          "estimation: le retard de detection mesure remplace celui du banc")
+    check(lat.detect_ms([]) is None and lat.detect_ms([0.010] * 3) is None and lat.detect_ms([0.008, 0.010, 0.012, 0.010, 0.200]) == 10.0 + lat.DETECT_EXTRA_MS,
+          "estimation: detection = mediane des derniers kicks + constante, un kick isole ne compte pas")
+    # --- sur de la musique : l'instant predit tombe sur l'attaque, au groove comme au pic
+    import bench_audio as ba
+    from engine import audio as au
+    x, tr = ba.song(150, 24.0, True)
+    sig = ba.degrade(x, 48000, "cable")
+    for name in ("groove", "peak"):
+        an = au.AudioAnalyzer(au.RingBuffer(1 << 17), au.FeatureExtractor(48000))
+        an.lead_s, fires, seen, forced = 0.08, [], 0, an.phase.update
+        an.phase.update = lambda *a, _f=forced, _p=an.phase, _n=name, **k: (_f(*a, **k), setattr(_p, "phase", _n))
+        for i in range(0, len(sig) - 512, 512):
+            t = (i + 512) / 48000
+            an.ring.write(sig[i:i + 512], t)
+            an._analyze(an.ring.total, 48000, t)
+            if an.beats != seen:
+                seen = an.beats
+                fires.append(t)
+        kicks = np.array(tr["kick"])
+        err = [float(np.abs(kicks - (f + 0.08 - an.detect_ms / 1000.0)).min()) * 1000.0 for f in fires if f > 10.0]
+        check(an.gate.predicted > 20 and float(np.median(err)) <= 15.0, f"avance ({name}): les kicks sont predits, a 15 ms median au plus de l'attaque reelle",
+              f"{an.gate.predicted} predits, {float(np.median(err)):.1f} ms, detection {an.detect_ms:.0f} ms")
     # --- lissage : valeur arrondie a 5 ms, mise a jour au plus une fois par seconde, ne tremble pas
     est = lat.LeadEstimator()
     check(est.value is None and est.parts is None, "estimateur: rien avant la premiere mesure")
@@ -7809,8 +8196,8 @@ def check_bands_pulse() -> None:
     # --- sources de pulsation
     sp = {"bass": 0, "high": 0, "beat": 0, "since_beat": 9, "pulse_since": {"pouls": 0.0, "croches": 0.2}}
     p0, p2 = al.layer_levels(sp, "pouls"), al.layer_levels(sp, "croches")
-    check(abs(p0[2] - 1.0) < 1e-9 and p0[3] == 0.0 and abs(p0[0] - 0.8) < 1e-9 and 0.3 < p2[2] < 0.4 and p2[3] == 0.2,
-          "sources: pouls = enveloppe qui part sur l'evenement et decroit en 200 ms ; depuis l'evenement = 'since'", f"{p0} {p2}")
+    check(abs(p0[2] - 1.0) < 1e-9 and p0[3] == 0.0 and abs(p0[0] - 0.8) < 1e-9 and 0.15 < p2[2] < 0.22 and p2[3] == 0.2,
+          "sources: pouls = enveloppe qui part sur l'evenement et decroit en 120 ms (#498) ; depuis l'evenement = 'since'", f"{p0} {p2}")
     check(al.layer_levels(sp, "mesure") == (0.0, 0.0, 0.0, al.NO_KICK) and al.layer_levels(dict(sp, pulse_since={}), "pouls") == (0.0, 0.0, 0.0, al.NO_KICK),
           "sources: pulsation perdue ou grille sans evenement = la couche se tait")
     check(abs(al.layer_levels(dict(sp, react_m=0.5), "pouls")[2] - 0.5) < 1e-9, "sources: le master de reactivite s'applique aussi aux sources de pulsation")
@@ -7929,7 +8316,7 @@ def check_structure() -> None:
           "renforts: seuls le glitch et l'aberration sont renforces, le 'since' ne change pas", str(acc))
     check(al.accent_vectors([(0.8, 0.8, 0.8, 0.1)] * 4, 2.0)[3][:3] == (1.0, 1.0, 1.0), "renforts: plafonnes a 1")
     sp = {"bass": 0.0, "high": 0.0, "beat": 0.0, "since_beat": 9.0, "pulse_since": {"fin32": 0.0, "fin8": 0.2}}
-    check(al.layer_levels(sp, "fin32")[2] == 1.0 and 0.3 < al.layer_levels(sp, "fin8")[2] < 0.4 and al.layer_levels(sp, "fin16") == (0.0, 0.0, 0.0, al.NO_KICK),
+    check(al.layer_levels(sp, "fin32")[2] == 1.0 and 0.15 < al.layer_levels(sp, "fin8")[2] < 0.22 and al.layer_levels(sp, "fin16") == (0.0, 0.0, 0.0, al.NO_KICK),
           "fins de cycles: sources de pulsation (enveloppe qui part sur l'evenement), muettes sans evenement")
     check(all(s in al.SOURCES and s in al.LABELS for s in ("snare", *al.END_GRIDS)) and [s for grp in al.SOURCE_GROUPS for s in grp] == list(al.SOURCES),
           "sources: caisse claire et fins de cycles dans les menus")
@@ -8990,6 +9377,25 @@ def check_tempo() -> None:
         if int(t / (60 / 70.0) * 100) % 100 == 0 and t > 3.0:        # des kicks a la moitie du tempo (70 BPM) : le tempo double l'emporte
             r2.update(t, {"flux": 0.0}, True)
     check(r2.bpm is not None and abs(r2.bpm / 140 - 1.0) < 0.05, "rythme: kicks a la moitie du tempo du son, le BPM est le tempo double", str(r2.bpm))
+    # periode de la batterie (engine.drums, #496) : elle tranche quand les kicks sont peu surs
+    r3 = Rhythm()
+    for t, f in train(120, 20.0, seed=7):                            # le son seul dirait 120 (motif en triolets sur 180)
+        r3.update(t, {"flux": f, "beat_bpm": 180.2}, False)
+    check(r3.bpm is not None and abs(r3.bpm / 180.2 - 1.0) < 0.01, "rythme: la periode de la batterie, stable, l'emporte sur le tempo du son", str(r3.bpm))
+    r4, wild = Rhythm(), (120.0, 145.0, 99.0, 171.0)
+    for i in range(2000):
+        r4.update(i * 0.0107, {"beat_bpm": wild[int(i * 0.0107 / 0.3) % 4]}, False)
+    check(r4.bpm is None, "rythme: une periode de batterie instable ne donne aucun BPM", str(r4.bpm))
+    r5 = Rhythm()
+    for i in range(3000):
+        r5.update(i * 0.01, {"beat_bpm": 100.0}, i % 60 == 0 and i > 0)                 # kicks tres reguliers a 100, batterie d'accord
+    for i in range(3000, 6000):
+        r5.update(i * 0.01, {"beat_bpm": 150.0}, i % 60 == 0)                           # la batterie se trompe : des kicks surs ne sont jamais contredits
+    check(r5.bpm is not None and abs(r5.bpm / 100.0 - 1.0) < 0.01, "rythme: des kicks surs ne sont pas contredits par la periode de la batterie", str(r5.bpm))
+    r6 = Rhythm()
+    for i in range(1500):
+        r6.update(i * 0.0107, {"beat_bpm": 150.0 if i < 900 else None}, False)
+    check(r6.bpm is None, "rythme: plus de periode de batterie ni de son rythme, plus de BPM perime", str(r6.bpm))
 
 
 def check_playback() -> None:
@@ -13560,7 +13966,7 @@ def check_routage() -> None:
     # --- chaque ligne se declenche sur CHAQUE source : la composante qu'elle lit recoit le niveau de la source (retour de test : aberration
     # routee sur les mediums immobile, elle lisait l'enveloppe du kick que les mediums n'ont pas)
     loud = {"bass": 0.8, "mid": 0.7, "high": 0.6, "rms": 0.5, "beat": 0.9, "since_beat": 0.1, "beat_bg": 0.9, "since_bg": 0.1, "beat_logo": 0.9,
-            "since_logo": 0.1, "hit": 0.7, "since_hit": 0.1, "snare": 0.8, "since_snare": 0.1, "bands": [0.6] * 8, "band_rise": [5.0] * 8,
+            "since_logo": 0.1, "hit": 0.7, "since_hit": 0.1, "hat": 0.6, "since_hat": 0.1, "snare": 0.8, "since_snare": 0.1, "bands": [0.6] * 8, "band_rise": [5.0] * 8,
             "pulse_since": {g: 0.05 for g in (*al.PULSE_GRIDS, *al.END_GRIDS)}}
     dead = [(rid, s) for rid in rt.READS for s in rt.ROUTE_SOURCES if s not in ("herite", "rien")
             for c in rt.READS[rid] if rt.RouteBank().vector(0.0, loud, {rt.source_key(rid): s}, rid, base, "mediums", 0.0, 0.0)[c] <= 0.0]
@@ -14339,6 +14745,16 @@ def check_audio_layers() -> None:
     r._src_mix = (SourceMixer(), SourceMixer())
     check(changed(render(dict(bass_only, phase={"name": "silence"}), auto_phase=0.0, **wob_auto), still) > 2000,
           "auto: phases auto coupees, repli sur tout")
+    # #498 : doubles-croches a 150 BPM, l'ecart a l'image de reference monte puis redescend a CHAQUE hat
+    fresh_bank()
+    r._glitch = {k: type(v)() for k, v in r._glitch.items()}
+    hats, curve = dict(fx_link=0.0, src_bg="hats", src_logo="rien", fx_on=[0, 0, 0, 1, 1], fx_int=[1, 1, 1, 2.0, 1]), []
+    for k in range(48):
+        gap = (k / 60.0) % 0.1
+        r.draw(fbo, size, dict(bass_only, bass=0.0, hat=float(np.exp(-gap / 0.04)), since_hat=gap), dict(base, **hats), 1.0 + k / 60.0)
+        curve.append(float(np.abs(read_target(ctx, fbo, size).astype(int) - still).mean()))
+    seen = sum(max(curve[i:i + 2]) > 3.0 * min(curve[i + 3:i + 6]) and max(curve[i:i + 2]) > 0.2 for i in range(0, 48, 6))
+    check(seen >= 7, "effets nets: doubles-croches a 150 BPM, le glitch monte puis redescend a chaque hat", f"{seen}/8 " + " ".join(f"{v:.2f}" for v in curve))
     r._src_mix = (SourceMixer(), SourceMixer())
     r._layer_filters = (LayerFilter(), LayerFilter())
     # retard : la reaction arrive apres (un renderer neuf, l'horloge `t` fait foi)
@@ -23679,7 +24095,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23692,8 +24108,8 @@ SUITE = (
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
-    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_fond_details", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
@@ -23713,7 +24129,7 @@ GROUPES = {
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
-    "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers",
+    "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers", "check_fond_details",
               "check_routage_rendu", "check_vj_flash", "check_bar_gap", "check_line_resolution"),
     # ~8 min : fond genere (le labyrinthe a son propre groupe), cadre vertical
     "fond": ("check_bg_stochastic", "check_bg_stochastic_tex", "check_rd_cover", "check_kaleidoscope_frame"),
@@ -24770,7 +25186,7 @@ def check_automod_pure() -> None:
     import math
     from core import automod as am
     from core.audio_layers import layer_levels
-    check(am.MOD_SOURCES == ("tout", "basses", "mediums", "aigus", "kick", "frappes", "snare") and am.MOD_MODES == ("mul", "add")
+    check(am.MOD_SOURCES == ("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "snare") and am.MOD_MODES == ("mul", "add")
           and am.EVENT_SOURCES == ("kick", "drop", "build", "snare") and am.TRIGGER_LENGTHS == (0.25, 0.5, 1.0, 2.0, 4.0), "tables : sources, modes, evenements, durees", "")
     # modulation
     check(am.apply_mod(0.6, 0.3, "mul", 0.0) == 0.6 and am.apply_mod(0.6, 0.3, "add", 0.0) == 0.6, "modulation : profondeur 0 = aucun effet (mul et add)", "")

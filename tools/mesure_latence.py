@@ -18,6 +18,7 @@ seule une camera rapide ou une photodiode devant l'ecran le donne. Le chiffre re
     python tools/mesure_latence.py                      # logiciel seul
     python tools/mesure_latence.py --materiel           # entree et sortie par defaut de Windows
     python tools/mesure_latence.py --materiel --entree "Microphone" --sortie "Speakers" --kicks 20
+    python tools/mesure_latence.py --instruments        # kick, snare et hat : mediane et p95
     python tools/mesure_latence.py --liste              # peripheriques audio
 """
 from __future__ import annotations
@@ -254,6 +255,63 @@ def measure(kicks: int = 12, hardware: bool = False, input_device=None, output_d
     return result
 
 
+def measure_instruments(bpm: float = 150.0, seconds: float = 14.0, fps: int = 60, size: tuple[int, int] = (320, 180), rate: int = 48000) -> dict:
+    """Kick, snare et hat d'un morceau de synthese joue au rythme reel : {instrument: {"analyse", "image"}} (`summarize`). `analyse` = attaque -> decision,
+    `image` = attaque -> fin du rendu de la premiere image qui l'a lue. Sans aucune avance."""
+    import bench_audio as ba
+    from engine.audio import AudioAnalyzer, FeatureExtractor, RingBuffer, capture_block
+    from engine.deps import moderngl, np
+    x, truth = ba.song(bpm, seconds, True)
+    sig, block = ba.degrade(x, rate, "cable"), capture_block()
+    renderer, fbo, params = _render_setup(size, np, moderngl)
+    an = AudioAnalyzer(RingBuffer(), FeatureExtractor(rate))
+    t0, stop = time.monotonic() + 0.2, threading.Event()
+
+    def feed():
+        for i in range(0, len(sig) - block, block):
+            wait = t0 + (i + block) / rate - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            if stop.is_set():
+                return
+            an.ring.write(sig[i:i + block], t0 + (i + block) / rate)
+    an.start()
+    threading.Thread(target=feed, daemon=True).start()
+    keys = {"kick": "since_beat", "snare": "since_snare", "hat": "since_hat"}
+    last, seen = {k: 1e9 for k in keys}, {k: [] for k in keys}
+    next_frame = time.monotonic()
+    while time.monotonic() < t0 + seconds:
+        now, state = time.monotonic(), an.latest()
+        renderer.draw(fbo, size, state, params, now - t0)
+        fbo.read(components=3)
+        done = time.monotonic()
+        for k, key in keys.items():
+            if state[key] < last[k] and state[key] < 0.2:
+                seen[k].append((now - state[key] - t0, done - t0))
+            last[k] = state[key]
+        next_frame = max(next_frame + 1.0 / fps, time.monotonic() - 1.0 / fps)
+        time.sleep(max(next_frame - time.monotonic(), 0.0))
+    stop.set()
+    an.stop()
+    out = {}
+    for k, rows in seen.items():
+        pairs = []
+        for t in truth[k]:
+            got = next(((d, im) for d, im in rows if t - 0.005 <= d < t + 0.06), None)
+            if got and t > 3.0:
+                pairs.append(((got[0] - t) * 1000.0, (got[1] - t) * 1000.0))
+        out[k] = {"analyse": summarize([a for a, _i in pairs]), "image": summarize([i for _a, i in pairs])}
+    return out
+
+
+def report_instruments(result: dict) -> str:
+    lines = [f"{'':>8}{'analyse mediane':>18}{'p95':>8}{'image mediane':>16}{'p95':>8}{'n':>6}   (ms, attaque -> ...)"]
+    for k, r in result.items():
+        a, i = r["analyse"], r["image"]
+        lines.append(f"{k:>8}" + (f"{a['median']:18.1f}{a['p95']:8.1f}{i['median']:16.1f}{i['p95']:8.1f}{a['n']:6d}" if a else "   aucune detection"))
+    return "\n".join(lines)
+
+
 def report(result: dict) -> str:
     lines = [f"Latence audio -> image ({result['info']['mode']}, rendu a {result['info']['fps']} images/s)"]
     for k, v in result["info"].items():
@@ -282,11 +340,17 @@ def main(argv=None) -> int:
     ap.add_argument("--kicks", type=int, default=12, help="nombre de kicks (defaut 12)")
     ap.add_argument("--fps", type=int, default=60, help="cadence du rendu simule (defaut 60)")
     ap.add_argument("--json", action="store_true", help="resultat brut en JSON")
+    ap.add_argument("--instruments", action="store_true", help="kick, snare et hat d'un morceau de synthese : mediane et p95 (chaine logicielle, ~15 s)")
     ap.add_argument("--liste", action="store_true", help="liste les peripheriques audio et quitte")
     args = ap.parse_args(argv)
     if args.liste:
         from engine.audio import print_audio_devices
         print_audio_devices()
+        return 0
+
+    if args.instruments:
+        got = measure_instruments(fps=args.fps)
+        print(json.dumps(got, indent=2) if args.json else report_instruments(got))
         return 0
 
     def dev(v):

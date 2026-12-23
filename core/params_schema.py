@@ -278,7 +278,7 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_tile", 80.0, 20.0, 300.0, scope="bg", doc="Cote d'un carreau, en pixels pour 720 px de haut."),
     _p("bg_checker", 0.24, 0.0, 1.0, scope="bg", doc="Contraste du damier."),
     _p("bg_flip", 2.0, 0.0, 8.0, scope="bg", doc="Bascules du damier par seconde."),
-    _p("bg_react", 1.0, 0.0, 2.0, scope="bg", doc="Reaction a l'audio : flash + damier au kick, defilement aux basses."),
+    _p("bg_react", 0.5, 0.0, 2.0, scope="bg", doc="Reaction a l'audio : flash, impulsion et damier au kick, contraste a la snare, grain aux hats, defilement aux basses."),
     _p("bg_sto_field", "noise", choices=sto_fields.VALUES, scope="bg",
        doc="Palette stochastique : forme du champ que les points dessinent (taches, organique, cellules, reseau, veines, marbre, vagues, degrade ; #229)."),
     _p("bg_sto_size", 10.0, 3.0, 60.0, scope="bg", doc="Palette stochastique : taille des points, en pixels pour 720 px de haut."),

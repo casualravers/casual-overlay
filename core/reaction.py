@@ -414,7 +414,7 @@ def steps_for(acc: float, dt: float, speed: float, energy: float, cells: int | N
 # exponentiel, une passe a la taille de la grille). Une soudure ou une rupture, qui fait franchir le seuil a un pont en une image, devient un
 # gonflement / amincissement continu. La simulation elle-meme n'est pas touchee (formes, vitesse, couches identiques).
 SMOOTH_TAU_MAX = 0.25           # constante de temps de l'affichage a bg_rd_smooth = 1, en secondes
-GAP_FLOOR = 0.3                 # l'enveloppe du kick sous ce seuil n'ouvre pas l'ecart des couches (son de fond : plus de vibration constante)
+GAP_FLOOR = 0.25                # l'enveloppe du kick sous ce seuil n'ouvre pas l'ecart des couches (son de fond : plus de vibration constante)
 GAP_RELEASE = 0.12              # l'ecart se referme avec cette constante de temps (s)
 GAP_ATTACK = 0.05               # il s'ouvre avec celle-ci (s) : un kick ouvre l'ecart en ~0,1 s, pas en une image (#312 : l'ecart sautait et gresillait)
 

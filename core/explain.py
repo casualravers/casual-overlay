@@ -153,6 +153,15 @@ def lead_text(auto: bool, manual_ms: float, est_ms: float | None, parts: dict | 
             f" + affichage ~{round(parts['affichage'])} (suppose)")
 
 
+INPUT_TEXT = {"line": "entree : cable, son complet", "room": "entree : micro dans une salle",
+              "phone": "entree : haut-parleur de telephone (sans graves)", None: "entree : a l'ecoute..."}
+
+
+def input_text(info: dict | None) -> str:
+    """Qualite entendue (#496), une ligne : le cable reste conseille, il est cite quand le son vient d'un telephone."""
+    return INPUT_TEXT.get((info or {}).get("quality"), INPUT_TEXT[None])
+
+
 def pulse_text(info: dict | None, lead_ms: float = 0.0) -> str:
     """Voyant de la pulsation (lot 4) : « pulsation calee, avance 80 ms : les effets partent en avance (ecart prediction - detection +3 ms) »."""
     if not info:

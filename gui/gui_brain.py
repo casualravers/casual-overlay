@@ -67,7 +67,7 @@ BAND_CELLS = 4                                 # jauge sources : 4 cases par ban
 BAND_ON, BAND_OFF = "█", "·"
 SOURCE_W = 6                                   # nom de source le plus long, en anglais (« highs »)
 # libelles anglais des sources audio par couche (core.audio_layers les nomme en francais)
-SOURCE_EN = {"tout": "all", "basses": "bass", "mediums": "mids", "aigus": "highs", "kick": "kick", "frappes": "hits", "rien": "none"}
+SOURCE_EN = {"tout": "all", "basses": "bass", "mediums": "mids", "aigus": "highs", "kick": "kick", "frappes": "hits", "hats": "hats", "rien": "none"}
 
 
 def band_bar(v) -> str:

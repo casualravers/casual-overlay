@@ -42,7 +42,7 @@ Le fond et le logo ne reagissent plus forcement a la meme partie du son. Chaque 
 `layer_levels(state, source, layer)` rend `(bass, high, beat, since)` ; `Renderer.draw` l'appelle APRES les masters de reactivite et les phases (la panique et les phases agissent donc sur toutes les sources), une fois pour le fond (`bg_au`) et une fois pour le logo (`lg_au`).
 - **Fond** : `u_au_bg` (post.frag, `layer_fx(..., au)` : wobble = `au.x`, glitch = `au.z` / `au.y`, onde de choc et aberration = `au.w` / `au.z`), flash du motif au kick (`u_beat` de scene.frag), defilement du motif (basses), bascule du damier au kick (seulement si la source a des kicks, `has_kick`).
 - **Logo** : `u_au_logo` (effets de la couche logo), reactions CPU (pulsation, tremblement, rayon du glow : `beat_l` / `high_l` / `bass_l`), halo holographique, fonte et cellules reactives. **Lies** (`fx_link` = 1) le logo suit la source, la sensibilite, le retard et le lissage du fond (les reglages du logo sont ignores et masques avec les effets du logo) ; delies, il a les siens.
-- **Frappes aigues** (`OnsetDetector` sur la bande 2-10 kHz, `HIT_MIN` 0,0003, refractaire 90 ms ; `state["hit"]` = enveloppe de 120 ms, `["since_hit"]`) : meme logique que le kick (ligne de base glissante + ecart-type), sensibilite `hit_sensitivity` (reglage `device`). Sur un corpus synthetique (kick + charleys sur les contretemps) : 38/38 charleys, 0 kick pris pour une frappe.
+- **Frappes aigues** (depuis #495 : hats et snares de `engine/drums.py` ; ce qui suit decrit l'ancienne analyse ; `OnsetDetector` sur la bande 2-10 kHz, `HIT_MIN` 0,0003, refractaire 90 ms ; `state["hit"]` = enveloppe de 120 ms, `["since_hit"]`) : meme logique que le kick (ligne de base glissante + ecart-type), sensibilite `hit_sensitivity` (reglage `device`). Sur un corpus synthetique (kick + charleys sur les contretemps) : 38/38 charleys, 0 kick pris pour une frappe.
   Limite : un kick tres sec avec beaucoup de claquement aigu peut declencher une frappe ; le detecteur ne s'excuse pas d'un kick (un charleston sur le temps du kick serait perdu).
 - **Sensibilite du kick par couche** (`sens_bg` / `sens_logo`, 0,25 a 4, x la sensibilite generale) : `FeatureExtractor.layer_sens` (ecrit par la boucle de rendu a chaque image) fait tourner un `OnsetDetector` de kick par couche ; a 1 la couche prend le kick commun (`edge_bg == beat`), sinon le sien (`state["beat_bg"]` / `["since_bg"]`, `beat_logo`...). Un kick que le kick commun rate (basse continue) est rattrape par une couche a 2,5.
 - **Retard et lissage** (`lag_*` 0 a 0,5 s, `smooth_*` 0 a 1) : `LayerFilter` (une instance par couche dans le `Renderer`, horloge = `t` de `draw`). Le retard garde l'historique des niveaux (silence tant qu'il n'est pas assez long : un retard augmente a chaud laisse un trou de `lag` secondes) ; le lissage adoucit l'attaque
@@ -61,7 +61,7 @@ Le fond et le logo ne reagissent plus forcement a la meme partie du son. Chaque 
 **Effets cales sur la structure du morceau (#164 ; spec : `docs/plans/2026-11-19-effets-structure-164.md`)** : chaque impact a son temps.
 - **Temps 1 auto** (`Rhythm.auto_one`, reglage de salle `one_auto`, case « Temps 1 auto » de l'onglet Masters) : sans appui, le « 1 » se pose seul (`BeatGrid.anchor_at`) sur le premier kick d'une **reprise** (apres un vide de `RESUME_GAP_S` 1,5 s, des que le BPM est connu) et sur le kick qui revient au **drop** (`PhaseTracker.drop_kick`, transmis par `AudioAnalyzer` a `Rhythm.on_drop` ; un seul ancrage par drop, `DROP_REANCHOR_S`). `BeatGrid.origin` = `manuel` / `drop` / `reprise` (affiche a cote du BPM : « 1 auto (drop) », `explain.one_text`). **L'appui reste prioritaire** : une grille `manuel` n'est jamais deplacee par l'auto, jusqu'a ce qu'elle s'efface (BPM perdu). Apres un vide de 5 s la grille s'efface et n'est pas reancree sur l'ancienne serie.
 - **Piege corrige** : `BeatGrid.nudge` ramenait l'ancre pres du kick d'une MESURE entiere a chaque kick : le numero de temps reculait de 4, donc les phrases 8 / 16 / 32 (et toute position dans la phrase) tombaient n'importe ou. Elle est maintenant deplacee de phrases entieres (`PHRASE_BEATS` 32) : le compte modulo 32 ne change plus.
-- **Caisse claire** (source `snare`, « Caisse claire (2 et 4) ») : les attaques que `KickClassifier` range dans la famille sans graves (`FeatureExtractor._snare` -> `edge_snare`, `state["snare"]` / `["since_snare"]`, enveloppe de 120 ms comme les frappes). Muette tant que le classifieur n'a pas deux familles nettes ; ~40 ms de retard (le temps de maintien du classifieur). Limite : une caisse claire trop faible pour etre une attaque candidate n'est pas vue (rock synthetique : 7/10 vues, 7/7 justes) ; les frappes la remplacent.
+- **Caisse claire** (source `snare` ; depuis #495 un detecteur a part, y compris sur un kick, voir plus haut ; avant :) : les attaques que `KickClassifier` range dans la famille sans graves (`FeatureExtractor._snare` -> `edge_snare`, `state["snare"]` / `["since_snare"]`, enveloppe de 120 ms comme les frappes). Muette tant que le classifieur n'a pas deux familles nettes ; ~40 ms de retard (le temps de maintien du classifieur). Limite : une caisse claire trop faible pour etre une attaque candidate n'est pas vue (rock synthetique : 7/10 vues, 7/7 justes) ; les frappes la remplacent.
 - **Fins de cycles** (`END_GRIDS` : `fin8` = dernier temps d'un 8, `fin16` = 2 derniers d'un 16, `fin32` = 4 derniers d'un 32 ; `cycle_end`) : evenements de la pulsation emis sur les temps de la grille, **seulement avec une grille** (manuelle ou auto : sans grille une fin tomberait n'importe ou). `state["phrase_pos"]` = temps de la phrase de 32 (0..31) du dernier temps de la pulsation, None sans grille.
 - **Tableau auto** : en groove l'aberration du logo suit la caisse claire (entendue depuis moins de `SNARE_RECENT_S` 4 s), sinon les frappes, sinon les aigus ; au pic elle passe sur la caisse claire (avant : le kick, a l'unisson de l'onde de choc). L'onde de choc reste sur le 1 (`ripple_on_downbeat`), le glitch sur l'air / les frappes.
 - **Renforts de fin de cycle** (`phrase_boost`, `accent_vectors`, master `cycle_accent` 0..1, curseur « Renfort fins de cycle » de l'onglet Effets) : en groove et au pic, couches en mode auto par effet, le glitch et l'aberration sont multiplies par 1,3 (fin de 8), 1,5 (fin de 16), de 1,6 a 2 sur les 4 temps de la fin de 32 (plafonnes a 1) ; retour a 1 sur le « 1 » suivant. Les effets DEDIES de fin de cycle viendront dans un second temps.
@@ -83,6 +83,96 @@ Chaque chose qui reagit au son (une LIGNE : ondulation du fond, pulsation du log
 - **Menu « Onde de choc sur » retire** (retour de test) : la ligne de routage de l'onde de choc suffit (« comme la couche » = 1er temps de la mesure, source Kick = chaque kick, et toutes les autres sources). L'ancien reglage `ripple_beat` est une cle inconnue, ignoree au chargement : une scene sauvee en `kick` retombe sur le 1er temps (a refaire avec la pastille). L'onde de choc ne lit aucun niveau, seulement l'instant de la derniere attaque (`READS` vide, `_fit` n'y touche pas) : sur une source continue (mediums, aigus, bandes, elan) elle ne part pas.
 - Livraison en 3 PR : (1) modele + effets shader ; (2) onglet Routage + pastilles ; (3) les autres lignes ; puis les corrections du retour de test. **Non verifie** : ressenti sur de la vraie musique au videoprojecteur.
 `check_gl.py` : `check_routage` (pur : table, reglages, resolution, retard, auto, lie), `check_routage_rendu` (pixels).
+
+### Analyse multi-resolution (#494 ; `engine/spectral.py`, `FeatureExtractor._fast_levels`)
+
+Avant, une seule fenetre de 2048 echantillons (43 ms) lisait tout : deux doubles-croches a 150 BPM se confondaient. `SpectralBank` avance au pas de **128 echantillons** (2,7 ms) quelle que soit la taille du bloc, avec une fenetre par registre qui FINIT au pas (pas de son futur) : 256 pour les aigus, 512 pour les mediums, 1024 et 2048 pour les graves.
+- **Enveloppes** (`FAST_BANDS` : fenetres, attaque, relachement) : `bass`, `mid`, `high`, `bands` et `band_rise` en viennent, memes noms, meme echelle 0..1. Le relachement se regle par registre : 180 a 250 ms dans les graves (une basse tenue ne scintille pas), 35 a 45 ms dans les aigus.
+- **`mid` lit 150-400 Hz sur 2048** : sur 512 echantillons, un sinus de 60 Hz deborde jusqu'a 250 Hz et allumait les mediums.
+- **Seuil de silence** par fenetre : un bruit etale pese `racine(2048 / fenetre)` de plus dans une fenetre courte.
+- **Rien de perdu entre deux images** : `latest()` rend, pour ces enveloppes, le maximum depuis la derniere lecture **du meme fil** ; le rendu et la fenetre de reglages ne se volent pas leurs attaques.
+- **Inchanges** (fenetre de 2048) : `raw_*` (les phases du morceau en dependent) et `flux` (tempo).
+- `CASUAL_AUDIO_ANCIEN=1` : l'analyse d'avant, pour comparer au banc seulement ; a retirer apres validation.
+
+| Mesure (banc, cable) | Avant | Maintenant |
+|---|---|---|
+| hat : 50 % du pic / retombee a 30 % | 19 / 109 ms | 8 / 54 ms |
+| snare : 50 % du pic / retombee a 30 % | 25 / 339 ms | 8 / 91 ms |
+| kick : 50 % du pic | 35 ms | 21 ms |
+| contraste a 150 BPM, `high` | 0,25 | 0,87 |
+| cout, part d'un coeur | 2,4 % | 6,3 % |
+
+**Piege du banc** : `_ramp` partait de la premiere valeur APRES l'attaque et ecartait donc les attaques vues des le premier bloc ; il part maintenant de la derniere valeur d'avant. `check_gl.py` : `check_multiresolution`.
+
+### Kick, snare et hat par score pondere (#96, #495 ; `engine/drums.py`, `engine/drum_weights.py`, `tools/regler_detecteurs.py`)
+
+Un maximum local de la hausse du spectre est un **candidat** ; il recoit un score en deux etages, puis un seuil.
+1. **Le son** : pour chaque registre, hausse, niveau et part, compares au passe recent du morceau ; pour le kick, la hausse aux memes places des 8 temps passes.
+2. **Le motif et le portrait** : le score du premier etage 1 a 8 temps plus tot, un temps sur deux, a mi-chemin et aux quarts, et l'ecart au kick habituel de CE morceau. Le portrait ne s'apprend que sur les attaques les plus sures (sur un rock, une snare seule le brouillait).
+
+- **La periodicite ne declenche jamais seule** : sans candidat, pas de kick. Passage sans kick du corpus : 0 faux par minute (54 a 60 avant).
+- **Periode** : autocorrelation des 8 dernieres secondes, 120 a 187 BPM, plus lent seulement si c'est nettement plus net.
+- **Snare seule** (`lone_snare`) : nettement moins de graves et plus de mediums que le portrait du kick = pas un kick. Reutiliser `KickClassifier` comme veto a ete essaye : il ecartait la moitie des vrais kicks satures.
+- **Raccourci** (`early`) : le score complet demande ~23 ms. Quand le detecteur temporel (`FastAttack`) entend une attaque franche LA OU le morceau place ses kicks, elle part tout de suite.
+- **Sensibilite** : decale le score (`SENS_SLOPE`) ; une couche a sa propre sensibilite est une variante (« kick:bg ») du meme calcul.
+- **Reglage** : `python tools/regler_detecteurs.py --dossier <extraits annotes> --valider` note chaque extrait avec un reglage qui ne l'a **pas vu** ; `--ecrire` regle sur tout et ecrit les poids. `bench_audio.py` sur les memes extraits flatte donc le resultat : c'est `--valider` qui compte.
+
+| Kick, 7 extraits corriges (F1) | Avant | Extrait non vu au reglage | Objectif de #96 |
+|---|---|---|---|
+| cable | 0,41 | **0,72** | 0,90 |
+| telephone | 0,72 | **0,70** | 0,80 |
+
+| Hat, 7 extraits corriges (F1) | Avant | Extrait non vu au reglage | Objectif de #495 |
+|---|---|---|---|
+| cable | 0,44 | **0,70** | 0,75 |
+| telephone | 0,30 | **0,71** | - |
+
+**Snare, clap et hats (#495)** : trois detecteurs independants, une meme attaque peut etre kick ET snare. Synthetique, cable : hats 0,99 (0,42 avant) dates a 11 ms, snare posee sur un kick 0,86 (jamais vue avant) datee a 16 ms. Sur la vraie musique, la **snare reste faible** (0,18 non vue, 0,08 avant, objectif 0,70) : les marques notent aussi le claquement de certains kicks, elles pesent donc peu dans le reglage (`TRUST`).
+- Source **`hats`** (« Hats ») : les charleys seuls ; `frappes` = hats et snares, `snare` garde son nom : aucune scene a refaire. `since_hat`, enveloppe de 50 ms.
+- **Force** : `state["hat"]`, `["snare"]`, `["hit"]` partent de la force de la frappe (0..1), une ghost note donne un petit effet. Le cerveau recoit les hats seuls, avec leur force (#218, point 2).
+- Bruit, souffle, nappe : au plus 5 attaques par minute. `check_gl.py` : `check_drums`.
+
+**L'objectif de #96 n'est pas atteint** sur la vraie musique : il manque surtout des extraits varies. Synthetique : F1 0,96, datation mediane 21 ms (11 a 24 selon le morceau ; objectif 15).
+
+### Analyse dans un processus a part (#497 ; `engine/analysis_process.py`)
+
+Un gel de l'interface ou du rendu gardait le verrou Python : l'analyse attendait. Mesure (kick a 120 BPM, verrou tenu 3 s) : dans le programme 2 kicks vus sur 6, dans le processus 6 sur 6.
+- **Principe** : un fils sans GL ni interface fait tourner l'`AudioController` habituel et publie son etat en memoire partagee a chaque bloc. Le programme lit le dernier etat sans attendre
+  (`RemoteAnalyzer.latest()`, meme interface qu'`AudioAnalyzer`) : le rendu, la GUI, Snap / Ridge / Sphere, le cerveau et l'enregistrement n'ont pas change.
+- **`Mailbox`** : deux cases, un numero et une somme de controle ; le dernier message gagne. **`SharedRing`** : le son brut (mono 43 s, stereo 5 s pour l'ecoute de secours de l'enregistrement).
+- **Reglages et appuis « Temps 1 »** : programme -> fils par une boite a lettres ; chaque appui a un numero, acquitte (sinon l'etat d'avant effacerait la grille qu'on vient de poser).
+- **Panne** : mort ou sans battement depuis 1,5 s, il est relance en ~1 s, avec un message ; compteurs de kicks et grille continuent. Entree debranchee : nouvel essai toutes les 3 s.
+  Le battement est en memoire partagee : un gel du PROGRAMME ne fait pas croire a un gel du fils.
+- **Repli** : si le fils ne demarre pas, tout tourne dans le programme comme avant (journal de session). `CASUAL_AUDIO_INTERNE=1` force ce repli. En synthetique : dans le programme.
+- **Cout** : demarrage +0,9 s ; une lecture ajoute 0 a 11 ms (attente du bloc suivant), `latest()` ~0,5 ms de plus.
+- Pieges : ajouter un attribut lu par le programme = l'ajouter a `PublishingAnalyzer.export` ET a `RemoteAnalyzer._apply` ; un reglage ecrit par la boucle de rendu = `push` ET `_controls`.
+  Le fils importe `engine/` avec `CASUAL_SANS_IMAGE=1` (`engine/deps.py` : ni glfw, ni moderngl, ni Pillow).
+- Un gel du rendu lui-meme n'est pas corrige. Test : `check_analyse_processus`. **Non verifie** : une vraie carte son pendant une longue session, le Python du dossier portable.
+
+### Effets nets : chaque attaque se voit (#498 ; `core/audio_layers.py`, `post.frag`)
+
+Remplace les valeurs citees plus bas pour les enveloppes et le tableau auto. Toutes les scenes y passent (decision de l'utilisateur) : aucun reglage renomme, pas d'ancien rendu garde.
+- **Glitch** (`GlitchTrigger`) : il part a chaque attaque de sa source, avec sa force, et ses bandes sont retirees a l'attaque. Avant : seuils 0,55 / 0,85 (0 a 5 % du temps sur de vrais sets) et horloge
+  de 14 Hz. Source continue (aigus, air) : sa montee compte comme une attaque, un son tenu s'eteint. Le shader lit `au[2] = (0, 0, force, tirage)`. Noise et flash du VJ gardent l'horloge.
+- **Ondulation** (`kick_push`) : le corps des basses, plus un coup court a l'attaque.
+- **Retombees** (`decay_s`) : hat 40 ms, snare et frappes 80, kick et pulsation 120 (avant 200), au plus 30 % d'un temps. Elles servent partout (`AudioAnalyzer.latest`).
+- **Tremblement du logo** : sur les hats, les snares ou les frappes, le logo tremble a chacune (`HIT_SOURCES`).
+- **Tableau auto** : en groove, kick -> onde de choc (et coup de l'ondulation), snare -> aberration du logo, hat -> glitch du logo. Sans snare depuis 4 s, l'aberration suit les frappes. Dosages 0,7 a 0,8.
+- Piege : ces deux transformations se font au dernier moment (juste avant l'uniform), APRES le routage, le lissage et les voyants : ne pas les remonter dans `layer_levels`.
+- `check_gl.py` : `check_effets_nets`, et le test pixel de `check_audio_layers` (8 hats sur 8 visibles a 150 BPM). **Non verifie** : les dosages a l'oeil au projecteur.
+
+### Cable, salle ou telephone (#496 ; `core/inputquality.py`)
+
+L'analyse reconnait seule d'ou vient le son, sans reglage : `line` (cable), `room` (micro dans une salle), `phone` (haut-parleur de telephone). **Le cable reste conseille** quand il est possible : aucun algorithme ne retrouve les hats noyes dans le souffle.
+- **Mesures** (12 s, dB) : graves rapportes au corps, etendue de l'air entre moments forts et creux, niveau. Sur 9 extraits reels, les graves passent de +4 / +14 dB (cable) a -2 / -8 dB (telephone simule).
+- **Une cassure n'est pas un telephone** : graves disparus tout a fait, ou souffle tres bas : l'avis d'avant est garde. Un silence ne change rien.
+- **Hysteresis** 5 s, fondu 2 s (`phone` 0..1). Au telephone : `bass`, `sub` et `grave` prennent le corps (150-400 Hz), jamais une source muette ; hats et snares demandent une attaque plus franche (`PHONE_HAT_LOSS`). Le kick n'a pas de mode a part : ses indices sont relatifs au morceau.
+- **Seuil de silence** : il descend avec `phone` (`PHONE_GATE`), un telephone joue ~30 dB plus bas ; le souffle seul reste a 0.
+- **BPM lu sur la batterie** (`DrumDetector.beat_bpm`, `Rhythm._steady_beat`) : la periode que le detecteur de kick calcule deja (hausses des graves et du corps, 8 s) est bien plus sure que les
+  intervalles entre kicks ou que le son entier. Stable 1,5 s (1,2 %) et nette (`CLEAR_BEAT`), elle l'emporte, sauf sur des kicks surs (`KICK_SURE`). Plage de tempo portee a 190 (a 180, un morceau a 180 basculait sur 90).
+  Part du temps ou le BPM est juste a 1 % (10 extraits reels, apres 8 s), avant -> apres : cable 63 % -> 86 %, micro 62 % -> 86 %, telephone 46 % -> 73 %. Les passages sans batterie comptent
+  dans ces chiffres ; sur les extraits qui ont une batterie du debut a la fin, 79 a 100 % au telephone sauf un a 74 %. **La cible de 90 % n'est pas tenue partout.**
+- Voyant de l'onglet Sound (`explain.input_text`), ligne de taille fixe. Etat : `state["input"]`. `check_gl.py` : `check_input_quality`. **Non verifie** : un vrai telephone devant le vrai micro.
 
 ### Audio (FeatureExtractor, fonctions pures, testables sans fil ni temps reel)
 

@@ -40,7 +40,7 @@ GESTURE_TEXT = {
 }
 TRIGGER_CHOICES = (("kick", "curve.kick"), ("drop", "curve.drop"), ("build", "curve.build_up"), ("snare", "curve.snare"))
 MOD_SOURCE_CHOICES = (("off", "curve.off"), ("basses", "curve.bass"), ("mediums", "curve.mids"), ("aigus", "curve.highs"), ("kick", "curve.kick"),
-                      ("frappes", "curve.hits"), ("snare", "curve.snare"), ("tout", "curve.all"))
+                      ("frappes", "curve.hits"), ("hats", "curve.hats"), ("snare", "curve.snare"), ("tout", "curve.all"))
 MOD_MODE_CHOICES = (("mul", "curve.multiply"), ("add", "curve.add"))
 MOD_NOTE = "Phrase hit n'est pas module : un creneau reste net. La modulation choisie est gardee pour les autres gestes."
 LENGTH_CHOICES = (0.25, 0.5, 1.0, 2.0, 4.0)       # durees de l'enveloppe On event (secondes) ; core.automod accepte toute duree de 0,1 a 8 s

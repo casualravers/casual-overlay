@@ -18,7 +18,7 @@ from core import sessionlog
 from core import symetrie
 from core import doodles
 from core import qrcode
-from core.audio_layers import (EFFECTS, DownbeatGate, EffectBank, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, has_kick, layer_levels,
+from core.audio_layers import (EFFECTS, HIT_SOURCES, DownbeatGate, EffectBank, GlitchTrigger, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, detail_levels, has_kick, kick_push, layer_levels,
                                phrase_boost, ripple_on_downbeat, NO_KICK, RIPPLE_FX)
 from core.pulse import cycle_seconds, swell as pulse_swell
 from core import strobe_auto as core_strobe
@@ -61,13 +61,13 @@ BRAIN_BANDS_S = 0.1        # niveaux par couche (jauge sources du cerveau) : au 
 
 def brain_cause(source: str | None) -> str | None:
     """Instrument qui declenche un effet, d'apres le nom de sa source (`core.audio_layers`) : kick / basses -> kick, snare / caisse ->
-    snare, aigus / frappes -> hihat, sinon None."""
+    snare, aigus / frappes / hats -> hihat, sinon None."""
     src = str(source or "")
     if "kick" in src or "basses" in src:
         return "kick"
     if "snare" in src or "caisse" in src:
         return "snare"
-    if "aigus" in src or "frappes" in src:
+    if "aigus" in src or "frappes" in src or "hats" in src:
         return "hihat"
     return None
 
@@ -465,6 +465,7 @@ class Renderer:
         self.cycle_boost = 1.0                                                        # renfort de fin de cycle de l'image en cours (#164)
         self.ripple_gate: dict = {}                                                 # #337 : secondes depuis le front du creneau de l'onde de choc (pose par la boucle de rendu)
         self._downbeat = DownbeatGate()                                           # onde de choc sur le 1er temps de la mesure (ligne bg_ripple a « comme la couche »)
+        self._glitch = {"bg": GlitchTrigger(), "logo": GlitchTrigger()}                # glitch a chaque attaque (#498)
         self._fx_bank = EffectBank()                                                   # reactivite par effet (mode auto) : un vecteur audio par effet et par couche
         self._fx_filters = {layer: [LayerFilter() for _ in EFFECTS] for layer in ("bg", "logo")}
         self._fx_t = None
@@ -1378,7 +1379,7 @@ class Renderer:
         react_m = _unit(float(p["react_master"]) * float(p["phase_react"]) * (1.0 + build), 0.0, 3.0)
         tempo = effective_tempo(p)                                      # master x phase du morceau (tres lent en ambiance)
         if react_m != 1.0:
-            state = {**state, **{k: float(state[k]) * react_m for k in ("bass", "mid", "high", "rms", "beat", "hit", "beat_bg", "beat_logo") if k in state}}
+            state = {**state, **{k: float(state[k]) * react_m for k in ("bass", "mid", "high", "rms", "beat", "hit", "snare", "hat", "beat_bg", "beat_logo") if k in state}}
             if "bands" in state:                                       # les bandes fines (lot 5) suivent aussi le master de reactivite
                 state["bands"] = [float(v) * react_m for v in state["bands"]]
                 state["band_rise"] = [float(v) * react_m for v in state.get("band_rise", ())]
@@ -1538,7 +1539,10 @@ class Renderer:
         self.noise_out = (nz, nzb)
         eff = [float(fx_on[i]) * float(fx_int[i]) * master for i in range(5)]
         # routage (#198) : pulsation, tremblement et contour ont chacun leur ligne (par defaut le vecteur du logo, comme avant) ; le noise s'ajoute apres
-        lg_pul, lg_jit, lg_glo = line("lg_pulse", lg_au)[2], line("lg_jitter", lg_au)[1], line("lg_glow", lg_au)[0]
+        v_jit = line("lg_jitter", lg_au)
+        lg_pul, lg_jit, lg_glo = line("lg_pulse", lg_au)[2], v_jit[1], line("lg_glow", lg_au)[0]
+        if src_logo in HIT_SOURCES and routing.is_default(p, "lg_jitter"):
+            lg_jit = max(lg_jit, v_jit[2])                 # logo sur les hats, les snares ou les frappes : il tremble a chacune (#498)
         if int(n_fx[4]):                                   # reaction du logo (pulsation, tremblement, contour)
             beat_l, high_l, bass_l = max(lg_pul, nzb), max(lg_jit, nz), max(lg_glo, nz)
         else:
@@ -1665,6 +1669,12 @@ class Renderer:
         self._set(sp, "u_bg_tile", float(p["bg_tile"]))
         self._set(sp, "u_bg_checker", float(p["bg_checker"]))
         self._set(sp, "u_bg_react", react)
+        # Details du morceau dans le fond (#499) : kick = impulsion de forme, snare = contraste, hat = grain. Une ligne coupee (flash / scintillement) les coupe.
+        snare, hat = detail_levels(state, src_bg, bg_auto)
+        flash_dose, spark_dose = (0.0 if routing.is_muted(p, rid) else routing.route_of(p, rid)[1] for rid in ("bg_flash", "bg_sparkle"))
+        if routing.route_of(p, "bg_sparkle")[0] != routing.INHERIT:
+            hat = float(bg_sp[1]) / max(spark_dose, 1e-6)                    # scintillement route a la main : le grain suit sa source
+        self._set(sp, "u_bg_hit", (react * float(bg_fl[2]), react * snare * flash_dose, react * hat * spark_dose, float(int(state.get("hits", 0)) % 997)))
         self._set(sp, "u_bg_hue", float(p["bg_hue"]))
         self._set(sp, "u_bg_angle", float(p["bg_angle"]))
         if p["bg_mode"] == "pattern" and p["bg_palette"] == "stochastique":
@@ -1857,7 +1867,12 @@ class Renderer:
         for name in ("bass", "mid", "high", "rms"):
             self._set(pp, f"u_{name}", float(state[name]))
         self._set(pp, "u_beat", float(beat))
-        for uname, vecs in (("u_au_bg", au_bg_fx), ("u_au_logo", au_logo_fx)):        # un vecteur par effet : ondulation, onde de choc, glitch, aberration
+        fin = {}
+        for layer, vecs in (("bg", au_bg_fx), ("logo", au_logo_fx)):          # dernier moment (#498) : coup de l'ondulation, glitch a l'attaque
+            fin[layer] = [kick_push(vecs[0]), vecs[1], self._glitch[layer].step(t, vecs[2]), vecs[3]]
+        if tuple(au_bg_fx[2]) == tuple(au_logo_fx[2]):
+            fin["logo"][2] = fin["bg"][2]                                      # meme son : memes bandes sur les deux couches
+        for uname, vecs in (("u_au_bg", fin["bg"]), ("u_au_logo", fin["logo"])):        # un vecteur par effet : ondulation, onde de choc, glitch, aberration
             if uname in pp:
                 pp[uname].write(np.array([[float(x) for x in v] for v in vecs], dtype="f4").tobytes())
         flash = max(0.0, 1.0 - (time.monotonic() - self.flash_t) / 0.55)

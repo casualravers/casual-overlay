@@ -554,7 +554,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
             frame_dt = (now - prev_t_lead) if frame_dt is None else frame_dt + 0.05 * ((now - prev_t_lead) - frame_dt)
         prev_t_lead = now
         hz_ = 1.0 / frame_dt if frame_dt else refresh
-        if lead_est.update(now, analyzer.audio_age_floor_ms, hz_, guard.avg, fallback_) is not None:
+        if lead_est.update(now, analyzer.audio_age_floor_ms, hz_, guard.avg, fallback_, getattr(analyzer, "detect_ms", None)) is not None:
             params["sync_lead_est"] = lead_est.value
             s.status["lead_parts"] = dict(lead_est.parts)
         analyzer.lead_s = effective_lead_ms(params) / 1000.0                                   # avance des effets sur kick (lot 4) : auto ou manuelle

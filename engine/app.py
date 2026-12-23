@@ -9,11 +9,12 @@ from core import sessionlog
 from core.automation import merge_automation
 from core.autosave import clear_autosave, recover_autosave
 from core.params import load_params
-from engine.audio import RingBuffer, find_input_device
+from engine.analysis_process import make_controller
+from engine.audio import find_input_device
 from engine.bestof import save_media
 from engine.doodle_feed import DoodleFeed
 from engine.projection import Projection, gl_main
-from engine.session import AudioController, NoDeviceManager, Session
+from engine.session import NoDeviceManager, Session
 from engine.video import FrameReader, ProducerManager, SyntheticVideoStream
 from pathlib import Path
 
@@ -68,9 +69,8 @@ def run_app(args, live, live_args, render_size: tuple[int, int], gui_loader=None
         params["logo_x"], params["logo_y"] = parse_pair(args.logo_pos, "--logo-pos", ",")
     win_size = tuple(int(v) for v in parse_pair(args.size or "1280x720", "--size", "x"))
 
-    ring = RingBuffer(1 << 21)             # ~43 s a 48 kHz : les modes Snap / Ridge (GL) lisent des photos de plusieurs secondes
     device = None if args.synthetic else find_input_device(args.audio_device, args.device)
-    audio = AudioController(ring, params["sensitivity"], args.synthetic, device)
+    audio = make_controller(params["sensitivity"], args.synthetic, device)      # dans un processus a part (#497), sinon dans le programme
     print(f"Analyse audio: {audio.name} ({audio.rate} Hz)"
           + ("" if args.synthetic else f", latence capture ~{audio.src.latency_ms:.0f} ms") + ".")
 

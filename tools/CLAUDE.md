@@ -4,6 +4,7 @@ Avant de modifier un outil, lis sa fiche :
 
 - `check_gl.py`, `build_portable.py` : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `mesure_latence.py`, `calibrer_avance.py`, `bench_kick.py`, `bench_audio.py` et `annoter_drums.py` (banc kick / snare / hat sur de la vraie musique, #493) : [docs/fonctions/synchro.md](../docs/fonctions/synchro.md)
+- `regler_detecteurs.py` (poids des detecteurs kick / snare / hat, validation sur extraits non vus, #96 et #495) : [docs/fonctions/audio.md](../docs/fonctions/audio.md)
 - `mesure_cerveau.py` (cout du panneau du cerveau), `rejoue_cerveau.py` (stabilite de l'affichage sur de la vraie musique ou un journal) : [docs/fonctions/cerveau.md](../docs/fonctions/cerveau.md)
 - `planche.py` (+ `planches/`), `fuzz_reglages.py` : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `rd_sweep.py`, `make_sto_icons.py` (vignettes de la liste « Champ » du stochastique, #229) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
