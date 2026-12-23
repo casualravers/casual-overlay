@@ -5777,6 +5777,29 @@ def check_annoter_drums() -> None:
             check(picked == 3 and len(app.marks.t["hat"]) == h - 3, "marques: selection au glisser dans le vide, puis Suppr", f"{picked} {h} {len(app.marks.t['hat'])}")
             app.undo()
             check(len(app.marks.t["hat"]) == h, "marques: Ctrl+Z rend les marques supprimees")
+            # fleches : tout un groupe se decale, ses ecarts restent (#504)
+            before = list(app.marks.t["hat"])
+            app.press(app.to_px(0.55), y["hat"])
+            app.motion(app.to_px(0.95))
+            app.release(app.to_px(0.95))
+            group = sorted(app.sel[1])
+            for _ in range(4):
+                app.nudge(an.NUDGE_S)
+            moved = sorted(app.sel[1])
+            check(len(moved) == 3 and all(abs(b - a - 0.02) < 1e-6 for a, b in zip(group, moved)) and [t for t in app.marks.t["hat"] if t not in moved] == [t for t in before if t not in group],
+                  "marques: les fleches decalent toute la selection, et elle seule", f"{group} {moved}")
+            app.undo()
+            check(app.marks.t["hat"] == before, "marques: une suite de fleches s'annule en une fois")
+            app.last_lane = "kick"
+            app.select_all()
+            kicks = list(app.marks.t["kick"])
+            app.nudge(-5.0)
+            check(app.marks.t["kick"] == kicks, "marques: un groupe qui touche le bord s'arrete sans se tasser", str(app.marks.t["kick"][:3]))
+            app.nudge(100.0)
+            end = app.marks.t["kick"]
+            check(abs(end[-1] - app.duration) < 1e-6 and len(end) == len(kicks) and abs((end[1] - end[0]) - (kicks[1] - kicks[0])) < 1e-6, "marques: Ctrl+A choisit toute la bande", str(end[-2:]))
+            app.undo()
+            check(all(root.bind(f"<{m}{k}>") for m in ("", "Shift-", "Control-") for k in ("Left", "Right")), "marques: fleches seules, avec Maj et avec Ctrl")
             # zones Voice / FX (#504)
             yv = an.WAVE_H + (an.LANES.index("voice") + 0.5) * an.LANE_H
 
@@ -5802,6 +5825,10 @@ def check_annoter_drums() -> None:
             app.erase(app.to_px(0.5), yv)
             check(app.marks.t["voice"] == [], "marques: Suppr et clic droit suppriment une zone", str(app.marks.t["voice"]))
             drag(0.2, 0.6)
+            app.select_all()
+            app.nudge(0.1)
+            check(near(app.marks.t["voice"], [(0.3, 0.7)]), "marques: les fleches decalent aussi une zone", str(app.marks.t["voice"]))
+            app.undo()
             t0 = app.to_t(300)
             app.wheel(300, 1, False)
             check(abs(app.to_t(300) - t0) < 1e-6 and app.view[1] - app.view[0] < 2.0, "marques: le zoom garde l'instant sous la souris")

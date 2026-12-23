@@ -9,6 +9,7 @@ La forme d'onde, puis une bande par instrument, avec derriere les marques l'ener
 Bandes Voice et FX : des ZONES. Glisser peint une zone (deux zones qui se touchent n'en font qu'une), glisser un bord l'ajuste, clic : choisir puis Suppr,
 clic droit : supprimer. FX = riser, souffle, zap, sirene, son organique ; rien a preciser.
   Espace : lecture / pause    clic sur la forme d'onde : aller la    molette : zoom    Maj + molette, PgUp / PgDn : defiler
+  Fleches gauche / droite : deplacer toute la selection de 5 ms (Maj : 1 ms, Ctrl : 20 ms)    Ctrl+A : tout choisir dans la derniere bande cliquee
   Ctrl+Z : annuler            Ctrl+S : enregistrer
 « Save as checked » enregistre avec `source: corrige` : la reference devient une preuve pour `bench_audio.py`. « Save draft » garde le travail sans le dire fini.
 """
@@ -37,6 +38,7 @@ CLICK_HZ = {"kick": 700.0, "snare": 1400.0, "hat": 2800.0}      # le clic de con
 LANES = ba.INSTRUMENTS + ba.ZONES
 WAVE_H, LANE_H = 96, 78
 HEIGHT = WAVE_H + LANE_H * len(LANES)
+NUDGE_S = 0.005                         # pas des fleches ; Maj : 1 ms, Ctrl : 20 ms
 ZONE_MIN_S = 0.05                       # plus court : un geste rate, pas une zone
 GRAB_PX = 6                             # distance de prise d'une marque
 MIN_VIEW_S = 0.4
@@ -87,6 +89,18 @@ class Marks:
     def move(self, inst: str, old: float, new: float) -> float:
         self.remove(inst, [old])
         return self.add(inst, new)
+
+    def shift(self, lane: str, items, dt: float, end: float) -> set:
+        """Decale `items` (marques ou zones) de `dt` sans sortir de [0, end] : le groupe garde ses ecarts. Rend les marques deplacees."""
+        zone, items = lane in ba.ZONES, set(items)
+        if not items:
+            return items
+        lo, hi = min(q[0] if zone else q for q in items), max(q[1] if zone else q for q in items)
+        dt = min(max(dt, -lo), end - hi)
+        new = {(a + dt, b + dt) for a, b in items} if zone else {t + dt for t in items}
+        self.t[lane] = sorted({q for q in self.t[lane] if q not in items} | new)
+        self.dirty = self.dirty or dt != 0.0
+        return new
 
     def paint(self, zone: str, a: float, b: float) -> None:
         self.t[zone] = ba.merge_zones([*self.t[zone], (min(a, b), max(a, b))])
@@ -202,6 +216,8 @@ class App:
         self.view = [0.0, 1.0]
         self.sel: tuple[str, set] | None = None
         self.drag: dict | None = None
+        self.last_lane = ba.INSTRUMENTS[0]      # bande visee par Ctrl+A
+        self._nudged: tuple | None = None       # selection laissee par la derniere fleche : tant que c'est elle, une seule annulation
         root.title("Drum marks")
         root.configure(bg=T.BG)
         root.protocol("WM_DELETE_WINDOW", self.quit)
@@ -239,7 +255,7 @@ class App:
             self.over.bind(ev, lambda e: self.center(e.x / max(self.over.winfo_width(), 1) * self.duration))
         self.message = tk.Label(root, bg=T.BG, fg=T.MUTED, font=T.FONT_SMALL, anchor="w",
                                 text="Clic : ajouter   Glisser : deplacer   Clic droit : supprimer   Glisser dans le vide puis Suppr : supprimer plusieurs   "
-                                     "Espace : lecture   Molette : zoom   Voice / FX : glisser = zone")
+                                     "Espace : lecture   Molette : zoom   Voice / FX : glisser = zone   Fleches : decaler la selection")
         self.message.pack(fill="x", padx=10, pady=(4, 10))
         c = self.canvas
         c.bind("<Configure>", lambda _e: self.redraw())
@@ -250,6 +266,10 @@ class App:
         c.bind("<MouseWheel>", lambda e: self.wheel(e.x, 1 if e.delta > 0 else -1, bool(e.state & 0x1)))
         root.bind("<space>", lambda _e: self.toggle_play())
         root.bind("<Delete>", lambda _e: self.delete_selection())
+        for key, way in (("Left", -1), ("Right", 1)):
+            for mod, k in (("", 1.0), ("Shift-", 0.2), ("Control-", 4.0)):
+                root.bind(f"<{mod}{key}>", lambda _e, d=way * k * NUDGE_S: self.nudge(d))
+        root.bind("<Control-a>", lambda _e: self.select_all())
         root.bind("<Control-z>", lambda _e: self.undo())
         root.bind("<Control-s>", lambda _e: self.save())
         root.bind("<Prior>", lambda _e: self.pan(-0.8))
@@ -404,6 +424,7 @@ class App:
         if inst is None:
             self.player.pos = t * self.rate
             return
+        self.last_lane = inst
         zone = inst in ba.ZONES
         self.drag = {"inst": inst, "px": px, "mark": None if zone else self.marks.nearest(inst, t, self.grab_s()), "moved": False, "exact": exact, "end": px,
                      "edge": self.marks.edge_at(inst, t, self.grab_s()) if zone else None}
@@ -485,6 +506,20 @@ class App:
             self.sel = None
             self.refresh_audio()
             self.redraw()
+
+    def select_all(self) -> None:
+        self.sel = (self.last_lane, set(self.marks.t[self.last_lane]))
+        self.redraw()
+
+    def nudge(self, dt: float) -> None:
+        """Decale la selection. Une suite de fleches sur la meme selection est UNE seule annulation."""
+        if not self.sel or not self.sel[1] or self.drag is not None:
+            return
+        if self._nudged is None or self._nudged is not self.sel:
+            self.marks.snapshot()
+        self.sel = self._nudged = (self.sel[0], self.marks.shift(*self.sel, dt, self.duration))
+        self.refresh_audio()
+        self.redraw()
 
     def undo(self) -> None:
         if self.marks.undo():
