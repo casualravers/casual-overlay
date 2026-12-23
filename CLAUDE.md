@@ -67,6 +67,7 @@ engine/          moteur sans rendu GL (importe core/ et les dependances facultat
   window         fenetre glfw, choix du moniteur, plein ecran
   render         Renderer (passes GL), noise, texte / logo, PerfGuard
   session        Session (etat partage GL / GUI / fils), AudioController, NoDeviceManager
+  analysis_process  capture + analyse du son dans un processus a part, etat en memoire partagee (#497, voir docs/fonctions/audio.md)
   preview        apercu d'une scene : capture reduite (JPEG) de la fenetre de rendu
   native_modes   Snap (pencil, simple, rekordbox) et Ridge dessines en GL : analyse d'audio2wave + shaders `mode_*.frag`, `NativeModeSource`, `ModeGL`
   doodle_feed    fil de recuperation des doodles (urllib + Pillow), file Session.doodle_queue

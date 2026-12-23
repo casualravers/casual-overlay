@@ -5916,6 +5916,102 @@ def check_fond_details() -> None:
         check(int(np.abs(shot(beat=1.0, since_beat=0.0, snare=1.0, hat=1.0, hits=2) - zero).max()) == 0, f"fond {name}: reaction a 0, aucune reaction")
 
 
+def check_analyse_processus() -> None:
+    """#497 : l'analyse dans un processus a part (memoire partagee, gel du programme, relance, repli, fermeture)."""
+    print("Analyse du son dans un processus a part")
+    import ctypes
+    import threading
+    import time
+    from engine import analysis_process as ap
+    from engine.session import AudioController
+    # boite a lettres : un ecrivain et un lecteur qui se bousculent, jamais un message melange
+    raw = bytearray(1 << 14)
+    box, got, halt = ap.Mailbox(raw, len(raw)), [], threading.Event()
+
+    def spam():
+        k = 0
+        while not halt.is_set():
+            k += 1
+            box.write({"k": k, "same": [k] * (k % 300)})
+    th = threading.Thread(target=spam)
+    pace = sys.getswitchinterval()
+    sys.setswitchinterval(1e-5)                                # les deux fils se coupent la parole au milieu d'une copie
+    th.start()
+    n, t0 = 0, time.monotonic()
+    while time.monotonic() - t0 < 0.5:
+        r = box.read(n)
+        if r is not None:
+            n, d = r
+            got.append(d["k"] if all(v == d["k"] for v in d["same"]) and len(d["same"]) == d["k"] % 300 else -1)
+    halt.set()
+    th.join()
+    sys.setswitchinterval(pace)
+    check(len(got) > 20 and -1 not in got and got == sorted(got), "memoire partagee: une lecture pendant une ecriture n'est jamais incoherente", str(len(got)))
+    buf = bytearray(ap.SharedRing.bytes_for(1024, 2))
+    ring = ap.SharedRing(buf, 1024, 2)
+    ring.write(np.arange(1500 * 2, dtype=np.float32).reshape(1500, 2)[:900], 5.0)
+    ring.write(np.arange(1500 * 2, dtype=np.float32).reshape(1500, 2)[900:], 6.0)
+    view = ap.SharedRing(buf, 1024, 2)
+    check(view.stamp() == (1500, 6.0) and view.latest(3)[:, 0].tolist() == [2994.0, 2996.0, 2998.0] and view.latest(1000)[0, 0] == 1000.0, "memoire partagee: le son se relit par-dessus la boucle")
+
+    msgs: list = []
+    ctl = ap.RemoteController(1.0, True, None, on_message=msgs.append)
+    try:
+        ctl.start()
+        an = ctl.analyzer
+        time.sleep(6.0)
+        an.extractor.sensitivity = 1.25
+        st = an.latest()
+        check(st["beats"] >= 8 and st["bass"] >= 0.0 and an.rhythm.bpm is not None and abs(an.rhythm.bpm - 120.0) < 2.0 and ctl.ring.total > 48000 * 4,
+              "processus: kicks, BPM et son brut arrivent", f"{st['beats']} kicks, {an.rhythm.bpm} BPM")
+        an.rhythm.grid.set_one(time.monotonic(), 120.0)
+        time.sleep(0.4)
+        an.pull()
+        check(an.rhythm.grid.origin == "manuel" and an.latest()["beat_index"] is not None, "processus: l'appui Temps 1 arrive a l'analyse", str(an.rhythm.grid.origin))
+        b0 = an.latest()["beats"]
+        if os.name == "nt":
+            ctypes.PyDLL("kernel32").Sleep(1500)               # PyDLL garde le verrou Python : tout ce programme est gele 1,5 s
+        else:
+            time.sleep(1.5)
+        st = an.latest()
+        kicks = [t for name, t in an.marks if name == "kick"]
+        gaps = np.diff(kicks)
+        check(st["beats"] - b0 == 3 and len(kicks) >= 6 and float(np.abs(gaps - 0.5).max()) < 0.04, "processus: verrou Python tenu 1,5 s, aucun kick perdu ni mal date",
+              f"+{st['beats'] - b0} ; ecarts {[round(float(g), 3) for g in gaps]}")
+        beats, pid, t0 = an.beats, ctl.proc.pid, time.monotonic()
+        ctl.proc.kill()
+        while (ctl.proc.pid == pid or not ctl._ready.is_set()) and time.monotonic() - t0 < 8.0:
+            an.latest()
+            time.sleep(0.02)
+        back = time.monotonic() - t0
+        time.sleep(1.5)
+        check(back < 3.0 and ctl.relaunches == 1 and an.latest()["beats"] > beats and an.rhythm.grid.origin == "manuel" and any("relance" in m for m in msgs),
+              "processus: mort, il est relance et les comptes continuent", f"{back:.1f} s, {beats} -> {an.beats}, {msgs}")
+        try:
+            ctl.switch(99999)
+            refused = False
+        except RuntimeError:
+            refused = True
+        check(refused and ctl.proc.poll() is None, "processus: une entree refusee le dit, l'analyse continue")
+    finally:
+        proc = ctl.proc
+        ctl.stop()
+    check(proc.poll() is not None and ctl.ring.latest(16).shape == (16,), "processus: fermeture propre, aucun orphelin")
+    keep = ap.READY_TIMEOUT_S, ap.RemoteController._spawn
+    try:
+        def broken(self):
+            raise OSError("pas de processus")
+        ap.RemoteController._spawn = broken
+        real = ap.AudioController
+        ap.AudioController = lambda *a, **k: ("dans le programme", a[1:])
+        check(ap.make_controller(1.0, False, 3)[0] == "dans le programme", "processus: impossible a lancer, l'analyse reste dans le programme")
+    finally:
+        ap.AudioController = real
+        ap.READY_TIMEOUT_S, ap.RemoteController._spawn = keep
+    syn = ap.make_controller(1.0, True)
+    check(type(syn) is AudioController, "processus: en synthetique l'analyse reste dans le programme")
+
+
 def check_input_quality() -> None:
     """#496 : cable, salle ou telephone, reconnus sans reglage ; une cassure n'est pas un telephone ; les sources basses ne sont jamais muettes."""
     print("Qualite de l'entree (cable, salle, telephone)")
@@ -23972,7 +24068,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23986,7 +24082,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_fond_details", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",

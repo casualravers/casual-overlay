@@ -28,7 +28,7 @@ class AudioController:
     GUARD_EVERY_S = 1.0
 
     def __init__(self, ring: RingBuffer, sensitivity: float, synthetic: bool, device=None, *, input_factory=SoundDeviceInput,
-                 block: int | None = None, on_message=None):
+                 block: int | None = None, on_message=None, analyzer_factory=AudioAnalyzer):
         self.ring = ring
         self.synthetic = synthetic
         self.device = device
@@ -46,7 +46,7 @@ class AudioController:
             self.src = self._factory(device, ring, blocksize=self.block)
             self.rate = self.src.rate
             self.name = self.src.name
-        self.analyzer = AudioAnalyzer(ring, FeatureExtractor(self.rate, sensitivity=sensitivity))
+        self.analyzer = analyzer_factory(ring, FeatureExtractor(self.rate, sensitivity=sensitivity))
 
     def start(self) -> None:
         self.analyzer.start()

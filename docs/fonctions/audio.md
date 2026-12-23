@@ -134,6 +134,21 @@ Un maximum local de la hausse du spectre est un **candidat** ; il recoit un scor
 
 **L'objectif de #96 n'est pas atteint** sur la vraie musique : il manque surtout des extraits varies. Synthetique : F1 0,96, datation mediane 21 ms (11 a 24 selon le morceau ; objectif 15).
 
+### Analyse dans un processus a part (#497 ; `engine/analysis_process.py`)
+
+Un gel de l'interface ou du rendu gardait le verrou Python : l'analyse attendait. Mesure (kick a 120 BPM, verrou tenu 3 s) : dans le programme 2 kicks vus sur 6, dans le processus 6 sur 6.
+- **Principe** : un fils sans GL ni interface fait tourner l'`AudioController` habituel et publie son etat en memoire partagee a chaque bloc. Le programme lit le dernier etat sans attendre
+  (`RemoteAnalyzer.latest()`, meme interface qu'`AudioAnalyzer`) : le rendu, la GUI, Snap / Ridge / Sphere, le cerveau et l'enregistrement n'ont pas change.
+- **`Mailbox`** : deux cases, un numero et une somme de controle ; le dernier message gagne. **`SharedRing`** : le son brut (mono 43 s, stereo 5 s pour l'ecoute de secours de l'enregistrement).
+- **Reglages et appuis « Temps 1 »** : programme -> fils par une boite a lettres ; chaque appui a un numero, acquitte (sinon l'etat d'avant effacerait la grille qu'on vient de poser).
+- **Panne** : mort ou sans battement depuis 1,5 s, il est relance en ~1 s, avec un message ; compteurs de kicks et grille continuent. Entree debranchee : nouvel essai toutes les 3 s.
+  Le battement est en memoire partagee : un gel du PROGRAMME ne fait pas croire a un gel du fils.
+- **Repli** : si le fils ne demarre pas, tout tourne dans le programme comme avant (journal de session). `CASUAL_AUDIO_INTERNE=1` force ce repli. En synthetique : dans le programme.
+- **Cout** : demarrage +0,9 s ; une lecture ajoute 0 a 11 ms (attente du bloc suivant), `latest()` ~0,5 ms de plus.
+- Pieges : ajouter un attribut lu par le programme = l'ajouter a `PublishingAnalyzer.export` ET a `RemoteAnalyzer._apply` ; un reglage ecrit par la boucle de rendu = `push` ET `_controls`.
+  Le fils importe `engine/` avec `CASUAL_SANS_IMAGE=1` (`engine/deps.py` : ni glfw, ni moderngl, ni Pillow).
+- Un gel du rendu lui-meme n'est pas corrige. Test : `check_analyse_processus`. **Non verifie** : une vraie carte son pendant une longue session, le Python du dossier portable.
+
 ### Effets nets : chaque attaque se voit (#498 ; `core/audio_layers.py`, `post.frag`)
 
 Remplace les valeurs citees plus bas pour les enveloppes et le tableau auto. Toutes les scenes y passent (decision de l'utilisateur) : aucun reglage renomme, pas d'ancien rendu garde.
