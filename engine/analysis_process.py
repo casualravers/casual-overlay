@@ -292,7 +292,7 @@ class PublishingAnalyzer(AudioAnalyzer):
                 "t_beat": self.t_beat, "t_edge": self.t_edge, "force": self.force, "beats": self.beats, "hits": self.hits,
                 "phase": self.phase.snapshot(), "grid_beat": self.grid_beat, "ages": [self.audio_age_ms, self.audio_age_floor_ms],
                 "pulse_info": self.pulse_info, "pulse_wall": self._pulse_wall, "pulse_usable": self._pulse_usable, "phrase_pos": self.phrase_pos,
-                "grid_info": self._grid_info, "quality": self.extractor.quality.snapshot(), "attack_age": self.extractor.attack_age,
+                "grid_info": self._grid_info, "quality": self.extractor.quality.snapshot(), "attack_age": self.extractor.attack_age, "detect_ms": self.detect_ms,
                 "rhythm": {"bpm": r.bpm, "confidence": r.confidence, "state": r.state, "drops": r.drops, "builds": r.builds, "beat_index": r.beat_index,
                            "_last_kick": r._last_kick},
                 "grid": [g.anchor, g.period, g.origin], "ack": self._ack,
@@ -492,7 +492,7 @@ class RemoteAnalyzer(AudioAnalyzer):
         self.grid_beat, self.phrase_pos = d["grid_beat"], d["phrase_pos"]
         self.audio_age_ms, self.audio_age_floor_ms = d["ages"]
         self.pulse_info, self._pulse_wall, self._pulse_usable, self._grid_info = d["pulse_info"], d["pulse_wall"], d["pulse_usable"], d["grid_info"]
-        self._quality, self.extractor.attack_age, self.extractor.rate = d["quality"], d["attack_age"], d["rate"]
+        self._quality, self.extractor.attack_age, self.extractor.rate, self.detect_ms = d["quality"], d["attack_age"], d["rate"], d["detect_ms"]
         r = self._rhythm
         for k, v in d["rhythm"].items():
             setattr(r, k, v)

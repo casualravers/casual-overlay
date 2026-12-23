@@ -8094,6 +8094,31 @@ def check_lead_auto() -> None:
           "estimation: sans horodatage du pilote, la latence annoncee par la carte son")
     check(lat.estimate(capture_ms=900.0, refresh_hz=0.0, gpu_ms=500.0)["total"] == lat.MAX_MS and lat.estimate(0, 60, 0)["total"] >= 0,
           "estimation: bornee (0..200 ms), un ecran sans frequence connue compte 60 Hz")
+    # --- detection MESUREE par l'analyse (#500) : mediane des derniers kicks + constante, la valeur du banc tant qu'il n'y en a pas
+    check(lat.estimate(22.0, 60.0, 6.0, detect_ms=31.0)["detection"] == 31.0 and lat.estimate(22.0, 60.0, 6.0, detect_ms=None)["detection"] == lat.DETECT_MS,
+          "estimation: le retard de detection mesure remplace celui du banc")
+    check(lat.detect_ms([]) is None and lat.detect_ms([0.010] * 3) is None and lat.detect_ms([0.008, 0.010, 0.012, 0.010, 0.200]) == 10.0 + lat.DETECT_EXTRA_MS,
+          "estimation: detection = mediane des derniers kicks + constante, un kick isole ne compte pas")
+    # --- sur de la musique : l'instant predit tombe sur l'attaque, au groove comme au pic
+    import bench_audio as ba
+    from engine import audio as au
+    x, tr = ba.song(150, 24.0, True)
+    sig = ba.degrade(x, 48000, "cable")
+    for name in ("groove", "peak"):
+        an = au.AudioAnalyzer(au.RingBuffer(1 << 17), au.FeatureExtractor(48000))
+        an.lead_s, fires, seen, forced = 0.08, [], 0, an.phase.update
+        an.phase.update = lambda *a, _f=forced, _p=an.phase, _n=name, **k: (_f(*a, **k), setattr(_p, "phase", _n))
+        for i in range(0, len(sig) - 512, 512):
+            t = (i + 512) / 48000
+            an.ring.write(sig[i:i + 512], t)
+            an._analyze(an.ring.total, 48000, t)
+            if an.beats != seen:
+                seen = an.beats
+                fires.append(t)
+        kicks = np.array(tr["kick"])
+        err = [float(np.abs(kicks - (f + 0.08 - an.detect_ms / 1000.0)).min()) * 1000.0 for f in fires if f > 10.0]
+        check(an.gate.predicted > 20 and float(np.median(err)) <= 15.0, f"avance ({name}): les kicks sont predits, a 15 ms median au plus de l'attaque reelle",
+              f"{an.gate.predicted} predits, {float(np.median(err)):.1f} ms, detection {an.detect_ms:.0f} ms")
     # --- lissage : valeur arrondie a 5 ms, mise a jour au plus une fois par seconde, ne tremble pas
     est = lat.LeadEstimator()
     check(est.value is None and est.parts is None, "estimateur: rien avant la premiere mesure")

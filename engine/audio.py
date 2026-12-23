@@ -13,6 +13,7 @@ from collections import deque
 
 from core.audio_layers import END_GRIDS, PHRASE_BEATS, PULSE_GRIDS, cycle_end, decay_s
 from core.inputquality import InputQuality
+from core.latency import detect_ms
 from core.onset import FastAttack, KickClassifier, OnsetDetector, WideRise
 from core.phase import PhaseTracker
 from core.pulse import LeadGate, PulseClock
@@ -720,6 +721,8 @@ class AudioAnalyzer:
         self.phase = PhaseTracker()             # phases du morceau (silence, ambiance, groove, montee, cassure, pic), nourries ici elles aussi
         self.pulse = PulseClock()               # horloge de pulsation calee sur les kicks reels (lot 4 : declenchement en avance)
         self.gate = LeadGate()
+        self._kick_ages: deque = deque(maxlen=16)
+        self.detect_ms: float | None = None     # retard de detection mesure sur les derniers kicks (Avance automatique, #500)
         self._pulse_last_k: dict = {}           # nom de grille -> dernier indice d'evenement vu (voir `_pulse_events`)
         self._pulse_wall: dict = {}             # nom de grille -> instant (monotonic) du dernier evenement
         self._pulse_usable = False
@@ -785,6 +788,9 @@ class AudioAnalyzer:
         window = self.ring.latest(self.extractor.win_size)
         levels, beat = self.extractor.process(window, dt, now)
         edges = {name: bool(levels.pop("edge_" + name, False)) for name in EDGES}
+        if beat and "kick" in getattr(self.extractor, "attack_age", ()):
+            self._kick_ages.append(self.extractor.attack_age["kick"])
+            self.detect_ms = detect_ms(self._kick_ages)
         fire = beat                                                  # l'effet Â« sur kick Â» part : a la detection, ou en avance (voir core/pulse.py)
         try:
             t_audio = self._audio_time(total, rate, now, dt)         # BPM, grille et phases : kicks dates dans le son, sans la gigue du fil
@@ -900,7 +906,7 @@ class AudioAnalyzer:
         """Pulsation et avance : alimente l'horloge (kicks reels) et dit si l'effet Â« sur kick Â» part maintenant. Avance 0 : exactement la detection."""
         rhythm = self.rhythm
         self.pulse.update(t_audio, beat, rhythm.bpm)
-        allowed = rhythm.state == "idle" and getattr(self.phase, "phase", "groove") in ("groove", "pic")      # montee, cassure, drop : reactif
+        allowed = rhythm.state == "idle" and getattr(self.phase, "phase", "groove") in ("groove", "peak")      # montee, cassure, drop : reactif
         fire = self.gate.step(t_audio, self.pulse, beat, max(float(self.lead_s), 0.0), allowed)
         self._pulse_events(t_audio, min(max(float(self.lead_s), 0.0), 0.6 * self.pulse.period))
         self.pulse_info = {"state": self.pulse.state, "confidence": round(self.pulse.confidence, 2), "phase": self.pulse.phase(t_audio), "wall": time.monotonic(),
