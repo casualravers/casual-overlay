@@ -84,6 +84,26 @@ Chaque chose qui reagit au son (une LIGNE : ondulation du fond, pulsation du log
 - Livraison en 3 PR : (1) modele + effets shader ; (2) onglet Routage + pastilles ; (3) les autres lignes ; puis les corrections du retour de test. **Non verifie** : ressenti sur de la vraie musique au videoprojecteur.
 `check_gl.py` : `check_routage` (pur : table, reglages, resolution, retard, auto, lie), `check_routage_rendu` (pixels).
 
+### Analyse multi-resolution (#494 ; `engine/spectral.py`, `FeatureExtractor._fast_levels`)
+
+Avant, une seule fenetre de 2048 echantillons (43 ms) lisait tout : deux doubles-croches a 150 BPM se confondaient. `SpectralBank` avance au pas de **128 echantillons** (2,7 ms) quelle que soit la taille du bloc, avec une fenetre par registre qui FINIT au pas (pas de son futur) : 256 pour les aigus, 512 pour les mediums, 1024 et 2048 pour les graves.
+- **Enveloppes** (`FAST_BANDS` : fenetres, attaque, relachement) : `bass`, `mid`, `high`, `bands` et `band_rise` en viennent, memes noms, meme echelle 0..1. Le relachement se regle par registre : 180 a 250 ms dans les graves (une basse tenue ne scintille pas), 35 a 45 ms dans les aigus.
+- **`mid` lit 150-400 Hz sur 2048** : sur 512 echantillons, un sinus de 60 Hz deborde jusqu'a 250 Hz et allumait les mediums.
+- **Seuil de silence** par fenetre : un bruit etale pese `racine(2048 / fenetre)` de plus dans une fenetre courte.
+- **Rien de perdu entre deux images** : `latest()` rend, pour ces enveloppes, le maximum depuis la derniere lecture **du meme fil** ; le rendu et la fenetre de reglages ne se volent pas leurs attaques.
+- **Inchanges** (fenetre de 2048) : `raw_*` (les phases du morceau en dependent) et `flux` (tempo).
+- `CASUAL_AUDIO_ANCIEN=1` : l'analyse d'avant, pour comparer au banc seulement ; a retirer apres validation.
+
+| Mesure (banc, cable) | Avant | Maintenant |
+|---|---|---|
+| hat : 50 % du pic / retombee a 30 % | 19 / 109 ms | 8 / 54 ms |
+| snare : 50 % du pic / retombee a 30 % | 25 / 339 ms | 8 / 91 ms |
+| kick : 50 % du pic | 35 ms | 21 ms |
+| contraste a 150 BPM, `high` | 0,25 | 0,87 |
+| cout, part d'un coeur | 2,4 % | 6,3 % |
+
+**Piege du banc** : `_ramp` partait de la premiere valeur APRES l'attaque et ecartait donc les attaques vues des le premier bloc ; il part maintenant de la derniere valeur d'avant. `check_gl.py` : `check_multiresolution`.
+
 ### Audio (FeatureExtractor, fonctions pures, testables sans fil ni temps reel)
 
 Fenetre 2048 + Hann, `rfft`, bandes basses 20-150 Hz / mediums 150-2000 / aigus 2000-10000 +

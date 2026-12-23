@@ -18,6 +18,7 @@ from core.pulse import LeadGate, PulseClock
 from core.rhythm import Rhythm
 from engine.audio_capture import capture_age        # noqa: F401 (la capture du son de l'enregistrement, dans un processus a part, date ses blocs de la meme facon)
 from engine.deps import np, sd
+from engine.spectral import SpectralBank
 
 
 # --- Analyse audio -----------------------------------------------------------------
@@ -104,7 +105,17 @@ HIT_DECAY_TAU_S = 0.12       # decroissance de l'enveloppe des frappes (plus viv
 # seulement l'impact. Les graves ont un relachement long (une basse tenue), les aigus un relachement court (un charley ne traine pas).
 BANDS8 = (("sub", 20.0, 60.0, 0.012, 0.30), ("grave", 60.0, 150.0, 0.012, 0.25), ("corps", 150.0, 400.0, 0.010, 0.20), ("bas-med", 400.0, 1000.0, 0.010, 0.18),
           ("med", 1000.0, 2500.0, 0.008, 0.15), ("presence", 2500.0, 5000.0, 0.006, 0.12), ("brillance", 5000.0, 8000.0, 0.005, 0.10), ("air", 8000.0, 12000.0, 0.004, 0.08))
+# Analyse multi-resolution (#494) : bande -> fenetres et frequences (engine.spectral), attaque, relachement en s. Le relachement se regle par registre :
+# court partout, une basse tenue scintillerait ; long partout, deux doubles-croches se confondraient (100 ms entre deux a 150 BPM).
+FAST_BANDS = {"bass": (((1024, 20.0, 150.0),), 0.006, 0.18), "mid": (((2048, 150.0, 400.0), (512, 400.0, 2000.0)), 0.004, 0.12),
+              "high": (((256, 2000.0, 10000.0),), 0.0015, 0.040),
+              "sub": (((2048, 20.0, 60.0),), 0.010, 0.25), "grave": (((1024, 60.0, 150.0),), 0.006, 0.18), "corps": (((1024, 150.0, 400.0),), 0.005, 0.14),
+              "bas-med": (((512, 400.0, 1000.0),), 0.003, 0.11), "med": (((512, 1000.0, 2500.0),), 0.003, 0.08), "presence": (((256, 2500.0, 5000.0),), 0.0015, 0.045),
+              "brillance": (((256, 5000.0, 8000.0),), 0.0015, 0.040), "air": (((256, 8000.0, 12000.0),), 0.0015, 0.035)}
+HOLD_KEYS = ("bass", "mid", "high")       # enveloppes breves : `latest()` rend leur maximum depuis la derniere image lue (et celui des bandes)
+READER_FORGET_S = 5.0                     # un lecteur de `latest()` qui ne lit plus est oublie
 BANDS8_GATE = 0.0005              # sous cette amplitude de bin : silence (comme BAND_GATE)
+RISE_FLOOR = 0.1                  # ondulation d'une basse tenue dans une fenetre courte : ce n'est pas une montee
 RISE_MAX = 10.0                   # derivee publiee (unites d'enveloppe par seconde), plafonnee
 PULSE_USABLE = 0.30               # confiance minimale de l'horloge pour que les grilles de pulsation emettent des evenements
 EDGES = ("hit", "bg", "logo", "snare")     # attaques suivies : frappes aigues, kick de la couche fond, kick de la couche logo, caisse claire (#164)
@@ -155,6 +166,13 @@ class FeatureExtractor:
         self.flux_slice = slice(int(fidx[0]), int(fidx[-1]) + 1)
         self._prev_logmag = None
         self._wide = 0.0
+        # `CASUAL_AUDIO_ANCIEN=1` : l'analyse d'avant #494 (une fenetre de 43 ms pour tout), seulement pour comparer au banc
+        self.legacy = os.environ.get("CASUAL_AUDIO_ANCIEN", "").strip() == "1"
+        self.bank = SpectralBank(rate, {n: b[0] for n, b in FAST_BANDS.items()})
+        self._fast_peak = {n: 0.0 for n in FAST_BANDS}
+        self._fast_env = {n: 0.0 for n in FAST_BANDS}
+        # un bruit etale pese plus dans une fenetre courte (moins de bins) : le seuil de silence suit
+        self._fast_gate = {n: BANDS8_GATE * math.sqrt(2048.0 / min(p[0] for p in b[0])) for n, b in FAST_BANDS.items()}
         self.peak = {k: 0.0 for k in (*BANDS, "rms")}
         self.smooth = {k: 0.0 for k in (*BANDS, "rms")}
         self.baseline: float | None = None
@@ -206,6 +224,10 @@ class FeatureExtractor:
             levels[name] = self.smooth[name]
 
         fast = self._fast_attack(samples, dt, now)
+        if not self.legacy:
+            new = min(int(round(dt * self.rate)), len(samples))
+            self._steps = self.bank.push(samples[len(samples) - new:])
+            self._fast_levels(levels, self._steps, dt)
         bands, rises = [], []
         for i, (sl, (_n, _lo, _hi, att, rel)) in enumerate(zip(self.b8_slices, BANDS8)):
             e = float(math.sqrt(float(np.mean(mag[sl] ** 2)))) if sl.stop > sl.start else 0.0
@@ -216,7 +238,8 @@ class FeatureExtractor:
             self.b8_smooth[i] += (n - prev) * _coef(dt, att if n > prev else rel)
             bands.append(self.b8_smooth[i])
             rises.append(min(max((self.b8_smooth[i] - prev) / dt, 0.0), RISE_MAX) if dt > 0 else 0.0)
-        levels["bands"], levels["band_rise"] = bands, rises            # enveloppes continues par bande et leur montee (voir core.audio_layers.BAND_SOURCES)
+        if self.legacy:
+            levels["bands"], levels["band_rise"] = bands, rises            # enveloppes continues par bande et leur montee (voir core.audio_layers.BAND_SOURCES)
         beat = self._detect_kick(raw["bass"], dt, now, fast)
         spec = mag[self._att].copy()
         self._snare = False
@@ -235,6 +258,30 @@ class FeatureExtractor:
         levels["raw_bass"] = raw["bass"]
         levels["raw_mid"], levels["raw_high"], levels["raw_rms"] = raw["mid"], raw["high"], raw["rms"]       # bruts (hors auto-gain) pour les phases du morceau
         return levels, beat
+
+    def _fast_levels(self, levels: dict, steps: tuple, dt: float) -> None:
+        """Enveloppes par registre, avancees pas par pas (2,7 ms) : remplace bass / mid / high, `bands` et `band_rise`. `peaks` = leur maximum dans ce
+        bloc : une attaque breve tombee entre deux lectures n'est jamais perdue (voir `AudioAnalyzer.latest`)."""
+        m, _regs, power, _ages = steps
+        h = self.bank.hop / self.rate
+        decay = 0.5 ** (h / PEAK_HALF_LIFE_S)
+        top_env, rise = {}, {}
+        for name, (_parts, att, rel) in FAST_BANDS.items():
+            gate, peak, env = self._fast_gate[name], self._fast_peak[name], self._fast_env[name]
+            up, down, start, best = _coef(h, att), _coef(h, rel), env, 0.0
+            for e in power[name].tolist():
+                peak = max(e, peak * decay)
+                n = min(max((e - gate) / (max(peak, gate * 6.0) - gate), 0.0), 1.0)
+                env += (n - env) * (up if n > env else down)
+                best = max(best, env)
+            self._fast_peak[name], self._fast_env[name] = peak, env
+            top_env[name], rise[name] = max(best, env), min(max((env - start) / dt - RISE_FLOOR, 0.0), RISE_MAX) if dt > 0 else 0.0
+        for name in HOLD_KEYS:
+            levels[name] = self._fast_env[name]
+        names = [b[0] for b in BANDS8]
+        levels["bands"] = [self._fast_env[n] for n in names]
+        levels["band_rise"] = [rise[n] for n in names]
+        levels["peaks"] = {**{n: top_env[n] for n in HOLD_KEYS}, "bands": [top_env[n] for n in names]}
 
     def _classify(self, candidate: bool, spec, now: float) -> bool:
         """Attaque detectee -> kick ou pas. Tant que le morceau n'a pas deux familles de sons nettes, la detection part tout de suite (comme avant) et
@@ -591,6 +638,7 @@ class AudioAnalyzer:
         self.extractor = extractor
         self.lock = threading.Lock()
         self.levels = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "raw_bass": 0.0}
+        self._holds: dict[int, list] = {}       # fil lecteur -> [maxima depuis sa derniere lecture, instant de cette lecture]
         self.t_beat: float | None = None
         self.t_edge: dict[str, float | None] = {name: None for name in EDGES}
         self.hits = 0                           # frappes aigues comptees (le strobe auto compte les nouvelles)
@@ -687,8 +735,13 @@ class AudioAnalyzer:
             for name in ("bg", "logo"):
                 if abs(self.extractor.layer_sens.get(name, 1.0) - 1.0) < 1e-6:
                     edges[name] = fire
+        peaks = levels.pop("peaks", None)
         with self.lock:
             self.levels = levels
+            if peaks is not None:
+                for hold in self._holds.values():
+                    old = hold[0]
+                    hold[0] = peaks if old is None else {k: ([max(a, b) for a, b in zip(v, old[k])] if k == "bands" else max(v, old[k])) for k, v in peaks.items()}
             for name, hit in edges.items():
                 if hit:
                     self.t_edge[name] = now
@@ -789,9 +842,22 @@ class AudioAnalyzer:
         pos, at, period = info
         return pos + min(max(wall - at, 0.0), 0.5) / max(period, 1e-3)
 
+    def _held(self, state: dict, wall: float) -> None:
+        """Remplace les enveloppes breves par leur maximum depuis la derniere lecture DE CE FIL (le rendu et la fenetre de reglages lisent chacun a leur
+        cadence : l'un ne vide pas le maximum de l'autre). Sous verrou."""
+        me = threading.get_ident()
+        hold = self._holds.get(me)
+        if hold is not None and hold[0] is not None:
+            for k, v in hold[0].items():
+                state[k] = [max(a, b) for a, b in zip(v, state.get(k) or v)] if k == "bands" else max(v, state.get(k, 0.0))
+        self._holds[me] = [None, wall]
+        if len(self._holds) > 2:
+            self._holds = {k: h for k, h in self._holds.items() if wall - h[1] < READER_FORGET_S}
+
     def latest(self) -> dict:
         with self.lock:
             state = dict(self.levels)
+            self._held(state, time.monotonic())
             t_beat = self.t_beat
             t_edge = dict(self.t_edge)
             state["beats"] = self.beats

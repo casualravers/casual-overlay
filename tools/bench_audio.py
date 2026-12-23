@@ -130,13 +130,16 @@ def totals(rows: list[dict]) -> dict:
 
 
 def _ramp(T, env, events, level: float) -> float | None:
-    """Temps moyen (ms) pour que l'enveloppe parcoure `level` de sa montee apres chaque attaque (isolee)."""
+    """Temps moyen (ms) pour que l'enveloppe parcoure `level` de sa montee apres chaque attaque (isolee). Le depart est la derniere valeur d'AVANT
+    l'attaque : partir de la premiere valeur d'apres ecartait les attaques deja vues par ce bloc, donc les plus rapides (#494)."""
     out = []
     for t in events:
         m = (T >= t - 1e-6) & (T < t + 0.2)
         y = env[m]
-        if len(y) and y.max() - y[0] > 0.02:
-            out.append(T[m][int(np.argmax(y >= y[0] + level * (y.max() - y[0])))] - t)
+        before = env[T < t - 1e-6]
+        y0 = float(before[-1]) if len(before) else 0.0
+        if len(y) and y.max() - y0 > 0.02:
+            out.append(T[m][int(np.argmax(y >= y0 + level * (y.max() - y0)))] - t)
     return round(1000.0 * float(np.mean(out)), 1) if out else None
 
 

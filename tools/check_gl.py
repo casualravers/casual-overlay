@@ -5712,6 +5712,76 @@ def check_bench_audio() -> None:
     check(tot["kick"]["f1"] >= 0.75 and tot["hat"]["precision"] >= 0.9, "banc audio: non-regression a 150 BPM (kick et hats)", str({i: m["f1"] for i, m in tot.items()}))
 
 
+def check_multiresolution() -> None:
+    """#494 : une fenetre par registre, au pas de 128 : enveloppes nettes, rien de perdu entre deux images, meme resultat quel que soit le bloc."""
+    print("Analyse multi-resolution (une fenetre par registre)")
+    import threading
+    import bench_audio as ba
+    from engine import audio as au
+    from engine.spectral import SpectralBank
+    env = ba.bench_envelopes()
+    hat, con = env["reponse"]["hat"], env["contraste"]["150"]
+    check(hat["montee_50_ms"] <= 8.0 and hat["retombee_30_ms"] <= 70.0, "multi-resolution: un hat est vu en 8 ms et retombe en 70 ms au plus", str(hat))
+    check(con["aigus"] >= 0.75 and con["hat"] >= 0.75, "multi-resolution: les doubles-croches a 150 BPM se distinguent (contraste 0,75 au moins ; 0,25 avant)", str(con))
+    # le decoupage en blocs ne change rien : meme suite de pas, meme energie
+    x, _tr = ba.song(150, 2.0, True)
+    runs = []
+    for block in (512, 256, 700, 4096):
+        bank, rows = SpectralBank(48000), []
+        for i in range(0, 48000, block):
+            m, regs, _p, ages = bank.push(x[i:min(i + block, 48000)])
+            rows += [np.concatenate([regs[k][j] for k in regs]) for j in range(m)]
+        runs.append(np.array(rows))
+    check(all(r.shape == (375, 27) and np.allclose(r, runs[0], atol=1e-6) for r in runs), "multi-resolution: 375 pas par seconde, identiques quel que soit le bloc", str([r.shape for r in runs]))
+    # une attaque est datee a moins de 5 ms : premier pas ou les aigus montent
+    imp = np.zeros(4800, np.float32)
+    imp[2400:2640] = 0.2 * np.random.default_rng(3).standard_normal(240)
+    bank = SpectralBank(48000)
+    _m, regs, _p, ages = bank.push(imp)
+    first = int(np.argmax(regs["air"].mean(1) > 0.0005))
+    t_seen = 0.1 - ages[first]
+    check(0.0 <= t_seen - 0.05 < 0.005, "multi-resolution: une attaque est datee a moins de 5 ms", f"{(t_seen - 0.05) * 1000:.1f} ms")
+    for rate in (44100, 16000):
+        tone = (0.3 * np.sin(2 * np.pi * 60 * np.arange(rate) / rate)).astype(np.float32)
+        bank = SpectralBank(rate, {n: b[0] for n, b in au.FAST_BANDS.items()})
+        m, regs, power, _a = bank.push(tone)
+        check(abs(m - 375) <= 3 and float(power["bass"][-1]) > 20 * float(power["high"][-1]) and all(np.isfinite(v).all() for v in regs.values()),
+              f"multi-resolution: entree a {rate} Hz, meme cadence, 60 Hz dans les graves", f"{m} pas")
+    # une frappe breve tombee entre deux images n'est jamais perdue, et chaque lecteur a son propre maximum
+    rate = 48000
+    ring = au.RingBuffer()
+    an = au.AudioAnalyzer(ring, au.FeatureExtractor(rate))
+    x, tr = ba.song(150, 6.0, kick=False, bass=False, accents=(1.0, 1.0, 1.0, 1.0))
+    seen, other, t = [], [], 0.0
+    an.latest()
+    worker = lambda: other.append(an.latest()["high"])             # noqa: E731
+    due = 0.0
+    for i in range(0, len(x) - 512, 512):
+        t = (i + 512) / rate
+        ring.write(x[i:i + 512], t)
+        an._analyze(ring.total, rate, t)
+        if t >= due:                                                  # un ecran lent, 20 images/s : 5 fois moins souvent que l'analyse
+            due = t + 0.05
+            seen.append((t, an.latest()["high"]))
+        if i % (512 * 40) == 0:
+            th = threading.Thread(target=worker)
+            th.start()
+            th.join()
+    hats = [h for h in tr["hat"] if 2.0 < h < 5.7]
+    got = sum(1 for h in hats if any(h <= ts <= h + 0.075 and v > 0.5 for ts, v in seen))
+    check(got == len(hats), "multi-resolution: aucun hat perdu a 20 images/s (maximum depuis la derniere image)", f"{got}/{len(hats)}")
+    check(len(other) > 5 and max(other[2:]) > 0.5 and len(an._holds) >= 1, "multi-resolution: chaque lecteur (rendu, reglages) garde son maximum", str([round(v, 2) for v in other[:6]]))
+    old = os.environ.get("CASUAL_AUDIO_ANCIEN")
+    try:
+        os.environ["CASUAL_AUDIO_ANCIEN"] = "1"
+        check(au.FeatureExtractor(rate).legacy, "multi-resolution: CASUAL_AUDIO_ANCIEN=1 rend l'analyse d'avant (banc)")
+    finally:
+        os.environ.pop("CASUAL_AUDIO_ANCIEN", None)
+        if old is not None:
+            os.environ["CASUAL_AUDIO_ANCIEN"] = old
+    check(not au.FeatureExtractor(rate).legacy, "multi-resolution: la nouvelle analyse est celle par defaut")
+
+
 def check_annoter_drums() -> None:
     """#493 : outil de correction des marques (modele, son de controle, gestes a la souris, enregistrement)."""
     print("Correction des marques kick / snare / hat")
@@ -23679,7 +23749,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23693,7 +23763,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
