@@ -33,9 +33,10 @@ SOURCES = ("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "sna
 SOURCE_GROUPS = (("tout", "basses", "mediums", "aigus", "kick", "frappes", "hats", "snare", "rien", "auto"), (*BAND_SOURCES, "elan"), (*PULSE_GRIDS, *END_GRIDS))
 RISE_REF = 3.0              # montee d'enveloppe (unites / s) qui donne un « elan » de 1
 DEFAULT = "tout"
-PULSE_DECAY_S = 0.20        # decroissance de l'enveloppe d'un evenement de pulsation (comme celle du kick)
+PULSE_DECAY_S = 0.12        # decroissance de l'enveloppe d'un evenement de pulsation (comme celle du kick)
 NO_KICK = 1000.0            # « since » d'une couche sans attaque : l'onde de choc est eteinte depuis longtemps
 LAYERS = ("bg", "logo")
+HIT_SOURCES = ("frappes", "hats", "snare")      # attaques aigues : elles font aussi trembler le logo
 
 LABELS = {"tout": "All", "basses": "Bass", "mediums": "Mids", "aigus": "Highs", "kick": "Kick", "frappes": "Hits", "hats": "Hats", "rien": "None", "auto": "Auto",
           "elan": "Rise (sound building)", "sub": "Sub bass", "corps": "Body (150-1000 Hz)", "presence": "Presence (1-5 kHz)", "air": "Air (5-12 kHz)",
@@ -126,17 +127,18 @@ def _fx(wobble=REST, ripple=REST, glitch=REST, chroma=REST) -> dict:
 # phase -> couche -> effet -> (source, dosage). Le fond porte les basses / le kick, le logo les frappes / aigus : ils ne battent pas a l'unisson.
 # Hors du pic, deux effets au plus par couche ; au pic les quatre effets sont actifs mais repartis entre les deux couches. A regler a l'oeil.
 # #164 : en groove et au pic, chaque impact a son temps : l'onde de choc sur le 1 (`ripple_on_downbeat`), l'aberration du logo sur la caisse
-# claire (2 et 4, voir `auto_fx`), le glitch sur les charleys / l'air.
+# claire (2 et 4, voir `auto_fx`), le glitch sur chaque charley (#498 : source « hats », une attaque = un tirage). Dosages remontes en #498 : le master
+# des effets les multiplie encore.
 FX_TABLE = {
     "silence": {"bg": _fx(wobble=("basses", DERIVE)), "logo": _fx(chroma=("rien", DERIVE))},
     "ambient": {"bg": _fx(wobble=("basses", DERIVE)), "logo": _fx(chroma=("rien", DERIVE))},
-    "groove": {"bg": _fx(wobble=("basses", 0.6), ripple=("kick", 0.5)),
-               "logo": _fx(glitch=("air", 0.5), chroma=("frappes", 0.6))},
-    "build": {"bg": _fx(wobble=("mediums", 0.7), chroma=("elan", 0.5)),
-              "logo": _fx(glitch=("aigus", 0.7), chroma=("frappes", 0.6))},
+    "groove": {"bg": _fx(wobble=("basses", 0.8), ripple=("kick", 0.7)),
+               "logo": _fx(glitch=("hats", 0.8), chroma=("frappes", 0.8))},
+    "build": {"bg": _fx(wobble=("mediums", 0.8), chroma=("elan", 0.6)),
+              "logo": _fx(glitch=("hats", 0.8), chroma=("frappes", 0.8))},
     "break": {"bg": _fx(), "logo": _fx(wobble=("tout", 0.6))},
     "peak": {"bg": _fx(wobble=("basses", 1.0), ripple=("kick", 1.0)),
-             "logo": _fx(glitch=("frappes", 1.0), chroma=("kick", 1.0))},
+             "logo": _fx(glitch=("hats", 1.0), chroma=("kick", 1.0))},
 }
 
 
@@ -208,6 +210,62 @@ def layer_levels(state: dict, source, layer: str = "bg") -> tuple[float, float, 
 
 
 SILENT = (0.0, 0.0, 0.0, NO_KICK)
+
+# --- Effets nets (#498) : ce que lisent le glitch et l'ondulation au dernier moment, juste avant le shader ----------------------------------------
+DECAYS_S = {"beat": 0.12, "snare": 0.08, "hit": 0.08, "hat": 0.04}      # retombee de l'enveloppe d'une attaque
+DECAY_BEAT_SHARE = 0.30          # ... au plus cette part d'un temps : a 180 BPM le kick retombe en 100 ms
+KICK_PUSH = 0.5                  # coup de l'ondulation au kick, en plus du corps des basses
+GLITCH_FLOOR = 0.06              # force sous laquelle le glitch est eteint (fin de retombee)
+GLITCH_RISE = 0.12               # montee d'une source continue qui compte comme une attaque
+GLITCH_BACK_S = 0.15             # vitesse a laquelle un niveau tenu cesse de compter
+
+
+def decay_s(kind: str, bpm=None) -> float:
+    """Retombee (constante de temps, s) d'une attaque `kind` ; raccourcie quand le tempo est rapide : deux attaques ne se confondent pas."""
+    tau = DECAYS_S[kind]
+    return min(tau, DECAY_BEAT_SHARE * 60.0 / float(bpm)) if bpm else tau
+
+
+def kick_push(vec: tuple) -> tuple:
+    """Ondulation : l'amplitude suit le corps des basses, plus une impulsion courte a l'attaque."""
+    return vec if vec[2] <= 0.0 else (min(vec[0] + KICK_PUSH * vec[2], 1.5), *vec[1:])
+
+
+class GlitchTrigger:
+    """Vecteur du glitch : (0, 0, force, tirage). Le glitch part a chaque attaque de sa source, avec sa force, et ses bandes sont retirees A
+    L'ATTAQUE (avant : une horloge fixe de 14 Hz et un seuil de 0,85 que la musique n'atteignait presque jamais). Une source continue (aigus, air) n'a pas
+    d'attaque : c'est sa montee au-dessus de son creux recent qui compte, un son tenu s'eteint."""
+
+    def __init__(self) -> None:
+        self.t: float | None = None
+        self.since = NO_KICK
+        self.floor = 0.0
+        self.mark = 0.0                  # source continue : creux avant l'attaque, puis sommet pendant
+        self.up = False
+        self.seed = 0
+
+    def step(self, now: float, vec: tuple) -> tuple[float, float, float, float]:
+        _bass, high, beat, since = vec
+        dt = 0.0 if self.t is None else min(max(now - self.t, 0.0), 0.2)
+        self.t = now
+        new = since < self.since - 1e-4 and beat > GLITCH_FLOOR
+        self.since = since
+        self.floor = min(high, self.floor + (high - self.floor) * (1.0 - math.exp(-dt / GLITCH_BACK_S)))
+        lift = high - self.floor
+        if self.up:                      # l'attaque dure : elle ne compte qu'une fois, jusqu'a sa redescente
+            self.mark = max(self.mark, lift)
+            if lift < self.mark - GLITCH_RISE / 2.0:
+                self.up, self.mark = False, lift
+        else:
+            self.mark = min(self.mark, lift)
+            if lift > self.mark + GLITCH_RISE:
+                new, self.up, self.mark = True, True, lift
+        if new:
+            self.seed = (self.seed + 1) % 997
+        k = max(beat, 0.8 * lift)
+        return 0.0, 0.0, max((k - GLITCH_FLOOR) / (1.0 - GLITCH_FLOOR), 0.0), float(self.seed)
+
+
 class SourceMixer:
     """Fondu entre deux sources quand « auto » en change (la phase change) : les niveaux de l'ancienne glissent vers ceux de la nouvelle en
     `FADE_S` s. Une source choisie a la main (`fade` faux) passe tout de suite, sans memoire."""

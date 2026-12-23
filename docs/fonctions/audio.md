@@ -134,6 +134,18 @@ Un maximum local de la hausse du spectre est un **candidat** ; il recoit un scor
 
 **L'objectif de #96 n'est pas atteint** sur la vraie musique : il manque surtout des extraits varies. Synthetique : F1 0,96, datation mediane 21 ms (11 a 24 selon le morceau ; objectif 15).
 
+### Effets nets : chaque attaque se voit (#498 ; `core/audio_layers.py`, `post.frag`)
+
+Remplace les valeurs citees plus bas pour les enveloppes et le tableau auto. Toutes les scenes y passent (decision de l'utilisateur) : aucun reglage renomme, pas d'ancien rendu garde.
+- **Glitch** (`GlitchTrigger`) : il part a chaque attaque de sa source, avec sa force, et ses bandes sont retirees a l'attaque. Avant : seuils 0,55 / 0,85 (0 a 5 % du temps sur de vrais sets) et horloge
+  de 14 Hz. Source continue (aigus, air) : sa montee compte comme une attaque, un son tenu s'eteint. Le shader lit `au[2] = (0, 0, force, tirage)`. Noise et flash du VJ gardent l'horloge.
+- **Ondulation** (`kick_push`) : le corps des basses, plus un coup court a l'attaque.
+- **Retombees** (`decay_s`) : hat 40 ms, snare et frappes 80, kick et pulsation 120 (avant 200), au plus 30 % d'un temps. Elles servent partout (`AudioAnalyzer.latest`).
+- **Tremblement du logo** : sur les hats, les snares ou les frappes, le logo tremble a chacune (`HIT_SOURCES`).
+- **Tableau auto** : en groove, kick -> onde de choc (et coup de l'ondulation), snare -> aberration du logo, hat -> glitch du logo. Sans snare depuis 4 s, l'aberration suit les frappes. Dosages 0,7 a 0,8.
+- Piege : ces deux transformations se font au dernier moment (juste avant l'uniform), APRES le routage, le lissage et les voyants : ne pas les remonter dans `layer_levels`.
+- `check_gl.py` : `check_effets_nets`, et le test pixel de `check_audio_layers` (8 hats sur 8 visibles a 150 BPM). **Non verifie** : les dosages a l'oeil au projecteur.
+
 ### Cable, salle ou telephone (#496 ; `core/inputquality.py`)
 
 L'analyse reconnait seule d'ou vient le son, sans reglage : `line` (cable), `room` (micro dans une salle), `phone` (haut-parleur de telephone). **Le cable reste conseille** quand il est possible : aucun algorithme ne retrouve les hats noyes dans le souffle.

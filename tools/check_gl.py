@@ -5844,6 +5844,42 @@ def check_drums() -> None:
     check(0.2 < lt["hat"] <= 0.4 and "since_hat" in lt and lt["snare"] == 0.0, "latest(): l'enveloppe des hats part de la force de la frappe", str(round(lt["hat"], 2)))
 
 
+def check_effets_nets() -> None:
+    """#498 : glitch a l'attaque, coup de l'ondulation au kick, retombees courtes, un instrument par effet (pur)."""
+    print("Effets nets : chaque attaque se voit (pur)")
+    from core import audio_layers as al
+    g = al.GlitchTrigger()
+    out, t = [], 0.0
+    for k in range(48):                                      # hats tous les 100 ms (doubles-croches a 150 BPM), images a 60 i/s
+        t = k / 60.0
+        since = t % 0.1
+        out.append(g.step(t, (0.0, 0.0, 0.8 * float(np.exp(-since / 0.04)), since)))
+    seeds = [v[3] for v in out]
+    check(len(set(seeds)) == 8 and all(v[0] == v[1] == 0.0 for v in out), "glitch: un nouveau tirage par attaque, aucun entre deux", str(seeds))
+    first = [out[i] for i in range(48) if i == 0 or seeds[i] != seeds[i - 1]]
+    check(min(v[2] for v in first) > 0.45 and min(v[2] for v in out) < 0.15, "glitch: fort a l'attaque, retombe avant la suivante", f"{min(v[2] for v in first):.2f} {min(v[2] for v in out):.2f}")
+    soft = al.GlitchTrigger().step(0.0, (0.0, 0.0, 0.3, 0.0))[2]
+    check(0.15 < soft < 0.35, "glitch: une frappe faible donne un petit glitch (pas de seuil)", f"{soft:.2f}")
+    g2 = al.GlitchTrigger()
+    held = [g2.step(k / 60.0, (0.0, 0.6, 0.0, al.NO_KICK)) for k in range(120)]
+    check(held[0][2] > 0.3 and held[-1][2] == 0.0 and held[-1][3] == held[0][3], "glitch: un son aigu tenu n'est pas une attaque", str(held[-1]))
+    g3 = al.GlitchTrigger()
+    pulses = [g3.step(k / 60.0, (0.0, 0.7 if k % 12 < 3 else 0.1, 0.0, al.NO_KICK)) for k in range(96)]
+    check(len({v[3] for v in pulses}) == 8, "glitch: une source continue (aigus, air) declenche a chacune de ses montees", str(len({v[3] for v in pulses})))
+    check(al.GlitchTrigger().step(1.0, al.SILENT)[2] == 0.0, "glitch: son nul, aucun glitch")
+    check(al.kick_push((0.5, 0.0, 1.0, 0.0))[0] > 0.8 and al.kick_push((0.5, 0.0, 0.0, 9.0))[0] == 0.5 and al.kick_push(al.SILENT) == al.SILENT,
+          "ondulation: le corps des basses, plus un coup court au kick")
+    check(al.decay_s("hat") < al.decay_s("snare") < al.decay_s("beat") == 0.12 and al.decay_s("beat", 200.0) < 0.1 and al.decay_s("beat", 100.0) == 0.12,
+          "retombees: hat 40 ms, snare 80, kick 120, raccourcies quand le tempo est rapide")
+    tab = al.auto_fx("groove", 0.1, 0.1)
+    use = {}
+    for layer in al.LAYERS:
+        for e, (src, dose) in tab[layer].items():
+            if dose:
+                use.setdefault(src, set()).add(e)
+    check(use.get("hats") == {"glitch"} and use.get("snare") == {"chroma"} and use.get("kick") == {"ripple"}, "auto: en groove, kick, snare et hat pilotent chacun un effet different", str(use))
+
+
 def check_input_quality() -> None:
     """#496 : cable, salle ou telephone, reconnus sans reglage ; une cassure n'est pas un telephone ; les sources basses ne sont jamais muettes."""
     print("Qualite de l'entree (cable, salle, telephone)")
@@ -8001,8 +8037,8 @@ def check_bands_pulse() -> None:
     # --- sources de pulsation
     sp = {"bass": 0, "high": 0, "beat": 0, "since_beat": 9, "pulse_since": {"pouls": 0.0, "croches": 0.2}}
     p0, p2 = al.layer_levels(sp, "pouls"), al.layer_levels(sp, "croches")
-    check(abs(p0[2] - 1.0) < 1e-9 and p0[3] == 0.0 and abs(p0[0] - 0.8) < 1e-9 and 0.3 < p2[2] < 0.4 and p2[3] == 0.2,
-          "sources: pouls = enveloppe qui part sur l'evenement et decroit en 200 ms ; depuis l'evenement = 'since'", f"{p0} {p2}")
+    check(abs(p0[2] - 1.0) < 1e-9 and p0[3] == 0.0 and abs(p0[0] - 0.8) < 1e-9 and 0.15 < p2[2] < 0.22 and p2[3] == 0.2,
+          "sources: pouls = enveloppe qui part sur l'evenement et decroit en 120 ms (#498) ; depuis l'evenement = 'since'", f"{p0} {p2}")
     check(al.layer_levels(sp, "mesure") == (0.0, 0.0, 0.0, al.NO_KICK) and al.layer_levels(dict(sp, pulse_since={}), "pouls") == (0.0, 0.0, 0.0, al.NO_KICK),
           "sources: pulsation perdue ou grille sans evenement = la couche se tait")
     check(abs(al.layer_levels(dict(sp, react_m=0.5), "pouls")[2] - 0.5) < 1e-9, "sources: le master de reactivite s'applique aussi aux sources de pulsation")
@@ -14550,6 +14586,16 @@ def check_audio_layers() -> None:
     r._src_mix = (SourceMixer(), SourceMixer())
     check(changed(render(dict(bass_only, phase={"name": "silence"}), auto_phase=0.0, **wob_auto), still) > 2000,
           "auto: phases auto coupees, repli sur tout")
+    # #498 : doubles-croches a 150 BPM, l'ecart a l'image de reference monte puis redescend a CHAQUE hat
+    fresh_bank()
+    r._glitch = {k: type(v)() for k, v in r._glitch.items()}
+    hats, curve = dict(fx_link=0.0, src_bg="hats", src_logo="rien", fx_on=[0, 0, 0, 1, 1], fx_int=[1, 1, 1, 2.0, 1]), []
+    for k in range(48):
+        gap = (k / 60.0) % 0.1
+        r.draw(fbo, size, dict(bass_only, bass=0.0, hat=float(np.exp(-gap / 0.04)), since_hat=gap), dict(base, **hats), 1.0 + k / 60.0)
+        curve.append(float(np.abs(read_target(ctx, fbo, size).astype(int) - still).mean()))
+    seen = sum(max(curve[i:i + 2]) > 3.0 * min(curve[i + 3:i + 6]) and max(curve[i:i + 2]) > 0.2 for i in range(0, 48, 6))
+    check(seen >= 7, "effets nets: doubles-croches a 150 BPM, le glitch monte puis redescend a chaque hat", f"{seen}/8 " + " ".join(f"{v:.2f}" for v in curve))
     r._src_mix = (SourceMixer(), SourceMixer())
     r._layer_filters = (LayerFilter(), LayerFilter())
     # retard : la reaction arrive apres (un renderer neuf, l'horloge `t` fait foi)
@@ -23890,7 +23936,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23904,7 +23950,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",

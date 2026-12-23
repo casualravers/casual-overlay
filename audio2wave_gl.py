@@ -49,7 +49,7 @@ if __name__ == "__main__" and "--gui" in sys.argv[1:] and not {"--list-devices",
 
 from engine.deps import MISSING, _optional_import, np, glfw, moderngl, sd, PIL_Image, PIL_ImageDraw, PIL_ImageFont  # noqa: E402,F401
 from engine.audio import (  # noqa: E402,F401
-    ATTACK_TAU_S, AudioAnalyzer, BANDS, BAND_GATE, BASELINE_FALL_TAU_S, BASELINE_RISE_TAU_S, BEAT_DECAY_TAU_S, BEAT_IDLE_S, DEV_TAU_S, FeatureExtractor, KICK_K, KICK_MIN, KICK_RATIO_EXTRA, KICK_REFRACTORY_S, KICK_WARMUP_S, MIC_WORDS, NOT_A_MIC, PEAK_HALF_LIFE_S, RELEASE_TAU_S, RingBuffer, SoundDeviceInput, SyntheticAudio, _coef, find_input_device, pick_default_device, print_audio_devices, synth_audio_block, system_default_input_name,
+    ATTACK_TAU_S, AudioAnalyzer, BANDS, BAND_GATE, BASELINE_FALL_TAU_S, BASELINE_RISE_TAU_S, BEAT_IDLE_S, DEV_TAU_S, FeatureExtractor, KICK_K, KICK_MIN, KICK_RATIO_EXTRA, KICK_REFRACTORY_S, KICK_WARMUP_S, MIC_WORDS, NOT_A_MIC, PEAK_HALF_LIFE_S, RELEASE_TAU_S, RingBuffer, SoundDeviceInput, SyntheticAudio, _coef, find_input_device, pick_default_device, print_audio_devices, synth_audio_block, system_default_input_name,
 )
 from engine.video import (  # noqa: E402,F401
     BG_VIDEO_FITS, BgVideo, BgVideoManager, FrameReader, HEX_DIGITS, LOGO_KEY_BLEND, LOGO_KEY_SIMILARITY, LOGO_VIDEO_EXTENSIONS, LOGO_VIDEO_MAX_SIDE, LogoVideo, PIPE_BUFFER, PRODUCER_WARMUP_CAP_S, ProducerManager, SyntheticVideoStream, bg_video_command, build_live_args, ffmpeg_color_names, format_command, invalid_colors, is_ffmpeg_color, load_live, logo_video_command, probe_video, spawn_big_pipe, spawn_producer, stop_process,

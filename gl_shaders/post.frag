@@ -137,12 +137,12 @@ const float RIPPLE_TRAIL   = 0.14;                     // longueur de la traine 
 // Les quatre effets appliques a UNE couche (texture premultipliee: les 4 canaux suivent les memes UV).
 // Aberration chromatique: chaque canal de couleur vient de son propre decalage; l'alpha est le plus
 // grand des trois, pour ne pas laisser de frange sombre sur les bords d'un logo.
-// `au[i]` = audio vu par l'effet i de cette couche (voir core/audio_layers.py) : x = basses, y = aigus, z = enveloppe du kick, w = secondes depuis le kick.
+// `au[i]` (sauf le glitch, voir plus bas) = audio vu par l'effet i de cette couche (voir core/audio_layers.py) : x = basses, y = aigus, z = enveloppe du kick, w = secondes depuis le kick.
 vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 au[4], vec4 nzf) {      // nzf : couplage au Noise de CETTE couche (u_nz_fx x la coupure du routage)
     float aspect = u_res.x / u_res.y;
     vec2 uv = cuv;
 
-    // 1. Wobble : ondulation sinusoidale des UV, amplitude = basses.
+    // 1. Wobble : ondulation sinusoidale des UV, amplitude = basses + coup au kick (kick_push).
     float bass_e = max(au[0].x, u_nz * nzf.x);
     uv += fx.x * bass_e * 0.012 *
           vec2(sin(uv.y * 18.0 + u_time * 2.3), cos(uv.x * 14.0 + u_time * 1.9));
@@ -167,12 +167,13 @@ vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 a
                  max(exp(-pow(max(behind, 0.0) / RIPPLE_TRAIL, 1.5)) - 0.05, 0.0) / 0.95;
     float ripple_k = clamp(prof * clamp(1.0 - since, 0.0, 1.0) * fx.y * strength, 0.0, 1.0);
 
-    // 3. Glitch : bandes horizontales decalees, hash quantifie dans le temps, declenche par seuil.
-    float trig = max(step(0.55, au[2].z) * au[2].z, step(0.85, au[2].y) * au[2].y * 0.6);
-    trig = max(trig, step(0.45, u_nz_beat) * u_nz_beat * nzf.w);          // coups du noise
-    float g = max(trig * fx.w, u_flash * 0.9);        // le flash du VJ declenche aussi des bandes de glitch
+    // 3. Glitch : bandes horizontales decalees. au[2] = (0, 0, force, tirage) : une attaque de la source = un tirage des bandes (#498,
+    // core/audio_layers.GlitchTrigger). Les coups du noise et le flash du VJ, sans attaque, gardent l'horloge de 14 Hz.
+    float gs = au[2].z * fx.w;
+    float gn = max(step(0.45, u_nz_beat) * u_nz_beat * nzf.w * fx.w, u_flash * 0.9);
+    float g = max(gs, gn);
     if (g > 0.001) {
-        float tq = floor(u_time * 14.0) + salt;
+        float tq = (gs >= gn ? au[2].w * 3.0 + 1.0 : floor(u_time * 14.0)) + salt;
         float band = floor(uv.y * 26.0);
         float hb = hash(vec2(band, tq));
         if (hb > 0.72) {

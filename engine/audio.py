@@ -11,7 +11,7 @@ import threading
 import time
 from collections import deque
 
-from core.audio_layers import END_GRIDS, PHRASE_BEATS, PULSE_GRIDS, cycle_end
+from core.audio_layers import END_GRIDS, PHRASE_BEATS, PULSE_GRIDS, cycle_end, decay_s
 from core.inputquality import InputQuality
 from core.onset import FastAttack, KickClassifier, OnsetDetector, WideRise
 from core.phase import PhaseTracker
@@ -97,14 +97,11 @@ KICK_K_SETTLE = 3.5
 BASELINE_RISE_TAU_S = 0.8    # ligne de base glissante (symetrique: une base qui redescend
 BASELINE_FALL_TAU_S = 0.8    # plus vite qu'elle ne monte donne des faux positifs sur bruit)
 DEV_TAU_S = 1.0              # fenetre de l'ecart-type de l'energie basses
-BEAT_DECAY_TAU_S = 0.20      # decroissance de l'enveloppe u_beat
 BEAT_IDLE_S = 10.0           # valeur de since_beat tant qu'aucun kick n'est vu
 GRID_BEAT_EARLY = 0.05       # part de temps dont le numero de temps continu (grid_beat) devance le « 1 » de la grille : pas de scintillement pile sur le temps
 HIT_MIN = 0.0003             # energie minimale de la bande aigue pour declarer une frappe (charleys, claps)
 HIT_REFRACTORY_S = 0.09
 PHONE_HAT_LOSS = 0.30        # part de sensibilite retiree aux hats et snares au telephone (#496)
-HAT_DECAY_TAU_S = 0.05       # enveloppe des hats : une double-croche a 180 BPM dure 83 ms
-HIT_DECAY_TAU_S = 0.12       # decroissance de l'enveloppe des frappes (plus vive que celle du kick)
 # Lot 5 : 8 enveloppes continues, de la sub-basse a l'air (nom, bas, haut en Hz, attaque, relachement en s) : le visuel suit le corps du son, pas
 # seulement l'impact. Les graves ont un relachement long (une basse tenue), les aigus un relachement court (un charley ne traine pas).
 BANDS8 = (("sub", 20.0, 60.0, 0.012, 0.30), ("grave", 60.0, 150.0, 0.012, 0.25), ("corps", 150.0, 400.0, 0.010, 0.20), ("bas-med", 400.0, 1000.0, 0.010, 0.18),
@@ -960,12 +957,13 @@ class AudioAnalyzer:
         state["input"] = quality.snapshot() if quality is not None else {}
         since = BEAT_IDLE_S if t_beat is None else min(time.monotonic() - t_beat, BEAT_IDLE_S)
         state["since_beat"] = since
-        state["beat"] = math.exp(-since / BEAT_DECAY_TAU_S) if t_beat is not None else 0.0
+        bpm = self.rhythm.bpm                                    # retombees raccourcies quand le tempo est rapide (core.audio_layers.decay_s, #498)
+        state["beat"] = math.exp(-since / decay_s("beat", bpm)) if t_beat is not None else 0.0
         now = time.monotonic()
         for name, te in t_edge.items():                          # frappes aigues et kicks par couche (voir core/audio_layers.py)
             gap = BEAT_IDLE_S if te is None else min(now - te, BEAT_IDLE_S)
             sharp = name in ("hit", "snare", "hat")              # frappes, caisse claire et hats : enveloppe vive ; kicks des couches : celle du kick
             key = name if sharp else "beat_" + name
             state["since_" + name] = gap
-            state[key] = force.get(name, 1.0) * math.exp(-gap / (HAT_DECAY_TAU_S if name == "hat" else HIT_DECAY_TAU_S if sharp else BEAT_DECAY_TAU_S)) if te is not None else 0.0
+            state[key] = force.get(name, 1.0) * math.exp(-gap / decay_s(key if sharp else "beat", bpm)) if te is not None else 0.0
         return state
