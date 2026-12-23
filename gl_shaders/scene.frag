@@ -31,6 +31,7 @@ uniform vec2  u_bg_phase;      // x = defilement cumule, y = nombre de bascules 
 uniform float u_bg_tile;       // cote d'un carreau en pixels pour 720 px de haut
 uniform float u_bg_checker;    // contraste du damier
 uniform float u_bg_react;      // reaction au kick (flash)
+uniform vec4  u_bg_hit;        // details du morceau (#499, deja multiplies par la reaction) : x = kick (impulsion de forme), y = snare (contraste), z = hat (grain), w = tirage du grain
 uniform float u_bg_hue;        // rotation de teinte, 0..1
 uniform float u_bg_angle;      // direction du degrade duo, en degres
 uniform float u_beat;          // enveloppe du kick 1 -> 0
@@ -303,7 +304,7 @@ vec3 labyrinth_pattern(vec2 p) {
 }
 
 // p : position ecran, origine HAUT gauche.
-vec3 background_pattern(vec2 p) {
+vec3 background_base(vec2 p) {
     if (u_bg_palette > 3.5) {
         return labyrinth_pattern(p);
     }
@@ -331,6 +332,21 @@ vec3 background_pattern(vec2 p) {
     base = hue_rotate(clamp(base, 0.0, 1.0), u_bg_hue);
     base *= 1.0 + u_bg_react * 0.6 * u_beat;
     return clamp(base, 0.0, 1.0);
+}
+
+// Details du morceau (#499), sur toutes les palettes sauf "test" (copie exacte du banc). Le grain est de moyenne nulle : la luminosite de
+// l'ecran ne bouge pas a chaque hat (photosensibilite, #91).
+vec3 background_pattern(vec2 p) {
+    if (u_bg_palette > 1.5 && u_bg_palette < 2.5) {
+        return background_base(p);
+    }
+    vec3 col = background_base(0.5 + (p - 0.5) * (1.0 - 0.035 * min(u_bg_hit.x, 2.0)));
+    col = clamp(col + (col - 0.5) * 0.6 * min(u_bg_hit.y, 2.0), 0.0, 1.0);
+    if (u_bg_hit.z > 0.01) {
+        vec2 g = floor(p * u_res * 240.0 / u_res.y);              // grains de 3 px pour 720 px de haut
+        col = clamp(col + (sto_hash(g + u_bg_hit.w * 3.7) - 0.5) * 0.24 * min(u_bg_hit.z, 1.5), 0.0, 1.0);
+    }
+    return col;
 }
 
 float mhash(vec2 p) {

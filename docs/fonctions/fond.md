@@ -28,6 +28,12 @@ moins de 0,5 s de la fin = du debut ; oublie depuis 1 h (`EXPIRE_S`) = du debut 
 
 ### Fond genere (`--background pattern`, touche B) ; affiche « Generative » dans l'interface (#459 : `ui.generated_bg`, icone `generative` dans `gui/icons.py` et `skin.ICON_TOGGLES`)
 
+**Details du morceau (#499 ; `background_pattern` dans `scene.frag`, `core.audio_layers.detail_levels`)** : sur les palettes classic, duo, stochastique et labyrinthe, le kick donne une impulsion de forme
+(zoom de 3,5 % a la LECTURE : la croissance du labyrinthe ne change pas), la snare un accent de contraste, le hat un grain fin de moyenne nulle (la luminosite ne clignote pas, #91), le tout x `bg_react`.
+La palette test, copie exacte du banc, n'y a pas droit. Le fond en « auto » ou sur « All » voit la snare et les hats ; regle sur un instrument, il ne voit que lui ; au repos (« rien »), rien.
+Lignes de routage reutilisees : `bg_flash` (kick ; coupee, elle coupe aussi la snare) et `bg_sparkle` (grain). `bg_react` par defaut : 0,5 (les scenes enregistrees gardent leur valeur, 0 reste 0).
+Halo, fonte et cellules lisent les memes enveloppes rapides par leurs lignes `lg_*`, sans reglage de plus. Test : `check_fond_details`. **Non verifie** : le projecteur.
+
 Second mode de fond, a cote du spectre ffmpeg (`bg_mode` = `live` | `pattern` | `video`) : le motif
 du banc de test (degrades qui defilent + damier qui bascule), calcule **dans `scene.frag`**
 (`background_pattern()`), donc sans flux video ni limite de numpy. Palette `classic` = le
@@ -140,7 +146,7 @@ les basses).
   ET expansion tres rapide » = motif deja forme plante dans les zones nouvelles (#321). Rendu (`scene.frag`,
   `labyrinth_pattern`, palette 4, texture unite 6) : V lu trois fois a 120 degres d'ecart (`bg_rd_offset`), seuil 0,25 anti-crenele, couches
   `bg_rd_color1/2/3` sur `bg_rd_ground`, puis `bg_hue`. **Son** (x `bg_react`) : basses = forme + 0,4 (vers les lignes) et vitesse, chaque kick seme
-  3 germes (`kick_seeds`), l'enveloppe du kick ouvre l'ecart (x 2,5) via `core.reaction.gap_open` : zone morte sous 0,3, ouverture en ~0,05 s et fermeture en ~0,12 s (#312 : l'ouverture etait immediate, chaque kick, vrai ou faux, decalait les trois couches d'un coup en une image : le labyrinthe sautait et gresillait ; maintenant au plus 0,28 d'ouverture par image a 60 i/s, pic ~0,65 a 0,75 soit un ecart x2 ; sans la zone morte, l'ecart suivait chaque fremissement de l'enveloppe : vibration constante des liseres quand `bg_rd_offset` > 0). Un kick tombe pendant une division : deux blobs colles un instant (normal).
+  3 germes (`kick_seeds`), l'enveloppe du kick ouvre l'ecart (x 2,5) via `core.reaction.gap_open` : zone morte sous 0,25 (0,3 avant #498 : l'enveloppe du kick est plus courte), ouverture en ~0,05 s et fermeture en ~0,12 s (#312 : l'ouverture etait immediate, chaque kick, vrai ou faux, decalait les trois couches d'un coup en une image : le labyrinthe sautait et gresillait ; maintenant au plus 0,28 d'ouverture par image a 60 i/s, pic ~0,65 a 0,75 soit un ecart x2 ; sans la zone morte, l'ecart suivait chaque fremissement de l'enveloppe : vibration constante des liseres quand `bg_rd_offset` > 0). Un kick tombe pendant une division : deux blobs colles un instant (normal).
   **Colonisation instantanee** (issue #321 ; spec et plan : `docs/plans/2026-12-09-rd-plantage-321*.md`) : `bg_rd_instant` (0 a 1, defaut 0 = rien de change ni de calcule, portee `bg`).
   Une zone qui s'ouvre (`gone` passe sous 0,5 : masque ou Vide qui derive) recoit un motif deja forme au lieu de se remplir depuis ses bords : `state = mix(state, tuile, bg_rd_instant)`
   (`gl_shaders/rd_plant.frag`, passe dans `ReactionDiffusion._plant`). Les cellules vivantes ne sont pas touchees. Tuiles : atlas de 5 motifs murs periodiques

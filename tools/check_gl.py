@@ -5880,6 +5880,42 @@ def check_effets_nets() -> None:
     check(use.get("hats") == {"glitch"} and use.get("snare") == {"chroma"} and use.get("kick") == {"ripple"}, "auto: en groove, kick, snare et hat pilotent chacun un effet different", str(use))
 
 
+def check_fond_details() -> None:
+    """#499 : sur chaque palette du fond genere, le kick, la snare et le hat changent l'image chacun a sa facon, puis elle revient."""
+    print("Details du morceau dans le fond genere")
+    from core import audio_layers as al
+    st = {"snare": 0.6, "hat": 0.4}
+    check(al.detail_levels(st, "tout", False) == (0.6, 0.4) and al.detail_levels(st, "basses", True) == (0.6, 0.4) and al.detail_levels(st, "rien", True) == (0.0, 0.0)
+          and al.detail_levels(st, "kick", False) == (0.0, 0.0) and al.detail_levels(st, "hats", False) == (0.0, 0.4), "fond: il voit la snare et les hats selon sa source")
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (320, 180)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    calm = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+    for name, extra in (("classic", dict(bg_palette="classic")), ("duo", dict(bg_palette="duo")), ("stochastique", dict(bg_palette="stochastique")), ("labyrinthe", dict(bg_palette="labyrinthe"))):
+        r = gl.Renderer(ctx, size, None)
+        p = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", fx_on=[0, 0, 0, 0, 0], bg_react=1.0, bg_speed=0.0, bg_flip=0.0, holo_on=0.0, tempo_master=0.0, **extra)
+
+        def shot(**kw):
+            r.draw(fbo, size, dict(calm, **kw), p, 1.0)
+            return read_target(ctx, fbo, size).astype(int)[:, :, :3]
+        shot()
+        ref = shot()
+        img = {k: shot(**v) for k, v in (("kick", dict(beat=1.0, since_beat=0.0)), ("snare", dict(snare=1.0)), ("hat", dict(hat=1.0, hits=1)))}
+        for _ in range(40 if name == "labyrinthe" else 1):
+            back = shot()
+        moved = {k: float(np.abs(v - ref).mean()) for k, v in img.items()}
+        check(min(moved.values()) > 0.5 and float(np.abs(back - ref).mean()) < 0.3, f"fond {name}: kick, snare et hat changent l'image, puis elle revient",
+              f"{ {k: round(v, 2) for k, v in moved.items()} } retour {float(np.abs(back - ref).mean()):.2f}")
+        check(abs(float(img["hat"].mean() - ref.mean())) < 6.0, f"fond {name}: le grain d'un hat ne fait pas clignoter l'ecran", f"{float(img['hat'].mean() - ref.mean()):.2f}")
+        p["bg_react"] = 0.0
+        zero = shot()
+        check(int(np.abs(shot(beat=1.0, since_beat=0.0, snare=1.0, hat=1.0, hits=2) - zero).max()) == 0, f"fond {name}: reaction a 0, aucune reaction")
+
+
 def check_input_quality() -> None:
     """#496 : cable, salle ou telephone, reconnus sans reglage ; une cassure n'est pas un telephone ; les sources basses ne sont jamais muettes."""
     print("Qualite de l'entree (cable, salle, telephone)")
@@ -23949,7 +23985,7 @@ SUITE = (
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
-    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
+    "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_fond_details", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
     "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
@@ -23970,7 +24006,7 @@ GROUPES = {
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
-    "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers",
+    "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers", "check_fond_details",
               "check_routage_rendu", "check_vj_flash", "check_bar_gap", "check_line_resolution"),
     # ~8 min : fond genere (le labyrinthe a son propre groupe), cadre vertical
     "fond": ("check_bg_stochastic", "check_bg_stochastic_tex", "check_rd_cover", "check_kaleidoscope_frame"),

@@ -18,7 +18,7 @@ from core import sessionlog
 from core import symetrie
 from core import doodles
 from core import qrcode
-from core.audio_layers import (EFFECTS, HIT_SOURCES, DownbeatGate, EffectBank, GlitchTrigger, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, has_kick, kick_push, layer_levels,
+from core.audio_layers import (EFFECTS, HIT_SOURCES, DownbeatGate, EffectBank, GlitchTrigger, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, detail_levels, has_kick, kick_push, layer_levels,
                                phrase_boost, ripple_on_downbeat, NO_KICK, RIPPLE_FX)
 from core.pulse import cycle_seconds, swell as pulse_swell
 from core import strobe_auto as core_strobe
@@ -1669,6 +1669,12 @@ class Renderer:
         self._set(sp, "u_bg_tile", float(p["bg_tile"]))
         self._set(sp, "u_bg_checker", float(p["bg_checker"]))
         self._set(sp, "u_bg_react", react)
+        # Details du morceau dans le fond (#499) : kick = impulsion de forme, snare = contraste, hat = grain. Une ligne coupee (flash / scintillement) les coupe.
+        snare, hat = detail_levels(state, src_bg, bg_auto)
+        flash_dose, spark_dose = (0.0 if routing.is_muted(p, rid) else routing.route_of(p, rid)[1] for rid in ("bg_flash", "bg_sparkle"))
+        if routing.route_of(p, "bg_sparkle")[0] != routing.INHERIT:
+            hat = float(bg_sp[1]) / max(spark_dose, 1e-6)                    # scintillement route a la main : le grain suit sa source
+        self._set(sp, "u_bg_hit", (react * float(bg_fl[2]), react * snare * flash_dose, react * hat * spark_dose, float(int(state.get("hits", 0)) % 997)))
         self._set(sp, "u_bg_hue", float(p["bg_hue"]))
         self._set(sp, "u_bg_angle", float(p["bg_angle"]))
         if p["bg_mode"] == "pattern" and p["bg_palette"] == "stochastique":
