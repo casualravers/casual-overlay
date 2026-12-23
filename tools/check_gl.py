@@ -11986,6 +11986,10 @@ def gui_lot398_steps(c, s, out) -> None:
     orig_open, orig_popup = automation.open_editor, tk.Menu.tk_popup
     automation.open_editor = lambda k: opened.append(k)
     tk.Menu.tk_popup = lambda self, x, y, entry="": menus.append(self)
+    # le vrai minuteur (`skin.start_blink`, 500 ms) relit `skin.blink_step` a chaque tour : on le neutralise pendant le test et on donne les pas a la main,
+    # sinon il eteint la bordure au milieu d'une mesure (echec au hasard en CI)
+    blink_step = _skin.blink_step
+    _skin.blink_step = lambda _root: None
     try:
         def labels(menu):
             return [menu.entrycget(i, "label") for i in range(menu.index("end") + 1) if menu.type(i) == "command"]
@@ -12023,19 +12027,12 @@ def gui_lot398_steps(c, s, out) -> None:
                    bottom.winfo_rooty() == cy + chh + 1 and left.winfo_rootx() == cx - 2 and left.winfo_height() == chh + 4,
                    right.winfo_rootx() == cx + cw + 1 and right.winfo_height() == chh + 4,
                    all(e.winfo_ismapped() for e in border.edges))
-            for _try in range(4):                  # le vrai minuteur de clignotement (500 ms) peut tomber entre deux pas : on recommence la sequence
-                border.lit = True
-                border.refresh()
-                pump(2)
-                _skin.blink_step(root)
-                pump(2)
-                off = not any(e.winfo_ismapped() for e in border.edges)
-                _skin.blink_step(root)
-                pump(2)
-                on = all(e.winfo_ismapped() for e in border.edges)
-                if off and on:
-                    break
-                pump(2)
+            blink_step(root)
+            pump(2)
+            off = not any(e.winfo_ismapped() for e in border.edges)
+            blink_step(root)
+            pump(2)
+            on = all(e.winfo_ismapped() for e in border.edges)
             geo = geo + (off, on)
         res["border"] = geo
         # la case suit le moteur (le fil GL n'tourne pas : on ecrit la valeur comme lui)
@@ -12073,6 +12070,7 @@ def gui_lot398_steps(c, s, out) -> None:
         # une case pilotee ne bouge pas la mise en page : la bordure est posee, jamais empaquetee (la case garde sa place)
         res["layout"] = (check.winfo_manager() in ("pack", "grid"), all(e.winfo_manager() in ("", "place") for e in (border.edges if border else [])))
     finally:
+        _skin.blink_step = blink_step
         automation.open_editor = orig_open
         tk.Menu.tk_popup = orig_popup
         enabled.set(False)
