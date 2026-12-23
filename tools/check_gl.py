@@ -5594,6 +5594,196 @@ def check_capture_block() -> None:
           "latence annoncee de la capture lue comme une propriete (l'avance auto prenait 0 faute d'horodatage du pilote)")
 
 
+def check_bench_audio() -> None:
+    """#493 : banc audio de reference (kick, snare, hat ; cable, micro, telephone) : metriques, degradations, verites, pre-marquage, non-regression."""
+    print("Banc audio de reference (kick, snare, hat)")
+    import wave as _wave
+    import bench_audio as ba
+    # --- metriques sur des listes connues
+    truth = [1.0, 3.0, 4.0, 5.0]
+    m = ba.score([1.01, 3.02, 4.3, 5.02], truth, "kick", 62.0)
+    check((m["tp"], m["fp"], m["fn"]) == (2, 1, 1) and m["erreur_mediane_ms"] == 20.0 and m["faux_par_minute"] == 1.0,
+          "banc audio: 2 justes, 1 faux, 1 manque, erreur mediane 20 ms ; le debut (2 s) ne compte pas", str(m))
+    step = 60.0 / 180 / 4
+    hats = [3.0 + i * step for i in range(16)]
+    late = ba.score([t + 0.060 for t in hats], hats, "hat", 10.0)
+    check(late["tp"] == 0 and late["fp"] == 16, "banc audio: un hat vu 60 ms trop tard n'est pas compte pour le suivant (doubles-croches a 180 BPM)", str(late["tp"]))
+    check(ba.score([], [], "snare", 10.0)["faux_par_minute"] == 0.0, "banc audio: rien a trouver, rien trouve : pas d'erreur")
+    rows = [{"nom": n, "version": "cable", "verite": v, "instruments": {"kick": ba.score(g, truth, "kick", 62.0)}}
+            for n, v, g in (("a", "corrige", truth), ("b", "corrige", []), ("c", "automatique", []))]
+    exp = ba.export(rows, None, 1.0)
+    check(exp["totaux"]["cable"]["kick"]["rappel"] == 0.5 and exp["totaux_automatiques"]["cable"]["kick"]["rappel"] == 0.0,
+          "banc audio: une verite non corrigee a son propre total, jamais melangee aux preuves", str(exp["totaux"]))
+    check("PAS une preuve" in ba.report(rows, detail=False) and "PAS une preuve" not in ba.report(rows[:2], detail=False), "banc audio: le rapport signale les marques non corrigees")
+    check("0.50 -> 0.67 (+0.17)" in ba.compare({"totaux": {"cable": {"kick": {"f1": 0.5, "erreur_mediane_ms": 9}}}}, exp), "banc audio: comparaison avec une mesure d'avant",
+          ba.compare({"totaux": {"cable": {"kick": {"f1": 0.5, "erreur_mediane_ms": 9}}}}, exp))
+    # --- enveloppes : temps et contraste sur des courbes connues
+    T = np.arange(0, 4, 0.001)
+    ev = [1.0, 2.0, 3.0]
+    env = np.zeros(len(T))
+    for t in ev:
+        env = np.maximum(env, np.clip((T - t) / 0.02, 0, 1) * (T >= t) * np.clip(1 - (T - t - 0.02) / 0.1, 0, 1))
+    up, down = ba._ramp(T, env, ev, 0.5), ba._fall(T, env, ev)
+    check(abs(up - 10) <= 1.1 and abs(down - 70) <= 2 and ba.contrast(T, env, ev) == 1.0 and ba.contrast(T, np.ones(len(T)), ev) == 0.0,
+          "banc audio: montee, retombee et contraste d'une enveloppe connue", f"{up} {down}")
+    # --- degradations : meme duree, son direct pas decale, telephone sans graves
+    imp = np.zeros(48000, np.float32)
+    imp[24000] = 1.0
+    wet = ba.degrade(imp, 48000, "micro")
+    tel = ba.degrade(np.sin(2 * np.pi * 60 * np.arange(48000) / 48000), 48000, "telephone")
+    check(len(wet) == 48000 and int(np.abs(wet).argmax()) == 24000 and ba.degrade(imp, 48000, "cable") is imp,
+          "banc audio: la version micro ne decale pas l'attaque, la version cable est le son tel quel")
+    check(float(np.std(tel)) < 0.005, "banc audio: la version telephone n'a plus de graves", f"{np.std(tel):.5f}")
+    try:
+        ba.degrade(imp, 48000, "minitel")
+        check(False, "banc audio: une version inconnue est refusee")
+    except ValueError:
+        check(True, "banc audio: une version inconnue est refusee")
+    # --- pre-marquage hors ligne : juste sur un morceau connu, vide sur du silence, pas de snare inventee
+    for snare, saturated in ((True, False), (False, False), (True, True)):
+        x, tr = ba.song(150, 14.0, snare, saturated)
+        marks = ba.auto_marks(x, 48000)
+        got = {i: ba.score(marks[i], tr[i], i, 14.0) for i in ba.INSTRUMENTS}
+        ok = all(got[i]["f1"] >= 0.95 and abs(got[i]["erreur_mediane_ms"]) < 5 for i in ("kick", "hat"))
+        ok = ok and (got["snare"]["f1"] >= 0.95 if snare else got["snare"]["fp"] == 0)
+        check(ok, f"banc audio: pre-marquage juste (snare {'oui' if snare else 'non'}, kick sature {'oui' if saturated else 'non'})", str({i: g["f1"] for i, g in got.items()}))
+    x, tr = ba.song(100, 20.0)
+    slow = ba.score(ba.auto_marks(x, 48000)["kick"], tr["kick"], "kick", 20.0)
+    check(slow["f1"] >= 0.95, "banc audio: pre-marquage juste aussi a 100 BPM (tempo lent)", str(slow["f1"]))
+    x, tr = ba.song(150, 20.0)
+    quiet = np.zeros(len(x), np.float32)
+    rg = np.random.default_rng(2)
+    quiet[int(10 * 48000):] = 0.004 * rg.standard_normal(len(x) - 480000)
+    x = np.where(np.arange(len(x)) < 480000, x, quiet).astype(np.float32)          # cassure : plus de kick apres 10 s
+    after = [t for t in ba.auto_marks(x, 48000)["kick"] if t > 10.1]
+    check(len(after) <= 1, "banc audio: pas de kick invente par la periode dans une cassure", str(after[:5]))
+    check(ba.auto_marks(np.zeros(96000, np.float32), 48000) == {"kick": [], "snare": [], "hat": []}, "banc audio: silence = aucune marque")
+    # --- fichiers : verite relue, correction jamais ecrasee, dossier mesure
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        x, tr = ba.song(150, 8.0, True)
+        wav = d / "extrait [1].wav"                                       # crochets : un motif de recherche ne doit pas les interpreter
+        with _wave.open(str(wav), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(48000)
+            w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+        out = ba.annotate(wav)
+        check(out.name == "extrait [1].drums.json" and ba.read_truth(out)["source"] == "automatique" and len(ba.read_truth(out)["kick"]) >= 15,
+              "banc audio: annoter ecrit une verite marquee « automatique »")
+        ba.write_truth(out, tr, "corrige")
+        try:
+            ba.annotate(wav)
+            kept = False
+        except FileExistsError:
+            kept = ba.read_truth(out)["kick"] == [round(t, 4) for t in tr["kick"]]
+        check(kept and not list(d.glob("*.tmp")), "banc audio: une verite corrigee n'est jamais ecrasee par le pre-marquage")
+        (d / "sans_audio.drums.json").write_text("{}", encoding="utf-8")
+        import contextlib
+        import io
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            rows = ba.run(ba.jobs_folder(d, ("cable", "telephone"), 1.0), 1)
+        check([(r["nom"], r["version"], r["verite"]) for r in rows] == [("extrait [1]", "cable", "corrige"), ("extrait [1]", "telephone", "corrige")] and "introuvable" in err.getvalue(),
+              "banc audio: un dossier est mesure dans chaque version, une verite sans audio est signalee", str([(r["nom"], r["version"]) for r in rows]))
+    # --- non-regression du detecteur d'aujourd'hui (synthetique) : les seuils se relevent avec les tickets #494, #96 et #495
+    tot = ba.totals(ba.run([j for j in ba.jobs_synthetic(10.0, ("cable",), 1.0) if j[0].startswith("150")], 1))["cable"]
+    check(tot["kick"]["f1"] >= 0.75 and tot["hat"]["precision"] >= 0.9, "banc audio: non-regression a 150 BPM (kick et hats)", str({i: m["f1"] for i, m in tot.items()}))
+
+
+def check_annoter_drums() -> None:
+    """#493 : outil de correction des marques (modele, son de controle, gestes a la souris, enregistrement)."""
+    print("Correction des marques kick / snare / hat")
+    import tkinter as tk
+    import wave as _wave
+    import annoter_drums as an
+    import bench_audio as ba
+    m = an.Marks({"kick": [2.0, 1.0]})
+    m.snapshot()
+    m.move("kick", 1.0, 3.0)
+    check(m.t["kick"] == [2.0, 3.0] and m.dirty and m.nearest("kick", 2.95, 0.1) == 3.0 and m.nearest("kick", 2.5, 0.1) is None, "marques: deplacer garde l'ordre, la plus proche se trouve")
+    check(m.undo() and m.t["kick"] == [1.0, 2.0] and not m.undo(), "marques: annuler rend l'etat d'avant, une seule fois")
+    x = np.zeros(48000, np.float32)
+    mixed = an.mix_clicks(x, 48000, {"kick": [0.5], "snare": [0.2], "hat": []}, ["kick"])
+    check(float(np.abs(mixed[24000:24600]).max()) > 0.1 and float(np.abs(mixed[:23999]).max()) == 0.0, "marques: un clic sur chaque marque de l'instrument choisi, aucun sur les autres")
+    pl = an.Player()
+    pl.buf, pl.rate, pl.playing = np.arange(1000, dtype=np.float32), 1000, True
+    pl.speed = 0.5
+    half = pl.fill(4)
+    pl.speed, pl.loop, pl.pos = 1.0, (0.1, 0.2), 195.0
+    looped = pl.fill(10)
+    check(np.allclose(half, [0, 0.5, 1, 1.5]) and np.allclose(looped, [195, 196, 197, 198, 100, 101, 102, 103, 104, 105]), "marques: lecture a mi-vitesse et boucle sur la vue", f"{half} {looped}")
+    pl.loop, pl.pos = None, 997.0
+    tail = pl.fill(10)
+    check(not pl.playing and float(tail[-1]) == 0.0, "marques: la lecture s'arrete a la fin")
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td)
+        x, tr = ba.song(120, 6.0, True)
+        for name in ("a.wav", "b.wav"):
+            with _wave.open(str(d / name), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(48000)
+                w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+            ba.write_truth(ba.truth_path(d / name), tr, "automatique")
+        root = tk.Tk()
+        asked = []
+        real = an.messagebox.askyesnocancel
+        an.messagebox.askyesnocancel = lambda *a, **k: asked.append(1)          # « Annuler » (None)
+        try:
+            app = an.App(root, an.find_files([d]))
+            root.update()
+            w0 = {k: b.winfo_x() for k, b in app.buttons.items()}
+            y = {i: an.WAVE_H + (k + 0.5) * an.LANE_H for k, i in enumerate(ba.INSTRUMENTS)}
+            n = len(app.marks.t["kick"])
+            app.set_view(0.0, 2.0)
+            app.press(app.to_px(0.5), y["kick"])
+            app.motion(app.to_px(0.6))
+            app.release(app.to_px(0.6))
+            check(len(app.marks.t["kick"]) == n and app.marks.nearest("kick", 0.6, 0.003) is not None and app.marks.nearest("kick", 0.5, 0.01) is None,
+                  "marques: glisser une marque la deplace", str(app.marks.t["kick"][:4]))
+            app.press(app.to_px(0.507), y["kick"])
+            app.release(app.to_px(0.507))
+            check(app.marks.nearest("kick", 0.5, 0.004) is not None, "marques: un clic ajoute une marque calee sur l'attaque voisine", str(app.marks.t["kick"][:4]))
+            app.erase(app.to_px(0.6), y["kick"])
+            check(app.marks.nearest("kick", 0.6, 0.003) is None and len(app.marks.t["kick"]) == n, "marques: le clic droit supprime")
+            h = len(app.marks.t["hat"])
+            app.press(app.to_px(0.55), y["hat"])
+            app.motion(app.to_px(0.95))
+            app.release(app.to_px(0.95))
+            picked = len(app.sel[1])
+            app.delete_selection()
+            check(picked == 3 and len(app.marks.t["hat"]) == h - 3, "marques: selection au glisser dans le vide, puis Suppr", f"{picked} {h} {len(app.marks.t['hat'])}")
+            app.undo()
+            check(len(app.marks.t["hat"]) == h, "marques: Ctrl+Z rend les marques supprimees")
+            t0 = app.to_t(300)
+            app.wheel(300, 1, False)
+            check(abs(app.to_t(300) - t0) < 1e-6 and app.view[1] - app.view[0] < 2.0, "marques: le zoom garde l'instant sous la souris")
+            app.center(3.0)
+            box = app.over.bbox("all")
+            check(abs(sum(app.view) / 2 - 3.0) < 1e-6 and abs((box[0] + box[2]) / 2 - app.over.winfo_width() / 2) < 4,
+                  "marques: un clic dans la barre d'ensemble y amene la vue, et son repere suit", f"{app.view} {box}")
+            app.step(1)
+            check(app.index == 0 and len(asked) == 1, "marques: changer d'extrait avec des corrections non enregistrees demande d'abord (Annuler = on reste)")
+            app.save()
+            check(ba.read_truth(d / "a.drums.json")["source"] == "automatique" and not app.marks.dirty, "marques: un brouillon reste « automatique »")
+            app.save(True)
+            back = ba.read_truth(d / "a.drums.json")
+            check(back["source"] == "corrige" and back["kick"] == [round(t, 4) for t in app.marks.t["kick"]], "marques: Save as checked fait de la reference une preuve, relue a l'identique")
+            app.toggle_speed()
+            app.toggle_loop()
+            root.update()
+            check({k: b.winfo_x() for k, b in app.buttons.items()} == w0, "marques: les boutons ne bougent pas quand leur texte change")
+            app.step(1)
+            check(app.index == 1 and len(asked) == 1 and app.marks.source == "automatique", "marques: une fois enregistre, on passe a l'extrait suivant")
+            app.quit()
+        finally:
+            an.messagebox.askyesnocancel = real
+            try:
+                root.destroy()
+            except tk.TclError:
+                pass
+
+
 def check_bench_kick() -> None:
     """Lot 2 de la spec synchro son / image : le banc du detecteur de kick (appariement, metriques, fichiers, corpus synthetique, non-regression)."""
     print("Banc du detecteur de kick")
@@ -23416,7 +23606,7 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_bench_audio", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
 
@@ -23430,7 +23620,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",

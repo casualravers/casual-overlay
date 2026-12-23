@@ -1,6 +1,6 @@
 # Synchro son / image (latence, pulsation, avance)
 
-Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fichiers : core/pulse.py, core/latency.py, engine/audio.py (horodatage, _lead_step), tools/mesure_latence.py, tools/calibrer_avance.py, tools/bench_kick.py.
+Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fichiers : core/pulse.py, core/latency.py, engine/audio.py (horodatage, _lead_step), tools/mesure_latence.py, tools/calibrer_avance.py, tools/bench_kick.py, tools/bench_audio.py, tools/annoter_drums.py.
 
 **Latence mesuree** (`python tools/mesure_latence.py`, `check_latence` dans `check_gl.py`) : un kick est injecte, la vraie chaine (`AudioAnalyzer` + `Renderer`, strobe en mode kick) le montre ; on releve debut du son -> kick detecte -> premiere image rendue avec l'eclair (compteur `Renderer.strobe_fired` : un eclair de 70 ms peut tomber entre deux images d'un rendu logiciel lent, le pixel blanc seul le rate)
 (`fbo.read`, donc rendu termine), rendu simule a 60 images/s. Mode interne (defaut, sans materiel) : kicks ecrits dans le tampon audio par blocs de 512 au rythme reel. Poste de dev, processus seul : **mediane ~29 ms, pire 44 ms** (analyse ~18 ms, rendu ~16 ms) ;
@@ -60,3 +60,48 @@ une mesure de l'application.
 
 - Le texte de l'estimation (`lead_label`, onglet Sound) varie de ~40 a ~90 caracteres (« Avance auto : estimee quand la projection est ouverte » a « Avance auto : 85 ms = son 22 + detection 15 + image 23 + affichage ~25 ») : sans largeur fixe, un texte long elargissait toute la colonne et **decalait le curseur Lead d'environ 45 px**. La ligne a maintenant une taille fixe : deux lignes (`height=2`), `wraplength=360`, et `width` en caracteres calculee depuis cette largeur (le texte long passe sur la 2e ligne).
 - Test : `lead_shift360` (quatre textes x trois valeurs de Lead : largeur de l'onglet, taille du label, position du curseur et du voyant de pulsation identiques).
+
+## Banc audio de reference : kick, snare, hat (#493)
+
+Etude et plan : issue #492. `tools/bench_kick.py` ne juge que le kick, surtout sur du synthetique ou il est presque parfait ; `tools/bench_audio.py` juge les trois instruments sur de la **vraie musique**, en trois versions : `cable` (tel quel), `micro` (reverberation de 0,35 s et souffle), `telephone` (rien sous 300 Hz, -30 dB, souffle).
+
+```bash
+python tools/bench_audio.py extraire set.wav --a 120 --duree 30 --dossier D:\banc   # un extrait (ffmpeg)
+python tools/bench_audio.py annoter D:\banc\*.wav                                   # pre-marque
+python tools/annoter_drums.py D:\banc                                               # corriger a l'oreille
+python tools/bench_audio.py --dossier D:\banc --json depart.json                    # mesurer
+python tools/bench_audio.py --dossier D:\banc --comparer depart.json                # apres un changement
+```
+
+- **Verite** : `<audio>.drums.json` (`kick`, `snare`, `hat`, `source`). `automatique` = pre-marque : le rapport la totalise A PART et ecrit « PAS une preuve ». `corrige` = passe par « Save as checked » ; `annoter` refuse alors de l'ecraser. Audios et marques restent hors du depot.
+- **Pre-marquage** (`auto_marks`) : calcul hors ligne qui voit le morceau entier (periode globale, voisinage des deux cotes) ; rien de commun avec le detecteur juge, sinon le banc le mesurerait contre lui-meme.
+- **Appariement** : fenetre des hats de -15 a +45 ms, pour qu'un hat vu trop tard ne soit pas compte pour le suivant (83 ms entre deux a 180 BPM). Les 2 premieres secondes ne comptent pas.
+- **Enveloppes** (synthetique seulement) : montee a 50 % / 90 % du pic, retombee a 30 %, contraste entre deux doubles-croches.
+- **Piege** : la recherche de periode allait jusqu'a 0,64 s et calait des sets a 150 BPM sur un temps et demi (139 a 146 kicks marques au lieu de 43 a 88). 120 a 187 BPM est maintenant prefere, plus lent seulement si c'est nettement plus net.
+- **Outil de correction** : une bande par instrument, avec derriere les marques l'energie de SA bande de frequences ; clic = marque calee sur l'attaque, mi-vitesse, boucle sur la vue, clic sonore par instrument.
+
+**Etat de depart** (F1, retard median ; synthetique : 12 morceaux de 20 s, sensibilite 1) :
+
+| Version | Kick | Snare posee sur un kick | Hats en doubles-croches |
+|---|---|---|---|
+| cable | 0,93, 33 ms | 0 | 0,42, 19 ms |
+| micro | 1,00, 24 ms | 0 | 0,40, 19 ms |
+| telephone | 1,00, 11 ms | 0 | 0,15, 27 ms |
+
+| Enveloppe | 50 % / 90 % du pic | Retombee a 30 % |
+|---|---|---|
+| kick | 34 / 50 ms | 450 ms (plafond de la mesure) |
+| snare | 25 / 37 ms | 339 ms |
+| hat | 19 / 26 ms | 109 ms |
+
+Contraste a 124 / 150 / 174 BPM : source hat 0,68 / 0,58 / 0,51 ; aigus 0,31 / 0,25 / 0,21.
+
+**Tendance sur 8 extraits reels** (140, 150 et 180 BPM ; marques **automatiques**, a refaire une fois corrigees) :
+
+| Version | Kick, sensibilite 1 | Kick, sensibilite 2,6 | Hats, sensibilite 1 | Hats, sensibilite 2,6 |
+|---|---|---|---|---|
+| cable | 0,31 | 0,40 | 0,36 | 0,60 |
+| micro | 0,39 | 0,51 | 0,29 | 0,56 |
+| telephone | 0,58 | 0,58 | 0,07 | 0,07 |
+
+`check_gl.py` : `check_bench_audio` (pur) et `check_annoter_drums` (fenetre). **Non verifie** : la justesse des marques tant que l'utilisateur ne les a pas corrigees ; les versions `micro` et `telephone` sont simulees.
