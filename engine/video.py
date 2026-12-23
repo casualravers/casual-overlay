@@ -511,6 +511,10 @@ class ProducerManager:
 
     _suspended = False
 
+    @property
+    def suspended(self) -> bool:
+        return self._suspended
+
     def suspend(self) -> None:
         """Un autre mode (Snap/Ridge) fournit le fond : arrete ffmpeg sans toucher au lecteur ni au
         fil du gestionnaire. Les demandes de redemarrage sont ignorees jusqu'a `resume()`."""

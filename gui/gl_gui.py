@@ -46,6 +46,7 @@ import audio2wave_gl as gl
 from core import automation as core_automation
 from core import faderscale as fader_math
 from core import response
+from engine import live_link
 from engine import window as window_engine
 import skin
 import theme
@@ -450,10 +451,11 @@ def activate_mode(s, live, new: str) -> str | None:
             s.live_args.device = device
         if s.manager is not None:
             s.reader = s.manager.reader
+        if s.manager is not None and not live_link.covers(s):      # Live dessine en GL : ffmpeg reste arrete
             resumed = copy.copy(s.live_args)
             resumed.size = f"{s.render_size[0]}x{s.render_size[1]}"
             s.manager.resume(resumed)
-        else:
+        if s.manager is None:
             s.reader = s.base_reader
     else:
         s.reader = src.reader
@@ -1082,7 +1084,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if m == "live":
             with faderscale.faders_for_panels():              # les curseurs d'audio2wave deviennent des faders (#403)
                 panel["ctrl"] = live.build_gui(s.live_args, render_w, render_h, live_status, restart_event, s.stop_event,
-                                               s.finished_event, on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf)
+                                               s.finished_event, on_switch_mode=on_switch, **PANEL_OPTIONS, parent=pf,
+                                               instant=lambda: live_link.covers(s))
         else:
             src = s.pysrc
             never = threading.Event()     # leur refresh() ferme la fenetre quand cet evenement est positionne: jamais ici
@@ -1256,6 +1259,12 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if bool(args.fullscreen) != last["fullscreen"]:
             last["fullscreen"] = bool(args.fullscreen)
             s.commands.put(f"fullscreen={int(last['fullscreen'])}")
+        if live_link.covers(s):                     # dessine en GL (#501) : `args` est relu a chaque image, rien a relancer
+            if manager is not None and not manager.suspended:
+                manager.suspend()
+            bad = gl.invalid_colors(args, None)
+            live_status["text"] = f"Couleur inconnue: {', '.join(bad)} (en attente d'un nom valide)" if bad else live_link.STATUS
+            return
         if manager is None:
             live_status["text"] = "Mode --synthetic: les reglages du fond ffmpeg sont ignores"
             return
@@ -1269,6 +1278,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             # La GUI d'audio2wave applique chaque saisie apres 400 ms: "teal" tape lentement passe par "t".
             # ffmpeg ne refuse pas un nom inconnu (il logue et affiche du blanc): on attend un nom valide.
             live_status["text"] = f"Couleur inconnue: {', '.join(bad)} (en attente d'un nom valide)"
+            return
+        if getattr(manager, "suspended", False):    # retour d'un style dessine en GL vers ffmpeg
+            manager.resume(new)
             return
         if live.producer_command(new) == live.producer_command(manager.args):
             live_status["text"] = "Reglages a jour"   # rien ne change cote ffmpeg (ex. plein ecran)

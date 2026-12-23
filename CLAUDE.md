@@ -70,6 +70,7 @@ engine/          moteur sans rendu GL (importe core/ et les dependances facultat
   analysis_process  capture + analyse du son dans un processus a part, etat en memoire partagee (#497, voir docs/fonctions/audio.md)
   preview        apercu d'une scene : capture reduite (JPEG) de la fenetre de rendu
   native_modes   Snap (pencil, simple, rekordbox) et Ridge dessines en GL : analyse d'audio2wave + shaders `mode_*.frag`, `NativeModeSource`, `ModeGL`
+  live_mode      fond Live dessine en GL depuis l'analyse commune (live_link : GL ou ffmpeg, #501)
   doodle_feed    fil de recuperation des doodles (urllib + Pillow), file Session.doodle_queue
   projection     Projection (fenetre a la demande, reprise auto), logo, boucle de rendu (gl_main / loop)
   app            run_app (micro, producteur, session, arret propre ; la GUI lui est injectee, jamais importee)

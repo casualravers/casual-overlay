@@ -92,6 +92,9 @@ LINE_WIN_SIZE = 2048
 MAX_BAR_GAP = 0.7
 
 
+LOOKS = ("classic", "neon")       # dessin du spectre chez un hote qui le dessine lui-meme (casual-overlay, #511)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """`argv` : arguments a analyser (sans le nom du programme), `None` = sys.argv[1:]."""
     p = argparse.ArgumentParser(
@@ -159,6 +162,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Repartition des frequences en X (defaut: log)")
     p.add_argument("--amp-scale", choices=["lin", "sqrt", "cbrt", "log"], default="cbrt",
                     help="Echelle d'amplitude (defaut: cbrt)")
+    p.add_argument("--look", choices=LOOKS, default="classic",
+                    help="Dessin du spectre quand un programme hote le dessine lui-meme (casual-overlay) : "
+                         "neon = barres arrondies, lueur et trait de crete. Sans effet avec ffmpeg (defaut: classic)")
     p.add_argument("--stereo", action="store_true",
                     help="Trace chaque canal separement. Par defaut l'audio est reduit en mono: "
                          "plus lisible, et deux fois moins de FFT a calculer")
@@ -1432,8 +1438,13 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
              *, parent: object | None = None,
              on_change: Callable[[argparse.Namespace], None] | None = None,
              embedded: bool = False, presets_first: bool = False,
-             compact: bool = False) -> "GuiController":
+             compact: bool = False,
+             instant: Callable[[], bool] | None = None) -> "GuiController":
     """Petite fenetre de reglages.
+
+    `instant` (casual-overlay, #501) : l'hote dessine lui-meme le fond et relit
+    `args` a chaque image. Tant qu'il rend True, un reglage est applique tout de
+    suite (INSTANT_APPLY_MS, sans attendre l'immobilite), courbes comprises.
 
     Options pour un programme HOTE, memes qu'audio2wave_snap.py (voir sa
     docstring) : `parent`, `embedded`, `presets_first`, `compact`, `on_change`.
@@ -1524,15 +1535,20 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
     APPLY_DEBOUNCE_MS = 400
     apply_after_id: dict[str, str | None] = {"id": None}
 
+    INSTANT_APPLY_MS = 10
+
     def schedule_apply(*_args: object) -> None:
+        now = instant is not None and instant()
         if apply_after_id["id"] is not None:
+            if now:
+                return          # deja programme dans quelques ms : une rafale ne le repousse pas
             root.after_cancel(apply_after_id["id"])
 
         def run_apply() -> None:
             apply_after_id["id"] = None
             apply()
 
-        apply_after_id["id"] = root.after(APPLY_DEBOUNCE_MS, run_apply)
+        apply_after_id["id"] = root.after(INSTANT_APPLY_MS if now else APPLY_DEBOUNCE_MS, run_apply)
 
     # Memes constantes de marge et memes helpers (add_label/add_section_title/
     # add_separator) qu'audio2wave_snap.py/audio2wave_ridge.py --gui, a la
@@ -1775,6 +1791,13 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
     amp_scale_var = add_dropdown("Echelle amplitude", "amp_scale", args.amp_scale,
                                  ("lin", "sqrt", "cbrt", "log"), panel="right")
 
+    look_var = None
+    if instant is not None:          # seulement chez un hote qui dessine lui-meme : ffmpeg ne sait pas le faire
+        look_var = add_dropdown("Look", "look", args.look.capitalize(), tuple(v.capitalize() for v in LOOKS), panel="right",
+                                tooltip="Dessin du spectre. Neon : barres arrondies, lueur, et un trait qui reste un instant a la hauteur maximale. "
+                                        "Uniquement pour le style analyzer.")
+        controls["look"] = lambda value: look_var.set(str(value or "classic").capitalize())
+
     stereo_var = tk.BooleanVar(value=args.stereo)
     tk.Checkbutton(root, text="Stereo", variable=stereo_var,
                   ).grid(row=next_row("right"), column=RIGHT_LABEL_COL, columnspan=2, sticky="w",
@@ -1838,6 +1861,8 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
         args.freq_scale = freq_scale_var.get()
         args.amp_scale = amp_scale_var.get()
         args.stereo = stereo_var.get()
+        if look_var is not None:
+            args.look = look_var.get().lower()
         size_text = (width_var.get().strip(), height_var.get().strip())
         if size_text != untouched_size:
             try:
@@ -1890,6 +1915,8 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
                   and (key not in controls or key in PRESET_EXCLUDED_CONTROLS)]
         if "style" in overrides:
             controls["style"](overrides["style"])
+        if "look" in controls and "look" not in overrides:
+            controls["look"]("classic")          # preset ou scene d'avant ce reglage : le dessin d'origine
         for key, value in overrides.items():
             if (key != "style" and key != AutomationManager.AUTOMATION_KEY
                     and key in controls and key not in PRESET_EXCLUDED_CONTROLS):

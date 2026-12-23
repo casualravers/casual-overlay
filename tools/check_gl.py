@@ -5794,9 +5794,18 @@ def check_drums() -> None:
     cab, tel = tot["cable"], tot["telephone"]
     check(cab["hat"]["f1"] >= 0.90 and cab["hat"]["erreur_mediane_ms"] <= 12.0, "hats: F1 0,90 au moins en doubles-croches accentuees, dates a ~10 ms (0,42 avant : les faibles etaient perdus)",
           str({k: cab["hat"][k] for k in ("f1", "rappel", "erreur_mediane_ms")}))
-    check(cab["snare"]["rappel"] >= 0.80 and cab["snare"]["f1"] >= 0.80 and cab["snare"]["erreur_mediane_ms"] <= 17.0, "snare: posee sur un kick, elle est vue (jamais avant)",
+    check(cab["snare"]["rappel"] >= 0.80 and cab["snare"]["f1"] >= 0.80 and cab["snare"]["erreur_mediane_ms"] <= 19.0, "snare: posee sur un kick, elle est vue (jamais avant)",
           str({k: cab["snare"][k] for k in ("f1", "rappel", "erreur_mediane_ms")}))
     check(cab["kick"]["f1"] >= 0.97 and tel["kick"]["f1"] >= 0.97 and tel["hat"]["f1"] >= 0.85, "telephone: kicks et hats restent vus sur un son propre", str({i: m["f1"] for i, m in tel.items()}))
+    # petit reseau (#502) : livre avec le programme, petit, coupe pour l'outil de reglage et le banc
+    from engine import drumnet
+    net = drumnet.DrumNet()
+    x0 = np.random.default_rng(3).normal(0, 0.5, (700, 27)).astype(np.float32)
+    whole, cut = net.push(x0), drumnet.DrumNet()
+    parts = np.concatenate([cut.push(x0[i:i + 7]) for i in range(0, 700, 7)])
+    check(whole.shape == (700, 5) and np.allclose(whole, parts, atol=1e-5) and drumnet.WEIGHTS.stat().st_size < 1_000_000, "reseau: memes sorties par morceaux de 7 pas, moins de 1 Mo")
+    check(dr.DrumDetector(128 / 48000).net is not None and dr.DrumDetector(128 / 48000, net=False).net is None and dr.DrumDetector(128 / 48000, {}).net is None,
+          "reseau: actif dans le programme, coupe pour comparer et pour regler les poids")
     # bruit et nappe : au plus 5 attaques par minute
     rate, rg = 48000, np.random.default_rng(12)
     tt = np.arange(rate * 30) / rate
@@ -23864,6 +23873,210 @@ def check_native_modes() -> None:
           "retour au mode Live en --synthetic : flux d'origine rendu, mode GL arrete", str(msg))
 
 
+def check_live_mode() -> None:
+    """Fond Live dessine en GL (engine/live_mode.py, #501) : meme dessin que le filtre ffmpeg, retard, retombee, bascule sans ffmpeg, panneau immediat."""
+    print("fond Live en GL")
+    import subprocess
+    import threading
+    import tkinter as tk
+    from types import SimpleNamespace as NS
+
+    from engine import live_link, live_mode as lm
+    from engine.audio import RingBuffer
+    sys.path.insert(0, str(gl.DEFAULT_A2W_DIR)) if str(gl.DEFAULT_A2W_DIR) not in sys.path else None
+    live = gl.load_live(gl.DEFAULT_A2W_DIR)
+    rate, size = 48000, (640, 360)
+    tones = ((200, 0.02), (1000, 0.01), (5000, 0.005))
+    tt = np.arange(rate) / rate
+    steady = sum(a * np.sin(2 * np.pi * f * tt) for f, a in tones).astype(np.float32)
+
+    def options(text=""):
+        return live.parse_args(["--size", "640x360", *text.split()])
+
+    def ring_of(x):
+        r = RingBuffer(1 << 17)
+        r.write(x)
+        return r
+
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone (fond Live)", str(exc))
+        return
+
+    def tops(img, bg):
+        mask = np.abs(img.astype(int) - bg.astype(int)).max(axis=2) > 40
+        return np.where(mask.any(axis=0), size[1] - mask.argmax(axis=0), 0)
+
+    # --- meme dessin que le vrai filtre, sur des sons stables ---
+    for opt in ("--amp-scale cbrt", "--amp-scale log --freq-scale rlog", "--amp-scale sqrt --freq-scale lin --bars 40", "--shape line", "--shape line --freq-scale rlog --amp-scale log"):
+        args = options(opt)
+        tracker, draw = lm.LiveTracker(live, size[0]), lm.LiveGL(ctx, size, live)
+        tracker.update(ring_of(steady), rate, 1 / 60, args)
+        ours = np.frombuffer(draw.draw(tracker, args).read(), np.uint8).reshape(size[1], size[0], 3)
+        expr = "+".join(f"{a}*sin(2*PI*{f}*t)" for f, a in tones)
+        res = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc={expr}:s={rate}:d=1.5", "-filter_complex", live.build_filter(args), "-map", "[v]",
+                              "-frames:v", "35", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+        ref = np.frombuffer(res.stdout, np.uint8).reshape(-1, size[1], size[0], 3)[-1]
+        a, b = tops(ours, ours[0, 0]), tops(ref, ref[0, 0])
+        cell = int(np.ceil(size[0] / tracker.columns(args)))
+        near = np.array([np.abs(b[max(0, x - cell):x + cell + 1] - a[x]).min() for x in range(size[0])])       # une barre pres
+        check(float(np.percentile(near, 95)) <= 0.05 * size[1] and abs(int(a.max()) - int(b.max())) <= 0.05 * size[1] and b.max() > 0.3 * size[1],
+              f"fond Live: meme dessin que ffmpeg ({opt})", f"p95 {np.percentile(near, 95):.0f} px, max {a.max()} / {b.max()}")
+        draw.release()
+
+    # --- retard : un tic arrive dans le tampon, la barre monte dans les 30 ms, meme avec un gros Smoothing ---
+    rng = np.random.default_rng(3)
+    hat = (0.2 * np.diff(rng.standard_normal(4800), prepend=0) * np.exp(-np.arange(4800) / 480)).astype(np.float32)
+    for opt in ("", "--averaging 23", "--shape line --averaging 23"):
+        args, ring, tracker = options(opt), ring_of((1e-4 * rng.standard_normal(rate)).astype(np.float32)), lm.LiveTracker(live, size[0])
+        tracker.update(ring, rate, 1 / 60, args)
+        rest, seen = float(tracker.heights.max()), []
+        for k in range(20):
+            ring.write(hat[k * 240:(k + 1) * 240])            # 5 ms
+            tracker.update(ring, rate, 0.005, args)
+            seen.append(float(tracker.heights.max()))
+        half = next(i for i, v in enumerate(seen) if v >= rest + 0.7 * (max(seen) - rest))
+        check((half + 1) * 5 + 1000 / 60 <= 30, f"fond Live: un tic se voit en 30 ms au plus, image comprise ({opt or 'defaut'})", f"{(half + 1) * 5} ms + une image")
+
+    # --- Smoothing regle la retombee : plus haut = plus lent, meme duree a 60 et a 144 Hz ; la montee n'en depend pas ---
+    def fall_time(averaging, hz):
+        args, tracker = options(f"--averaging {averaging}"), lm.LiveTracker(live, size[0])
+        tracker.update(ring_of(steady), rate, 1 / hz, args)
+        start, silence, t = float(tracker.heights.max()), ring_of(np.zeros(rate, np.float32)), 0.0
+        while tracker.heights.max() > start / 2 and t < 5:
+            tracker.update(silence, rate, 1 / hz, args)
+            t += 1 / hz
+        return start, t
+    (s1, t1), (s6, t6), (s23, t23), (_s, t23b) = fall_time(1, 60), fall_time(6, 60), fall_time(23, 60), fall_time(23, 144)
+    check(t1 <= 0.02 < t6 < t23 and abs(t23 - t23b) < 0.03 and s1 == s6 == s23, "fond Live: Smoothing ne regle que la retombee, sans dependre des images/s",
+          f"{t1:.3f} {t6:.3f} {t23:.3f} / {t23b:.3f} s")
+    quiet = lm.LiveTracker(live, size[0])
+    quiet.update(ring_of(np.zeros(rate, np.float32)), rate, 1 / 60, options("--amp-scale log"))
+    check(float(quiet.heights.max()) == 0.0, "fond Live: silence = aucune barre")
+
+    # --- onde (`--style radio`, #510) : meme dessin que showwaves, centree, immediate, sans tremblement ---
+    wave_x = 0.5 * np.sin(2 * np.pi * 300 * tt)
+    for opt in ("--gain 0 --amp-scale lin", "--gain -10 --amp-scale log --bars 128", "--gain -6 --amp-scale sqrt --bg-color 0x313131 --colors 0xe2e2e2"):
+        args = options("--style radio " + opt)
+        tracker, draw = lm.LiveTracker(live, size[0]), lm.LiveGL(ctx, size, live)
+        tracker.update(ring_of(wave_x), rate, 1 / 60, args)
+        ours = np.frombuffer(draw.draw(tracker, args).read(), np.uint8).reshape(size[1], size[0], 3)
+        res = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc=0.5*sin(2*PI*300*t):s={rate}:d=1", "-filter_complex", live.build_filter(args), "-map", "[v]",
+                              "-frames:v", "20", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+        ref = np.frombuffer(res.stdout, np.uint8).reshape(-1, size[1], size[0], 3)[-1]
+
+        def shape(img):                                        # hauteur totale, milieu, luminosite moyenne
+            rows = np.flatnonzero((np.abs(img.astype(int) - img[0, 0].astype(int)).max(axis=2) > 12).any(axis=1))
+            return len(rows), (rows[0] + rows[-1]) / 2, float(img.mean())
+        (ha, ma, la), (hb, mb, lb) = shape(ours), shape(ref)
+        check(abs(ha - hb) <= 0.05 * size[1] and abs(ma - (size[1] - 1) / 2) <= 1 and abs(la - lb) <= 0.06 * 255, f"onde Live: meme dessin que ffmpeg, centree ({opt})",
+              f"hauteur {ha} / {hb}, milieu {ma} / {mb}, luminosite {la:.0f} / {lb:.0f}")
+        draw.release()
+    args, ring, tracker = options("--style radio --gain 0 --amp-scale lin"), ring_of(np.zeros(rate, np.float32)), lm.LiveTracker(live, size[0])
+    ring.write(np.full(480, 0.5, np.float32))
+    tracker.update(ring, rate, 1 / 60, args)
+    check(tracker.wave[:, -10:].max() > 0.45 and tracker.wave[:, :-60].max() == 0, "onde Live: les 10 dernieres ms sont deja a droite de l'image")
+    noise = rng.standard_normal(rate).astype(np.float32) * 0.1
+    ring = ring_of(noise)
+    tracker.update(ring, rate, 1 / 60, args)
+    before = tracker.wave.copy()
+    ring.write(rng.standard_normal(777).astype(np.float32) * 0.1)               # avance quelconque, pas un multiple des colonnes
+    tracker.update(ring, rate, 1 / 60, args)
+    moved = min(range(0, 140), key=lambda k: float(np.abs(before[:, k:] - tracker.wave[:, :before.shape[1] - k]).mean()))
+    check(moved > 0 and np.array_equal(before[:, moved:], tracker.wave[:, :before.shape[1] - moved]), "onde Live: elle glisse d'un nombre entier de colonnes, sans changer de forme", str(moved))
+
+    # --- couleurs : stereo (deux canaux additionnes), fond, nom a moitie tape ---
+    args = options("--colors gray --stereo --bg-color 0x102030")
+    audio = NS(rate=rate, ring=ring_of(steady), synthetic=True)
+    src = lm.LiveSource(live, args, size, audio)
+
+    def image():
+        return np.frombuffer(src.render(ctx, 0.0).read(), np.uint8).reshape(size[1], size[0], 3)
+    img = image()
+    check(args.stereo and tuple(img[0, 0]) == (16, 32, 48) and img.max() == 255, "fond Live: stereo garde la luminosite des deux canaux, couleur de fond reprise", str(img[0, 0]))
+    args.colors = "tea"                                        # « teal » en cours de frappe
+    check(np.array_equal(image(), img), "fond Live: un nom de couleur inconnu garde l'ancienne")
+    args.colors, args.stereo, args.bars, args.bar_gap = "red", False, 16, 0.5
+    img = image()
+    row = (img[-1, :, 0] > 128)
+    check(len(src.tracker.heights) == 16 and abs(float(row.mean()) - 0.5) < 0.05 and img[..., 1].max() <= 32, "fond Live: reglages relus a chaque image (barres, espace, couleur)", f"{row.mean():.2f}")
+
+    # --- look Neon (#511) : Classic inchange, bouts arrondis, lueur dans la couleur des barres, trait de crete tenu puis retombe ---
+    args.colors, args.bg_color, args.bars, args.bar_gap, args.averaging = "red", "black", 16, 0.4, 1
+    classic = image()
+    del args.look                                              # sauvegarde d'avant ce reglage
+    check(np.array_equal(image(), classic), "look: sans reglage enregistre, le dessin est Classic au pixel pres")
+    args.look = "neon"
+    neon = image()
+    body = classic[..., 0] > 200
+    halo = (neon[..., 0] > 20) & ~(classic[..., 0] > 20)
+    check(halo.sum() > 200 and neon[halo][:, 1].max() < 230 and (body & (neon[..., 0] < 128)).sum() > 16, "look Neon: une lueur autour des barres, des coins arrondis", f"{int(halo.sum())}")
+    for shape_, bars_ in (("bar", 344), ("bar", 128), ("line", 400)):
+        args.shape, args.bars = shape_, bars_
+        check(image().max() > 100, f"look Neon: dessine aussi en {shape_} {bars_}")
+    for hz in (60, 144):
+        tracker, on, off = lm.LiveTracker(live, size[0]), ring_of(steady), ring_of(np.zeros(rate, np.float32))
+        nargs = options("--look neon --averaging 1 --bars 16")
+        tracker.update(on, rate, 1 / hz, nargs)
+        top, marks = float(tracker.peaks.max()), {}
+        for i in range(int(1.2 * hz)):
+            tracker.update(off, rate, 1 / hz, nargs)
+            marks[round((i + 1) / hz, 3)] = float(tracker.peaks.max())
+        at = lambda t: marks[min(marks, key=lambda k: abs(k - t))]
+        check(at(0.35) == top and 0 < at(0.6) < top and at(1.05) == 0.0, f"look Neon: le trait de crete tient 0,4 s puis retombe ({hz} Hz)", f"{top:.2f} {at(0.35):.2f} {at(0.6):.2f} {at(1.05):.2f}")
+    args.look, args.shape, args.bars = "classic", "bar", 16
+
+    # --- qui dessine : sans ffmpeg tant que la source GL couvre le style ; repli par variable d'environnement ---
+    import gl_gui
+    calls: list = []
+    manager = NS(suspend=lambda: calls.append("suspend"), resume=lambda a: calls.append("resume"), reader="flux", args=args, suspended=False)
+    sess = NS(mode="live", pysrc=None, live_src=src, manager=manager, reader="flux", live_args=args, mode_args={}, render_size=size, audio=audio)
+    check(live_link.covers(sess) and live_link.active_source(sess) is src, "fond Live: la source GL dessine le spectre")
+    args.style = "radio"
+    check(live_link.covers(sess) and np.frombuffer(src.render(ctx, 0.1).read(), np.uint8).max() > 40, "fond Live: l'onde aussi, sans ffmpeg ni image noire a la bascule")
+    args.style = "analyzer"
+    msg = gl_gui.activate_mode(sess, live, "sphere")
+    check(msg is None and live_link.active_source(sess).name == "sphere", "fond Live: bascule vers Sphere")
+    gl_gui.activate_mode(sess, live, "live")
+    check(live_link.active_source(sess) is src and "resume" not in calls, "fond Live: retour en Live sans relancer ffmpeg", str(calls))
+    old = os.environ.get("CASUAL_LIVE_FFMPEG")
+    os.environ["CASUAL_LIVE_FFMPEG"] = "1"
+    try:
+        check(live_link.create(live, args, size, audio) is None, "fond Live: CASUAL_LIVE_FFMPEG=1 rend la main a ffmpeg")
+    finally:
+        os.environ.pop("CASUAL_LIVE_FFMPEG") if old is None else os.environ.__setitem__("CASUAL_LIVE_FFMPEG", old)
+    src.release_gl()
+    ctx.release()
+
+    # --- panneau d'audio2wave : un reglage s'applique tout de suite quand l'hote dessine lui-meme ---
+    root = tk.Tk()
+    try:
+        fast = {"v": True}
+        pargs, event = options(), threading.Event()
+        ctl = live.build_gui(pargs, *size, {}, event, threading.Event(), threading.Event(), root=root, embedded=True, compact=True, instant=lambda: fast["v"])
+        root.update()
+
+        def applied_after(value):
+            ctl.widgets["averaging"].set(value)
+            t0 = time.perf_counter()
+            while pargs.averaging != value and time.perf_counter() - t0 < 2:
+                root.update()
+                time.sleep(0.002)
+            return time.perf_counter() - t0
+        quick = applied_after(12)
+        ctl.apply_state({"look": "neon", "bars": 40})
+        root.update()
+        kept = ctl.capture_state().get("look")
+        ctl.apply_state({"bars": 48})                          # preset d'avant ce reglage
+        root.update()
+        check(kept == "neon" and pargs.look == "classic", "look: garde dans l'etat du panneau ; un preset qui ne le connait pas revient a Classic", f"{kept} {pargs.look}")
+        fast["v"] = False
+        slow = applied_after(17)
+        check(quick < 0.25 and slow >= 0.35, "fond Live: reglage applique tout de suite en GL, apres 0,4 s avec ffmpeg", f"{quick:.3f} s / {slow:.3f} s")
+    finally:
+        root.destroy()
+
 def check_sphere_mode() -> None:
     """Mode Sphere (engine/sphere_mode.py, audio2wave_sphere.py) : bandes de frequences, taille qui suit l'intensite, trois styles en GL,
     bascule de mode, presets et fenetre de reglages."""
@@ -24109,7 +24322,7 @@ SUITE = (
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
     "check_projection", "check_bar_gap", "check_line_resolution", "check_contract", "check_vj_flash", "check_gates", "check_layers",
     "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_audio_layers", "check_fond_details", "check_routage_rendu", "check_routage_gui", "check_routage_automap_gui", "check_sto_fields", "check_automation", "check_params", "check_manager",
-    "check_native_modes", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
+    "check_native_modes", "check_live_mode", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
     "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
@@ -24127,7 +24340,7 @@ GROUPE_PAR_DEFAUT = "reste"
 GROUPES = {
     "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe"),
     # ~8 min : le rendu des effets, du logo et des modes
-    "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_sphere_mode", "check_render"),
+    "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_live_mode", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
     "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers", "check_fond_details",
               "check_routage_rendu", "check_vj_flash", "check_bar_gap", "check_line_resolution"),

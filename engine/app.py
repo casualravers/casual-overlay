@@ -12,6 +12,7 @@ from core.params import load_params
 from engine.analysis_process import make_controller
 from engine.audio import find_input_device
 from engine.bestof import save_media
+from engine import live_link
 from engine.doodle_feed import DoodleFeed
 from engine.projection import Projection, gl_main
 from engine.session import NoDeviceManager, Session
@@ -76,8 +77,14 @@ def run_app(args, live, live_args, render_size: tuple[int, int], gui_loader=None
 
     frame_size = render_size[0] * render_size[1] * 3
     manager = None
+    live_src = live_link.create(live, live_args, render_size, audio)           # fond Live en GL : aucun ffmpeg de capture tant qu'il dessine (#501)
     if args.synthetic:
         reader = FrameReader(SyntheticVideoStream(render_size[0], render_size[1], args.fps), frame_size)
+    elif live_src is not None and live_src.supports():
+        manager = NoDeviceManager(live, live_args, frame_size)
+        manager.suspend()
+        manager.status["live"] = live_link.STATUS
+        reader = manager.reader
     elif live_args.device:
         manager = ProducerManager(live, live_args, frame_size, {})
         reader = manager.reader
@@ -87,6 +94,7 @@ def run_app(args, live, live_args, render_size: tuple[int, int], gui_loader=None
         reader = manager.reader
 
     s = Session(args, params, live, live_args, render_size, win_size, audio, manager, reader)
+    s.live_src = live_src
     audio.on_message = lambda msg: (s.status.__setitem__("msg", msg), print(msg, file=sys.stderr))      # repli de la capture a 512 : dit dans le statut
     if recovery_msg:
         s.status["msg"] = recovery_msg

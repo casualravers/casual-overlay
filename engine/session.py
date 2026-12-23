@@ -192,6 +192,7 @@ class Session:
         self.window: Window | None = None
         self.mode = "live"                 # source du fond : "live" (ffmpeg), "snap" ou "ridge" (py_modes)
         self.pysrc = None                  # PyModeSource courant (modes snap / ridge)
+        self.live_src = None               # LiveSource : fond Live dessine en GL (engine.live_mode, #501), None = tout le Live passe par ffmpeg
         self.mode_args: dict = {}          # options de chaque mode Snap / Ridge, gardees entre deux bascules
         self.scene_requests: queue.SimpleQueue = queue.SimpleQueue()   # F1..F9 (fil GL) -> la GUI applique la scene
         self.preview_requests: queue.SimpleQueue = queue.SimpleQueue()  # chemins de fichiers d'apercu a ecrire (GUI -> fil GL, voir engine.preview)

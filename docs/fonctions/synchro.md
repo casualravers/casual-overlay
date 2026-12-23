@@ -60,7 +60,7 @@ Latence audio -> effet estimee : capture ~22 ms + detection ~25 ms + jusqu'a une
 (16,7 ms) = ~45-65 ms, **au-dessus de la cible de 50 ms dans le pire cas**, et non mesuree
 acoustiquement (impulsion sur le micro -> premiere image modifiee). Leviers : bloc de
 capture de 256, fenetre d'analyse plus courte (au prix de la finesse des basses). Le visuel
-de base garde en plus la latence propre d'`--averaging` (voir CLAUDE.md d'audio2wave).
+de base n'a plus la latence propre d'`--averaging` depuis qu'il est dessine en GL (#501, voir fond.md) ; elle ne reste qu'avec le repli ffmpeg.
 Le generateur video `--synthetic` est limite par numpy a ~16 frames/s en 1080p : ce n'est pas
 une mesure de l'application.
 
