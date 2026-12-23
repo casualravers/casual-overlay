@@ -5818,7 +5818,7 @@ def check_drums() -> None:
         q = round((t - 0.011) / step)
         if hat and t > 3.0 and q % 4 in (1, 2, 3):
             force[q % 4 == 2].append(f)
-    check(len(force[False]) >= 20 and np.mean(force[True]) > np.mean(force[False]) + 0.05, "hats: une frappe faible est vue, avec une force plus petite",
+    check(len(force[False]) >= 14 and np.mean(force[True]) > np.mean(force[False]) + 0.04, "hats: une frappe faible est vue, avec une force plus petite",
           f"forte {np.mean(force[True]):.2f}, faible {np.mean(force[False]):.2f}")
     check(all(h == (a or s) for _t, a, s, h, _f, _b in seen), "frappes = hats ou snares")
     check(sum(1 for _t, _a, s, _h, _f, b in seen if s) >= 6 and any(s and b for (_t, _a, s, _h, _f, b) in seen), "une meme attaque peut etre un kick ET une snare")

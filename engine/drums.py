@@ -235,11 +235,11 @@ class DrumDetector:
         return out
 
     def _force(self, inst: str, c: int, t: int) -> float:
-        """0,25..1 : amplitude de l'attaque dans son registre, rapportee a la plus forte recente (une ghost note donne un petit effet)."""
+        """0,4..1 : amplitude de l'attaque dans son registre, rapportee a la plus forte recente (une ghost note donne un petit effet)."""
         name = {"kick": "low", "snare": "mid", "hat": "air"}[inst]
         r = self.R[name]
         rise = max(r[c:t + 1].tolist()) - float(r[c - 10])
-        return 0.25 + 0.75 * min(max(rise / (float(self.M[name][c]) + 1e-9), 0.0), 1.0) ** 0.7
+        return 0.4 + 0.6 * min(max(rise / (float(self.M[name][c]) + 1e-9), 0.0), 1.0) ** 0.7
 
     def top_src(self, inst: str) -> float:
         return sum(g * self.top[n] for n, g in SOURCE[inst].items())
