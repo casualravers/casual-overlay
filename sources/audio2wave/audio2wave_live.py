@@ -92,6 +92,9 @@ LINE_WIN_SIZE = 2048
 MAX_BAR_GAP = 0.7
 
 
+LOOKS = ("classic", "neon")       # dessin du spectre chez un hote qui le dessine lui-meme (casual-overlay, #511)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """`argv` : arguments a analyser (sans le nom du programme), `None` = sys.argv[1:]."""
     p = argparse.ArgumentParser(
@@ -159,6 +162,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Repartition des frequences en X (defaut: log)")
     p.add_argument("--amp-scale", choices=["lin", "sqrt", "cbrt", "log"], default="cbrt",
                     help="Echelle d'amplitude (defaut: cbrt)")
+    p.add_argument("--look", choices=LOOKS, default="classic",
+                    help="Dessin du spectre quand un programme hote le dessine lui-meme (casual-overlay) : "
+                         "neon = barres arrondies, lueur et trait de crete. Sans effet avec ffmpeg (defaut: classic)")
     p.add_argument("--stereo", action="store_true",
                     help="Trace chaque canal separement. Par defaut l'audio est reduit en mono: "
                          "plus lisible, et deux fois moins de FFT a calculer")
@@ -1785,6 +1791,13 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
     amp_scale_var = add_dropdown("Echelle amplitude", "amp_scale", args.amp_scale,
                                  ("lin", "sqrt", "cbrt", "log"), panel="right")
 
+    look_var = None
+    if instant is not None:          # seulement chez un hote qui dessine lui-meme : ffmpeg ne sait pas le faire
+        look_var = add_dropdown("Look", "look", args.look.capitalize(), tuple(v.capitalize() for v in LOOKS), panel="right",
+                                tooltip="Dessin du spectre. Neon : barres arrondies, lueur, et un trait qui reste un instant a la hauteur maximale. "
+                                        "Uniquement pour le style analyzer.")
+        controls["look"] = lambda value: look_var.set(str(value or "classic").capitalize())
+
     stereo_var = tk.BooleanVar(value=args.stereo)
     tk.Checkbutton(root, text="Stereo", variable=stereo_var,
                   ).grid(row=next_row("right"), column=RIGHT_LABEL_COL, columnspan=2, sticky="w",
@@ -1848,6 +1861,8 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
         args.freq_scale = freq_scale_var.get()
         args.amp_scale = amp_scale_var.get()
         args.stereo = stereo_var.get()
+        if look_var is not None:
+            args.look = look_var.get().lower()
         size_text = (width_var.get().strip(), height_var.get().strip())
         if size_text != untouched_size:
             try:
@@ -1900,6 +1915,8 @@ def build_gui(args: argparse.Namespace, width: int, height: int, status: dict,
                   and (key not in controls or key in PRESET_EXCLUDED_CONTROLS)]
         if "style" in overrides:
             controls["style"](overrides["style"])
+        if "look" in controls and "look" not in overrides:
+            controls["look"]("classic")          # preset ou scene d'avant ce reglage : le dessin d'origine
         for key, value in overrides.items():
             if (key != "style" and key != AutomationManager.AUTOMATION_KEY
                     and key in controls and key not in PRESET_EXCLUDED_CONTROLS):

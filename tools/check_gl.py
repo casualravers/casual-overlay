@@ -23993,6 +23993,31 @@ def check_live_mode() -> None:
     row = (img[-1, :, 0] > 128)
     check(len(src.tracker.heights) == 16 and abs(float(row.mean()) - 0.5) < 0.05 and img[..., 1].max() <= 32, "fond Live: reglages relus a chaque image (barres, espace, couleur)", f"{row.mean():.2f}")
 
+    # --- look Neon (#511) : Classic inchange, bouts arrondis, lueur dans la couleur des barres, trait de crete tenu puis retombe ---
+    args.colors, args.bg_color, args.bars, args.bar_gap, args.averaging = "red", "black", 16, 0.4, 1
+    classic = image()
+    del args.look                                              # sauvegarde d'avant ce reglage
+    check(np.array_equal(image(), classic), "look: sans reglage enregistre, le dessin est Classic au pixel pres")
+    args.look = "neon"
+    neon = image()
+    body = classic[..., 0] > 200
+    halo = (neon[..., 0] > 20) & ~(classic[..., 0] > 20)
+    check(halo.sum() > 200 and neon[halo][:, 1].max() < 230 and (body & (neon[..., 0] < 128)).sum() > 16, "look Neon: une lueur autour des barres, des coins arrondis", f"{int(halo.sum())}")
+    for shape_, bars_ in (("bar", 344), ("bar", 128), ("line", 400)):
+        args.shape, args.bars = shape_, bars_
+        check(image().max() > 100, f"look Neon: dessine aussi en {shape_} {bars_}")
+    for hz in (60, 144):
+        tracker, on, off = lm.LiveTracker(live, size[0]), ring_of(steady), ring_of(np.zeros(rate, np.float32))
+        nargs = options("--look neon --averaging 1 --bars 16")
+        tracker.update(on, rate, 1 / hz, nargs)
+        top, marks = float(tracker.peaks.max()), {}
+        for i in range(int(1.2 * hz)):
+            tracker.update(off, rate, 1 / hz, nargs)
+            marks[round((i + 1) / hz, 3)] = float(tracker.peaks.max())
+        at = lambda t: marks[min(marks, key=lambda k: abs(k - t))]
+        check(at(0.35) == top and 0 < at(0.6) < top and at(1.05) == 0.0, f"look Neon: le trait de crete tient 0,4 s puis retombe ({hz} Hz)", f"{top:.2f} {at(0.35):.2f} {at(0.6):.2f} {at(1.05):.2f}")
+    args.look, args.shape, args.bars = "classic", "bar", 16
+
     # --- qui dessine : sans ffmpeg tant que la source GL couvre le style ; repli par variable d'environnement ---
     import gl_gui
     calls: list = []
@@ -24031,6 +24056,12 @@ def check_live_mode() -> None:
                 time.sleep(0.002)
             return time.perf_counter() - t0
         quick = applied_after(12)
+        ctl.apply_state({"look": "neon", "bars": 40})
+        root.update()
+        kept = ctl.capture_state().get("look")
+        ctl.apply_state({"bars": 48})                          # preset d'avant ce reglage
+        root.update()
+        check(kept == "neon" and pargs.look == "classic", "look: garde dans l'etat du panneau ; un preset qui ne le connait pas revient a Classic", f"{kept} {pargs.look}")
         fast["v"] = False
         slow = applied_after(17)
         check(quick < 0.25 and slow >= 0.35, "fond Live: reglage applique tout de suite en GL, apres 0,4 s avec ffmpeg", f"{quick:.3f} s / {slow:.3f} s")

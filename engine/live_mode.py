@@ -30,6 +30,9 @@ FAST_WIN = 512              # fenetre du spectre des attaques (la courbe, elle, 
 FAST_OVER = 1.4             # il ne compte que la ou il depasse d'autant ce que les sons stables y laissent fuir
 AVERAGING_FPS = 30.0        # `averaging` est un nombre d'images a 30 images/s : duree de retombee
 MAX_COLS = 2048
+PEAK_HOLD_S = 0.4           # look Neon (#511) : le trait de crete reste en haut, puis retombe
+NEON_REACH = 7              # barres voisines au plus que la lueur regarde (6 dans le shader, plus la barre d'a cote d'un pixel)
+PEAK_FALL_S = 0.6           # ... de toute la hauteur en ce temps
 WAVE_ROWS = 16              # onde : traits empiles par colonne (les amplitudes de ses echantillons, triees)
 
 
@@ -83,6 +86,8 @@ class LiveTracker:
     def __init__(self, module, width: int) -> None:
         self.module, self.width = module, width
         self.heights = np.zeros(1, dtype=np.float32)
+        self.peaks = np.zeros(1, dtype=np.float32)                   # look Neon : trait de crete de chaque barre
+        self._held = np.zeros(1, dtype=np.float32)                   # ... et depuis combien de temps il est tenu
         self.wave = np.zeros((WAVE_ROWS, 1), dtype=np.float32)      # onde : demi-hauteurs 0..1, une rangee par trait
         self._cache: dict = {}
 
@@ -160,10 +165,16 @@ class LiveTracker:
         if len(self.heights) != cols:                 # nombre de barres change : l'ancienne forme est etiree, pas de retour a zero
             old = self.heights
             self.heights = np.interp((np.arange(cols) + 0.5) / cols, (np.arange(len(old)) + 0.5) / len(old), old).astype(np.float32)
+            self.peaks, self._held = self.heights.copy(), np.zeros(cols, dtype=np.float32)
         want = self.spectrum_heights(ring, rate, args, cols)
         tau = max(0.0, float(args.averaging) - 1.0) / AVERAGING_FPS
         keep = math.exp(-min(max(dt, 1e-4), 0.25) / tau) if tau > 0 else 0.0
         self.heights = np.maximum(want, want + (self.heights - want) * keep).astype(np.float32)
+        held = self._held + dt
+        fall = np.clip(held - PEAK_HOLD_S, 0.0, dt) / PEAK_FALL_S
+        peaks = self.peaks - fall
+        self._held = np.where(self.heights >= peaks, 0.0, held).astype(np.float32)
+        self.peaks = np.maximum(self.heights, peaks).astype(np.float32)
 
 
 def read_color(spec: str):
@@ -182,6 +193,13 @@ def key_alpha(color) -> float:
     """Ce que le `colorkey` d'audio2wave (noir, 0.03:0.15) laisse d'une couleur posee sur un fond qui n'est pas noir."""
     d = math.sqrt(sum(c * c for c in color) / 3.0)
     return min(1.0, max(0.0, (d - 0.03) / 0.15))
+
+
+def neon_rows(heights, peaks):
+    """Donnees du look Neon : hauteurs, cretes, puis la plus haute et la plus basse barre a `NEON_REACH` colonnes a la ronde. Loin de toute barre le
+    shader n'a alors rien a calculer (la lueur coutait 1,5 ms de trop en 1080p avec 344 barres)."""
+    near = np.lib.stride_tricks.sliding_window_view(np.pad(heights, NEON_REACH, mode="edge"), 2 * NEON_REACH + 1)
+    return np.stack([heights, peaks, near.max(axis=1), near.min(axis=1)])
 
 
 class LiveGL:
@@ -231,13 +249,14 @@ class LiveGL:
     def draw(self, tracker: LiveTracker, args):
         ink, bg = self._colors(args)
         wave = args.style == "radio"
-        data = tracker.wave if wave else tracker.heights.reshape(1, -1)
+        neon = getattr(args, "look", "classic") == "neon" and not wave
+        data = tracker.wave if wave else neon_rows(tracker.heights, tracker.peaks) if neon else tracker.heights.reshape(1, -1)
         self.upload(data)
         cols = data.shape[1]
         cell = self.size[0] / cols
         gap = min(max(float(args.bar_gap), 0.0), self.module.MAX_BAR_GAP)
         self._set(u_size=(float(self.size[0]), float(self.size[1])), u_cols=cols, u_line=2 if wave else int(args.shape == "line"), u_data=0,
-                  u_gap=min(max(1.0, cell * gap), cell * self.module.MAX_BAR_GAP) if gap > 0 else 0.0, u_half=max(1.0, self.size[1] / 720.0),
+                  u_gap=min(max(1.0, cell * gap), cell * self.module.MAX_BAR_GAP) if gap > 0 else 0.0, u_half=max(1.0, self.size[1] / 720.0), u_neon=int(neon), u_px=self.size[1] / 720.0,
                   u_ink=ink, u_bg=bg, u_alpha=key_alpha(ink) if any(bg) else 1.0)
         self.data_tex.use(0)
         self.out_fbo.use()

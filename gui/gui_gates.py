@@ -188,7 +188,7 @@ def install_mode_gates(host, mode: str, muted_fg: str, widgets: dict | None = No
         watched += [style_v, shape_v]
         analyzer = lambda: value(style_v) == "analyzer"
         # Forme, lissage et echelle des frequences n'existent que pour l'analyseur (la radio est une onde, sans FFT)
-        for attr, label in (("shape", "Forme"), ("averaging", "Lissage"), ("freq_scale", "Echelle frequences")):
+        for attr, label in (("shape", "Forme"), ("averaging", "Lissage"), ("freq_scale", "Echelle frequences"), ("look", "Look")):
             gates.add(row(attr, label), analyzer)
         # L'espace entre barres n'a de sens qu'en barres
         gates.add(row("bar_gap", "Espace entre barres"), lambda: analyzer() and value(shape_v) == "bar")

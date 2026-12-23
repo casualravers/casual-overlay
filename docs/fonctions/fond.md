@@ -276,3 +276,7 @@ capture, une seule ouverture du micro**, une image par image d'ecran. `engine/li
 - **Onde** (`--style radio`, #510) : le dernier 1/30 s, comme `showwaves` en `cline` : un trait centre par echantillon, empiles par colonne (la luminosite dit combien d'echantillons
   atteignent cette hauteur ; `WAVE_ROWS` = 16 rangees d'amplitudes triees). Les colonnes sont calees sur le numero absolu des echantillons : l'onde glisse d'un nombre entier de colonnes, sans
   trembler. Stereo : `showwaves` fait la **moyenne** des deux couleurs, la ou `showfreqs` les additionne. Depuis #510 aucun style Live ne lance ffmpeg (hors repli).
+- **Look** (`--look classic|neon`, liste « Look » du panneau Live, #511) : `Neon` = bouts arrondis, lueur dans la couleur des barres, trait de crete clair (tenu 0,4 s, puis retombee a
+  raison d'une hauteur en 0,6 s) ; en courbe, la lueur seule. Barres de moins de 4 pixels : bouts droits. Grise en onde ; `Classic` avec le repli ffmpeg, et pour une scene ou un preset sans
+  cette cle. La lueur est une distance a la barre la plus proche (6 voisines au plus), pas un flou ; `neon_rows` donne au shader la voisine la plus haute et la plus basse pour ne
+  rien calculer loin des barres (1,5 -> 0,6 ms de plus que Classic, 344 barres en 1080p, puce graphique du poste de dev).
