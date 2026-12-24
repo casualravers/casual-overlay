@@ -64,7 +64,6 @@ TABLE: tuple[Param, ...] = (
     _p("smooth_bg", 0.0, 0.0, 1.0, doc="Lissage de la reaction du fond (0 = sec, 1 = attaque 120 ms et relachement 800 ms)."),
     _p("smooth_logo", 0.0, 0.0, 1.0, doc="Lissage de la reaction du logo."),
     _p("noise_amount", 0.6, 0.0, 1.0, doc="Noise : force du hasard (0 = aucun effet)."),
-    _p("noise_fx", [0, 0, 0, 0, 0], 0, 1, doc="Noise : effets sur lesquels il agit (wobble, onde, aberration, glitch, reaction du logo)."),
     _p("master", 1.0, 0.0, 2.0, doc="Intensite globale des effets de deformation."),
     _p("sensitivity", 1.0, 0.25, 4.0, scope="device", keep=True, doc="Sensibilite du detecteur de kick (depend du micro et de la salle)."),
     _p("master_w", 0, 0, 1400, scope="device", keep=True, doc="Largeur choisie de l'espace de controle global (Masters, Live...) du panneau etendu, en pixels, par sa poignee (#347) ; 0 = largeur naturelle ; sauvee, hors presets et scenes."),

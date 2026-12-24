@@ -439,23 +439,14 @@ def install(c):
     if routing is not None:
         routing.pill_after(zone_cell, "lg_cells", padx=ROW_PADX, pady=ROW_PADY)
 
-    # ---- NOISE : un seul hasard, prereglé ; on choisit sa force et sur quoi il agit
+    # ---- NOISE : un seul hasard, prereglé ; on regle sa force ici, et ce qu'il fait bouger dans le Routage (#405)
     add_separator(zone_noise, "Noise (hasard)")
     param_slider(zone_noise, "Intensite", "noise_amount", 0.0, 1.0, 0.05,
                  "Force du hasard. 0 = aucun effet. Il ajoute des ondulations et des coups au hasard, comme une musique "
-                 "imaginaire, aux effets coches ci-dessous (meme sans son).")
-    add_separator(zone_noise, "Noise acts on")
-    noise_fx_vars: list[tk.IntVar] = []
-    noise_tips = ("Le fond et le logo ondulent au hasard.", "Des ondes de choc partent au hasard, comme sur un kick.",
-                  "Des decalages de couleurs au hasard.", "Des bandes decalees (glitch) au hasard.",
-                  "Le logo pulse, tremble et s'illumine au hasard.")
-    for i, name in enumerate(fx_labels):
-        var = tk.IntVar(value=int(params["noise_fx"][i]))
-        var.trace_add("write", lambda *_a, i=i, v=var: params["noise_fx"].__setitem__(i, int(v.get())))
-        noise_fx_vars.append(var)
-        cb = tk.Checkbutton(tab_noise, text=name, variable=var)
-        cb.grid(row=zone_noise.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-        Tooltip(cb, noise_tips[i] + " Seuls les effets allumes dans l'onglet Effets bougent.")
+                 "imaginaire, aux lignes du Routage qui le recoivent (meme sans son).")
+    noise_help = tk.Label(tab_noise, text="Pour choisir ce qu'il fait bouger : bouton de source d'une ligne (onglet Routing ou a cote d'un reglage), puis « + Noise » en bas du menu.",
+                          fg=a2w.GUI_MUTED_FG, font=a2w.GUI_FONT_SMALL, anchor="w", justify="left", wraplength=380)
+    noise_help.grid(row=zone_noise.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
     noise_meter = tk.Canvas(tab_noise, width=260, height=32, bg=a2w.GUI_PANEL_BG, highlightthickness=0)
     noise_meter.grid(row=zone_noise.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=(SECTION_GAP, 2))
     noise_bars = {}
@@ -465,4 +456,4 @@ def install(c):
         noise_bars[name] = noise_meter.create_rectangle(52, y0, 52, y0 + 10, fill=color, width=0)
 
     import types
-    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, cell_style_var=cell_style_var, cell_style_menu=cell_style_menu, melt_style_var=melt_style_var, melt_style_menu=melt_style_menu, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_fx_vars=noise_fx_vars, noise_meter=noise_meter, sens_var=sens_var)
+    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, cell_style_var=cell_style_var, cell_style_menu=cell_style_menu, melt_style_var=melt_style_var, melt_style_menu=melt_style_menu, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_meter=noise_meter, sens_var=sens_var)

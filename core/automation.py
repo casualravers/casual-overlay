@@ -234,7 +234,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
 NON_AUTOMATABLE: dict[str, str] = {}
 for _key in ("bg_rd_drift", "bg_rd_dens_drift"):
     NON_AUTOMATABLE[_key] = "derive du motif ou de la densite : c'est deja un mouvement continu (decision du labyrinthe, #160 / #178)"
-for _key in ("fx_on", "fx_link", "fxl_on", "noise_fx", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "holo_on", "melt_on", "cell_on", "bg_rd_instant", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap", "bg_sto_erase", "bg_sto_tile_stagger",):
+for _key in ("fx_on", "fx_link", "fxl_on", "scene_auto_folder", "auto_phase", "one_auto", "cycle_accent", "comp_auto", "comp_seg_kick", "comp_logo_free", "build_auto", "strobe_on", "strobe_auto", "sync_lead_auto", "remote_on", "doodle_on", "bpm_auto", "drop_auto", "holo_on", "melt_on", "cell_on", "bg_rd_instant", "auto_master", "hue_beat_on", "sched_on", "qr_on", "spout_on", "rec_clips", "brain_on", "brain_detached", "brain_topmost", "brain_causes", "gpu_cap", "bg_sto_erase", "bg_sto_tile_stagger",):
     NON_AUTOMATABLE[_key] = "interrupteur ou case a cocher (0 / 1) : une courbe ne ferait que battre"
 for _key in ("fx_int", "fxl_int",):
     NON_AUTOMATABLE[_key] = "liste d'un reglage par effet : chaque effet a deja sa courbe (fx_int0..4, fxl_int0..3)"

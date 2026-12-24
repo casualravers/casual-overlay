@@ -1813,10 +1813,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     melt_row = gui_effects_ctl.melt_row
     melt_var = gui_effects_ctl.melt_var
     noise_bars = gui_effects_ctl.noise_bars
-    noise_fx_vars = gui_effects_ctl.noise_fx_vars
     noise_meter = gui_effects_ctl.noise_meter
     sens_var = gui_effects_ctl.sens_var
-    tk.Label(tab_noise, text="Indicateur : ce que le noise envoie aux effets coches.", fg=a2w.GUI_MUTED_FG,
+    tk.Label(tab_noise, text="Indicateur : ce que le noise envoie aux lignes branchees.", fg=a2w.GUI_MUTED_FG,
              anchor="w").grid(row=zone_noise.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX)
     routing_ui.build_tab(tab_routing, Zone(tab_routing), add_separator, compact_scale, ROW_PADX, ROW_PADY)
     gui_xfx_ctl = gui_xfx.install(types.SimpleNamespace(
@@ -1996,8 +1995,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 if value is not None:
                     params[key] = value
             for name, variables in (("fx_on", fx_on_vars), ("fx_int", fx_int_vars),
-                                    ("fxl_on", fxl_on_vars), ("fxl_int", fxl_int_vars),
-                                    ("noise_fx", noise_fx_vars)):
+                                    ("fxl_on", fxl_on_vars), ("fxl_int", fxl_int_vars)):
                 for i, var in enumerate(variables):
                     var.set(params[name][i])
             link_var.set(int(float(params["fx_link"]) >= 0.5))
@@ -3209,7 +3207,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "align_pages": align_zone_columns, "zone_columns": zone_columns_report, "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
-            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "noise_fx_vars": noise_fx_vars, "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
+            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
             "live_wrap": live_wrap, "right_panel": right_wrap, "overlay_var": overlay_var,
             "live_grip": {"widget": grip, "press": grip_press, "move": grip_move, "release": grip_release, "reset": grip_reset, "extra": lambda: layout.get("live_extra", 0), "max": live_extra_max},
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from core import halo_types, params_schema
 from core.automation import AUTOMATION_SPECS, MASTER_AUTOMATION_KEYS, merge_automation, set_param
-from core.routing import migrate_halo_reactions
+from core.routing import migrate_halo_reactions, migrate_noise_fx
 
 ROOT_DIR = Path(__file__).resolve().parent.parent       # dossier du programme (asset/, gl_shaders/...)
 DEFAULT_LOGO_NAME = "Casual Ravers - Kit_Sigle - Blanc.png"
@@ -58,6 +58,7 @@ def coerce_params(saved: dict, base: dict | None = None) -> dict:
         saved = migrate_halo_reactions(dict(saved))                # copie : le dictionnaire de l'appelant n'est pas touche
     saved = params_schema.migrate_bg_palette(saved)                # #460 : classic / duo / test -> damier + son style (copie : `saved` de l'appelant intact)
     saved = params_schema.migrate_strobe_kind(saved)               # #472 : strobe_kind (strobe / foudre) -> deux interrupteurs independants
+    saved = migrate_noise_fx(saved, params)                        # #405 : les cinq cases du Noise -> un ajout par ligne de routage
     for key in DEFAULT_PARAMS:
         if key not in saved:
             continue

@@ -1206,17 +1206,17 @@ def check_gui() -> None:
             out["b_default_first"] = bbook.names()[0]
             params["holo_intensity"] = 1.0
             # noise: les cases et le curseur ecrivent les reglages, les presets les gardent
-            nfv = c["noise_fx_vars"]
-            nfv[1].set(1)
-            nfv[4].set(1)
-            out["n_bind"] = list(params["noise_fx"])
+            nfv = [c["routing"].noise_var(i) for i in ("bg_ripple", "lg_pulse")]
+            for v_ in nfv:
+                v_.set("a")
+            out["n_bind"] = (params["rn_bg_ripple"], params["rn_lg_pulse"], params["rn_bg_wobble"])
             c["save_name_var"].set("noisy")
             op["save"]()
-            nfv[1].set(0)
+            nfv[0].set("none")
             op["load"]("noisy")
-            out["n_preset"] = (nfv[1].get(), params["noise_fx"][1])
+            out["n_preset"] = (nfv[0].get(), params["rn_bg_ripple"])
             op["load"]("default")
-            out["n_default"] = (list(params["noise_fx"]), [v.get() for v in nfv])
+            out["n_default"] = ([v for k, v in params.items() if k.startswith("rn_") and v != "none"], [v.get() for v in nfv])
             obook.delete("noisy")
             # scenes : barre en haut, capture / application, F1..F9, etat d'audio2wave range dans la scene
             from core import scenes as scn
@@ -1578,9 +1578,9 @@ def check_gui() -> None:
     g2 = gl.PerfGuard(60)
     texts = [g2.update(30.0, 0.1 * i, {}) for i in range(40)]
     check("taille du rendu" in (texts[-1] or ""), "garde-fou: sans effet couteux allume, conseille de baisser le rendu")
-    check(out.get("n_bind") == [0, 1, 0, 0, 1], "noise (GUI): les cases ecrivent les reglages", str(out.get("n_bind")))
-    check(out.get("n_preset") == (1, 1), "noise: le preset overlay garde ce qui est coche, les cases suivent", str(out.get("n_preset")))
-    check(out.get("n_default") == ([0] * 5, [0] * 5), "noise: 'default' = rien de coche", str(out.get("n_default")))
+    check(out.get("n_bind") == ("a", "a", "none"), "noise (GUI): le menu de source branche le Noise sur la ligne choisie", str(out.get("n_bind")))
+    check(out.get("n_preset") == ("a", "a"), "noise: le preset overlay garde les lignes branchees, les menus suivent", str(out.get("n_preset")))
+    check(out.get("n_default") == ([], ["none", "none"]), "noise: 'default' = rien de branche", str(out.get("n_default")))
     check(out.get("sc_a") == ("pattern", None, None, 0.42, 1.3, False),
           "scenes (GUI): capture a fond genere = motif + overlay, sans etat audio2wave", str(out.get("sc_a")))
     check(out.get("sc_a_apply") == ("pattern", 0.42, 1.3, "pattern"),
@@ -3116,7 +3116,8 @@ def check_fuzz_reglages() -> None:
           "fuzz rendu: un echec est rapporte avec sa graine, son indice, sa source, sa raison et ses reglages", str(bad[:1]))
     from core import fuzz as core_fuzz
     jeux = core_fuzz.cases(2026, 60)
-    k0 = next((k for k, c in enumerate(jeux) if k % 2 == 0 and not fz._cache_logo(dict(c, **fz.PRESENCE), "texte") and not fz._cache_logo(dict(c, **fz.PRESENCE), "image")), None)
+    # sans VHS : sa neige texture l'image meme sans logo, sa disparition ne se verrait pas
+    k0 = next((k for k, c in enumerate(jeux) if k % 2 == 0 and c["vhs_on"] < 0.5 and not fz._cache_logo(dict(c, **fz.PRESENCE), "texte") and not fz._cache_logo(dict(c, **fz.PRESENCE), "image")), None)
     check(k0 is not None and fz._cache_logo({"logo_opacity": 0.0}, "image") and fz._cache_logo({"text_ola_on": 1.0}, "texte") and not fz._cache_logo({}, "texte"),
           "fuzz rendu: un jeu qui cache legitimement le logo (opacite 0, vague de lettres) n'est pas exige visible ; un jeu normal l'est", str(k0))
     vanish = fz.fuzz(2026, 60, injecter=lambda r, k: r.set_logo(None, "", "image") if k == k0 else None)
@@ -9567,10 +9568,60 @@ def check_beat_grid() -> None:
     check(fired2 == [False, False, False, True, False, False, False, True], "strobe leger sans grille: un kick sur 4 comme avant", str(fired2))
 
 
+def check_noise_routage_pure() -> None:
+    """Noise ligne par ligne (#405) : un ajout (`rn_<id>`) en plus de la source de la ligne ; migration des cinq cases `noise_fx`."""
+    print("Noise branche ligne par ligne (core/routing.py, #405)")
+    import json
+    import random
+    from core import controls as ct, params_schema as ps, routing as rt
+    from core.params import DEFAULT_PARAMS, coerce_params
+    ids = [r.id for r in rt.routable()]
+    check("noise_fx" not in DEFAULT_PARAMS and all(DEFAULT_PARAMS[rt.noise_key(i)] == "none" and ps.BY_KEY[rt.noise_key(i)].scope == "look" for i in ids),
+          "noise: chaque ligne reglable a son ajout, coupe par defaut, garde par les presets et les scenes ; plus de cases")
+    on = {"rn_bg_wobble": "a"}
+    check(rt.noise_on(on, "bg_wobble") and not rt.noise_on({}, "bg_wobble") and not rt.noise_on({"rn_bg_wobble": "zz"}, "bg_wobble")
+          and rt.noise_on({**on, "rt_bg_wobble": "rien"}, "bg_wobble") and not rt.noise_on({**on, "rg_bg_wobble": 0.0}, "bg_wobble"),
+          "noise: None + Noise = le Noise seul ; dosage 0 = rien ; valeur inconnue = aucun")
+    lines = rt.noise_lines({"rn_bg_wobble": "a", "rn_bg_glitch": "a", "rn_lg_chroma": "a"}, False)
+    linked = rt.noise_lines({"rn_bg_wobble": "a", "rn_bg_glitch": "a", "rn_lg_chroma": "a"}, True)
+    check(lines == {"bg": (1.0, 0.0, 0.0, 1.0), "logo": (0.0, 0.0, 1.0, 0.0)} and linked["logo"] == linked["bg"] == lines["bg"],
+          "noise: ordre du shader (ondulation, onde, aberration, glitch) ; lie, le logo suit le fond", f"{lines} {linked}")
+    v = (0.2, 0.3, 0.1, 7.0)
+    check(rt.add_noise("lg_glow", v, 0.6, 0.9) == (0.6, 0.3, 0.1, 7.0) and rt.add_noise("lg_jitter", v, 0.6, 0.9) == (0.2, 0.6, 0.1, 7.0)
+          and rt.add_noise("lg_pulse", v, 0.6, 0.9) == (0.2, 0.3, 0.9, 7.0) and rt.add_noise("hue", v, 0.6, 0.9) == (0.2, 0.6, 0.1, 7.0)
+          and rt.add_noise("lg_glow", v, 0.1, 0.0) == v, "noise: houle sur les basses ou les aigus, coup sur le kick, jamais moins que le son")
+    check(all(rt.add_noise(r.id, (0.0, 0.0, 0.0, 9.0), 0.5, 0.7) != (0.0, 0.0, 0.0, 9.0) for r in rt.routable() if r.kind == "vec"),
+          "noise: chaque ligne hors shader recoit quelque chose")
+    # migration : memes lignes qu'avant (#440 : une ligne coupee ne recevait pas le Noise des quatre effets ; la reaction du logo, si)
+    old = {"noise_fx": [1, 0, 1, 0, 0], "rt_bg_chroma": "rien", "rg_lg_wobble": 0.0, "rt_bg_wobble": "pouls"}
+    keep = json.loads(json.dumps(old))
+    got = coerce_params(old)
+    check(got["rn_bg_wobble"] == "a" and got["rt_bg_wobble"] == "pouls" and got["rn_lg_wobble"] == "none" and got["rn_bg_chroma"] == "none" and got["rn_lg_chroma"] == "a"
+          and got["rn_bg_ripple"] == got["rn_lg_glitch"] == got["rn_lg_pulse"] == "none" and old == keep and "noise_fx" not in got,
+          "migration: les cases deviennent des ajouts, la source choisie est gardee, une ligne coupee reste coupee, l'appelant n'est pas modifie")
+    logo = coerce_params({"noise_fx": [0, 0, 0, 0, 1], "rg_lg_glow": 0.0, "rt_lg_glow": "kick", "rt_lg_pulse": "rien"})
+    check([logo["rn_" + i] for i in ("lg_pulse", "lg_jitter", "lg_glow")] == ["a"] * 3 and (logo["rt_lg_glow"], logo["rg_lg_glow"]) == ("rien", 1.0)
+          and logo["rt_lg_pulse"] == "rien", "migration: la reaction du logo garde son Noise meme sur une ligne coupee (0 % devient None + Noise)")
+    check(coerce_params(got) == got and coerce_params({"noise_fx": [1] * 5, "rn_bg_wobble": "none"})["rn_bg_wobble"] == "none"
+          and coerce_params({"noise_fx": "x"}) == coerce_params({"noise_fx": [1]}) == coerce_params({}), "migration: rejouable, un reglage neuf prime, une liste illisible est ignoree")
+    based = coerce_params({"noise_fx": [1, 0, 0, 0, 0]}, dict(DEFAULT_PARAMS, rt_bg_wobble="rien", rn_bg_glitch="a"))
+    check(based["rn_bg_wobble"] == "none" and based["rn_bg_glitch"] == "none", "migration: par-dessus d'autres reglages, la source en place compte et les cases decochees coupent")
+    check(rt.pill_text("kick", 1.0, "bg", "a") == "Kick + N" and rt.pill_text("herite", 0.8, "bg", "a") == "Like background 80 % + N" and rt.pill_text("kick", 1.0, "bg") == "Kick"
+          and rt.PILL_CHARS >= max(len(rt.pill_text(x, 1.55, "bg", "a")) for x in rt.ROUTE_SOURCES), "noise: la pastille dit « Kick + N », sa largeur fixe tient le plus long")
+    p = dict(DEFAULT_PARAMS, rn_bg_wobble="a", rn_lg_melt="a")
+    changed = ct.panic(p)
+    check(not any(p[rt.noise_key(i)] != "none" for i in ids) and "rn_lg_melt" in changed, "PANIQUE: le Noise est debranche partout")
+    check(not any(k.startswith("rn_") for k in rt.automap(7)), "Auto map: ne touche pas au Noise")
+    from core import randomizer as rz
+    fx = [rz.random_effects(random.Random(i)) for i in range(400)]
+    share = sum(f["rn_bg_wobble"] == "a" for f in fx) / len(fx)
+    check(0.27 < share < 0.43 and all(f["rn_bg_glitch"] == f["rn_lg_glitch"] and f["rn_lg_pulse"] == f["rn_lg_glow"] and "noise_fx" not in f for f in fx),
+          "Full Randomizer: tire le Noise comme avant (35 %, fond et logo ensemble)", f"{share:.2f}")
+
 def check_noise() -> None:
     print("Noise (un seul hasard, prereglé)")
     d = gl.DEFAULT_PARAMS
-    check(d["noise_fx"] == [0] * 5 and 0.0 < d["noise_amount"] <= 1.0, "par defaut: rien n'est coche (le rendu ne change pas)")
+    check(all(v == "none" for k, v in d.items() if k.startswith("rn_")) and 0.0 < d["noise_amount"] <= 1.0, "par defaut: rien n'est branche (le rendu ne change pas)")
     vals = [gl.noise_value(0.01 * k, 0, gl.NOISE_SMOOTH) for k in range(20000)]
     check(min(vals) >= -1.0 and max(vals) <= 1.0 and min(vals) < -0.9 and max(vals) > 0.9, "noise: borne a [-1, 1], couvre la plage")
     a, b = gl.NoiseDrive(), gl.NoiseDrive()
@@ -9619,9 +9670,11 @@ def check_noise() -> None:
               fx_on=[1, 1, 1, 1, 1], fx_int=[1.5] * 5, noise_amount=1.0)
     hot = next(ph for ph in np.arange(11.0, 400.0, 0.05) if gl.noise_value(ph, 0, gl.NOISE_SMOOTH) > 0.9)
 
-    def render(since=0.05, **kw):
+    from core import routing as rt
+
+    def render(since=0.05, noise_fx=None, **kw):
         r.noise.phase, r.noise.since, r.noise.armed = hot, since, False
-        r.draw(fbo, size, silence, dict(pr, **kw), 1.0)
+        r.draw(fbo, size, silence, dict(pr, **(rt.noise_table(noise_fx) if noise_fx else {}), **kw), 1.0)
         return read_target(ctx, fbo, size).astype(int)
 
     base = render()
@@ -9635,6 +9688,39 @@ def check_noise() -> None:
         check(not same(img) and int((np.abs(img - base).max(axis=2) > 8).sum()) > 20,
               f"rendu: {name} coche, bouge sans aucun son", str(int((np.abs(img - base).max(axis=2) > 8).sum())))
     check(same(render(noise_fx=[0, 0, 0, 0, 0], since=0.0)), "rendu: un coup du noise ne change rien si rien n'est coche")
+    # #405 : les lignes hors shader recoivent aussi le Noise, chacune seule, sans aucun son. On compare les valeurs envoyees aux shaders (le contour lumineux n'est
+    # pas reproductible au pixel d'un rendu a l'autre).
+    looks = {"bg_flash": dict(bg_mode="pattern", bg_palette="stochastique"), "bg_scroll": dict(bg_mode="pattern", bg_palette="stochastique"),
+             "bg_sparkle": dict(bg_mode="pattern", bg_palette="damier"), "lg_glow": dict(logo_glow=1.0), "lg_jitter": dict(logo_jitter=0.05), "lg_pulse": {},
+             "lg_holo": dict(holo_on=1.0, holo_react=1.0), "lg_melt": dict(melt_on=1.0, melt_react=1.0, melt_period=1.0), "lg_cells": dict(cell_on=1.0, cell_react=1.0),
+             "breath": dict(breath_pulse=1.0), "hue": dict(hue_spectrum=1.0),
+             **{f"lg_holo_{n}": dict(holo_on=1.0, **({"holo_wobble": 1.0} if n == "wobble" else {})) for n in rt.HALO_LINES}}
+    loud = {"bass": 0.8, "mid": 0.6, "high": 0.7, "rms": 0.6, "beat": 0.9, "since_beat": 0.02, "beats": 3}
+
+    def sent(state, **kw):
+        out, real = [], gl.Renderer._set
+        rr = gl.Renderer(ctx, size, None)
+        rr.set_logo(logo, "x")
+
+        def spy(prog, name, value):
+            out.append((name, repr(value)))
+            return real(prog, name, value)
+        gl.Renderer._set = staticmethod(spy)
+        try:
+            for i in range(4):
+                rr.noise.phase, rr.noise.since, rr.noise.armed = hot, 0.03, False
+                rr.draw(fbo, size, state, dict(pr, **kw), 5.0 + 0.05 * i)
+        finally:
+            gl.Renderer._set = staticmethod(real)
+        return [v for v in out if not v[0].startswith("u_nz")]
+    check(set(looks) == {x.id for x in rt.routable() if x.kind == "vec"}, "noise: chaque ligne hors shader est essayee")
+    dead = [rid for rid, look in looks.items() if sent(silence, **look) == sent(silence, **look, **{rt.noise_key(rid): "a"})]
+    check(not dead, "noise: chaque ligne hors shader bouge sans aucun son une fois le Noise ajoute", str(dead))
+    cut = [rid for rid, look in looks.items() if sent(silence, **look) != sent(silence, **look, **{rt.noise_key(rid): "a", rt.dose_key(rid): 0.0}) and rid != "hue"]
+    check(not cut, "noise: a 0 %, la ligne reste muette, Noise compris", str(cut))
+    leak = [rid for rid, look in looks.items() if sent(loud, **look, **{rt.source_key(rid): "rien"})
+            != sent(loud, **look, noise_amount=0.0, **{rt.source_key(rid): "rien", rt.noise_key(rid): "a"})]
+    check(not leak, "noise: None + Noise ne laisse passer aucun son (Noise a zero = la ligne coupee)", str(leak))
 
 
 def check_scenes() -> None:
@@ -14165,11 +14251,6 @@ def check_routage() -> None:
           and not rt.is_muted({"rt_bg_wobble": "basses", "rg_bg_wobble": 0.5}, "bg_wobble") and not rt.is_muted({"rt_bg_wobble": "auto"}, "bg_wobble")
           and not rt.is_muted({"rt_bg_wobble": "herite", "rg_bg_wobble": 1.0}, "bg_wobble"),
           "routage (#440): is_muted = source None ou dosage 0 ; jamais pour herite, auto ou un dosage > 0")
-    gate = rt.noise_gate({"rt_bg_ripple": "rien", "rg_bg_glitch": 0.0, "rt_lg_chroma": "rien"}, False)        # ordre des effets du Noise : ondulation, onde, aberration, glitch
-    gate_linked = rt.noise_gate({"rt_bg_ripple": "rien", "rt_lg_ripple": "basses", "rt_lg_wobble": "rien"}, True)
-    check(gate["bg"] == (1.0, 0.0, 1.0, 0.0) and gate["logo"] == (1.0, 1.0, 0.0, 1.0) and gate_linked["logo"] == (1.0, 0.0, 1.0, 1.0),
-          "routage (#440): noise_gate rend, par couche, 0 pour l'effet coupe et 1 sinon ; lie, le logo suit la ligne du fond",
-          f"{gate} {gate_linked}")
 
 
 def check_sto_fields() -> None:
@@ -14263,12 +14344,29 @@ def check_routage_gui() -> None:
         root.update_idletasks()
         check(pill.cget("text") == "Snare 150 %" and tab_pill.cget("text") == "Snare 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
         check((pill.winfo_reqwidth(), tab_pill.winfo_reqwidth()) == w0, "routage gui: la pastille garde sa largeur quand son texte change (rien ne bouge)", str((w0, pill.winfo_reqwidth())))
+        # #405 : le Noise s'ajoute a la source, en bas du meme menu
+        last = [menu.entrycget(i, "label") for i in range(menu.index("end") - 1, menu.index("end") + 1)]
+        menu.invoke(menu.index("end"))
+        root.update_idletasks()
+        check(last == ["+ No noise", "+ Noise"] and params["rn_bg_wobble"] == "a" and params["rt_bg_wobble"] == "snare" and pill.cget("text") == tab_pill.cget("text") == "Snare 150 % + N"
+              and pill.winfo_reqwidth() == w0[0], "routage gui (#405): « + Noise » garde la source, la pastille le dit sans changer de largeur", pill.cget("text"))
+        ui.reset(["bg_wobble"])
+        check(params["rn_bg_wobble"] == "none", "routage gui (#405): remettre la ligne retire aussi son Noise")
+        ui.noise_var("bg_flash").set("a")                          # une ligne qui n'a que le Noise se voit ; « Reset all » (plus bas) la remet aussi
+        check(ui.rows["bg_flash"]["pill"].cget("text") == "Like background + N", "routage gui (#405): Noise seul sur une ligne par defaut")
+        status["noise"] = (0.5, 0.25)
+        ui.refresh()
+        bars = [cv.coords(bar)[2] for cv, bar in (ui.rows["noise"]["swell"], ui.rows["noise"]["hit"])]
+        check(abs(bars[0] - gui_routing.LEVEL_W * 0.5) < 1.0 and abs(bars[1] - gui_routing.LEVEL_W * 0.25) < 1.0, "routage gui (#405): la ligne Noise montre la houle et les coups", str(bars))
+        c.synced["rt_bg_wobble"].set("snare")
+        c.synced["rg_bg_wobble"].set(1.5)
+        root.update_idletasks()
         check(pill.cget("bg") == theme_overlay() and ui.rows["bg_chroma"]["pill"].cget("bg") != theme_overlay(), "routage gui: ligne reglee a l'accent, ligne par defaut neutre")
         resets = sorted((w for w in tab.grid_slaves() if w.winfo_class() == "Button" and w.cget("text") == "Reset all"),
                         key=lambda w: int(w.grid_info()["row"]))
         resets[0].invoke()                                         # le bouton de la zone Fond (le premier pose)
         root.update_idletasks()
-        check(len(resets) == 3 and rt.is_default(params) and pill.cget("text") == "Like background", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
+        check(len(resets) == 3 and rt.is_default(params) and params["rn_bg_flash"] == "none" and pill.cget("text") == "Like background", "routage gui: le bouton Tout remettre = routes par defaut", pill.cget("text"))
         ui.refresh()
         check(ui.rows["bg_chroma"]["label"].cget("fg") != ui.rows["bg_wobble"]["label"].cget("fg"), "routage gui: effet coupe = ligne grisee (aberration coupee)")
         check(ui.rows["lg_wobble"]["pill"].cget("text") == "Follows background" and ui.rows["lg_pulse"]["pill"].cget("text") == "Like logo",
@@ -14672,13 +14770,14 @@ def check_routage_rendu() -> None:
         for i in range(40):
             rn.draw(fbo, size, dict(bass_only, bass=0.0), dict(base, noise_amount=0.9, **kw), 0.1 * (i + 1))
         return read_target(ctx, fbo, size).astype(int)
-    nz = dict(fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], noise_fx=[1, 0, 0, 0, 0])
+    nz = dict(fx_on=[1, 0, 0, 0, 1], fx_int=[2.0, 1, 1, 1, 1], rn_bg_wobble="a")
     nz_off = noise_run(**dict(nz, fx_on=[0, 0, 0, 0, 1]))
     nz_free = noise_run(**nz)
     nz_none = noise_run(rt_bg_wobble="rien", **nz)
     nz_zero = noise_run(rg_bg_wobble=0.0, **nz)
-    check(changed(nz_free, nz_off) > 500 and changed(nz_none, nz_off) == 0 and changed(nz_zero, nz_off) == 0,
-          "routage (#440): effet couple au Noise : sur None ou a 0 % il ne bouge plus (le Noise ne le contourne pas) ; sans coupure le Noise le fait bouger",
+    nz_cut = noise_run(**dict(nz, rn_bg_wobble="none"))
+    check(changed(nz_free, nz_off) > 500 and np.array_equal(nz_none, nz_free) and changed(nz_zero, nz_off) == 0 and changed(nz_cut, nz_off) == 0,
+          "routage (#405, #440): Noise ajoute a une ligne : elle bouge sans aucun son, None + Noise = le Noise seul ; a 0 % ou sans l'ajout, rien",
           f"{changed(nz_free, nz_off)} {changed(nz_none, nz_off)} {changed(nz_zero, nz_off)}")
 
 
@@ -15557,7 +15656,7 @@ def check_automation_switches() -> None:
     check(set(keys) == {"text_ola_on", "text_fill_on", "text_fill_clear", "bg_sto_invert", "bg_sto_tex_sync", "bg_rd_bud", "bg_rd_mask_invert"}
           and all(k in specs and k not in non and k in ps_.BY_KEY for k in keys),
           "sept cases de rendu hors effets sont automatisables (Letter wave, Letter fill, Lettres transparentes, Invert, Sync wave, Only against pattern, Invert mask)", str(keys))
-    excluded = ("fx_on", "fxl_on", "noise_fx", "holo_on", "melt_on", "cell_on", "strobe_on", "sched_on", "qr_on", "spout_on", "rec_clips", "remote_on", "doodle_on", "auto_master")
+    excluded = ("fx_on", "fxl_on", "holo_on", "melt_on", "cell_on", "strobe_on", "sched_on", "qr_on", "spout_on", "rec_clips", "remote_on", "doodle_on", "auto_master")
     check(all(k in non and k not in specs for k in excluded) and all(on in non for on in __import__("core.xfx", fromlist=["x"]).ON_KEYS),
           "cases d'effets (Wobble..., Extra FX), halo / fonte / cellules, strobe, materiel et modes automatiques restent exclus avec leur raison")
     default = au_.default_automation()
@@ -17191,7 +17290,7 @@ def check_randomizer() -> None:
     costly = [sum(1 for k in ("holo_on", "melt_on", "cell_on") if fx[k] >= 0.5) for fx in fxs]
     check(max(costly) <= rz.MAX_COSTLY and set(costly) >= {0, 1, 2}, "effets aleatoires: au plus deux effets couteux a la fois",
           str(sorted(set(costly))))
-    check(all(k in gl.DEFAULT_PARAMS for fx in fxs for k in fx) and all(len(fx["fx_on"]) == 5 and len(fx["noise_fx"]) == 5 for fx in fxs),
+    check(all(k in gl.DEFAULT_PARAMS for fx in fxs for k in fx) and all(len(fx["fx_on"]) == 5 for fx in fxs),
           "effets aleatoires: seulement des reglages connus, listes de la bonne longueur")
     coerced = gl.coerce_params(fxs[0])
     check(all(coerced[k] == fxs[0][k] for k in ("holo_on", "fx_on", "logo_glow_color")), "effets aleatoires: acceptes par coerce_params")
@@ -23528,14 +23627,14 @@ def check_safeguards() -> None:
     dirty.update(comp_sym=4, comp_pix=0.5, comp_trail=0.9, comp_warp=0.7, hue_master=120.0, hue_cycle=30.0, build=0.8, strobe_on=1.0,
                  bg_master=0.0, overlay_master=0.0, tempo=0.2, auto_phase=1.0, fx_master=0.0, holo_on=1.0, melt_on=1.0, cell_on=1.0,
                  bg_mode="video", bg_video="C:/introuvable/fond.mp4")
-    dirty["fx_on"], dirty["fxl_on"], dirty["noise_fx"] = [1] * 5, [1] * 4, [1] * 5
+    dirty["fx_on"], dirty["fxl_on"], dirty["rn_bg_wobble"] = [1] * 5, [1] * 4, "a"
     dirty.update(logo_x=0.3, logo_path="C:/logo.png", text_content="GARDE")
     changed = gl.panic(dirty)
     clean_ok = (dirty["comp_sym"] == 0 and dirty["comp_pix"] == 0 and dirty["comp_trail"] == 0 and dirty["comp_warp"] == 0
                 and dirty["hue_master"] == 0 and dirty["hue_cycle"] == 0 and dirty["build"] == 0 and dirty["strobe_on"] == 0
                 and dirty["bg_master"] == 1 and dirty["overlay_master"] == 1 and dirty["tempo"] == 1 and dirty["fx_master"] == 1
                 and dirty["auto_phase"] == 0 and not any(dirty["fx_on"]) and not any(dirty["fxl_on"])
-                and not any(dirty["noise_fx"]) and dirty["holo_on"] == dirty["melt_on"] == dirty["cell_on"] == 0)
+                and dirty["rn_bg_wobble"] == "none" and dirty["holo_on"] == dirty["melt_on"] == dirty["cell_on"] == 0)
     check(clean_ok and len(changed) > 15, "panique: effets, strobe, montee, composition, teinte, silence coupes, masters a 100 %", str(changed[:6]))
     check(dirty["bg_mode"] == "live" and dirty["logo_x"] == 0.3 and dirty["logo_path"] == "C:/logo.png" and dirty["text_content"] == "GARDE",
           "panique: un fond video sans fichier (ecran noir) repasse en live ; logo, texte et position intacts")
@@ -24500,7 +24599,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -24515,7 +24614,7 @@ SUITE = (
     "check_native_modes", "check_live_mode", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python

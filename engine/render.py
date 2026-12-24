@@ -19,7 +19,7 @@ from core import symetrie
 from core import doodles
 from core import qrcode
 from core.audio_layers import (EFFECTS, HIT_SOURCES, DownbeatGate, EffectBank, GlitchTrigger, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, detail_levels, has_kick, kick_push, layer_levels,
-                               phrase_boost, ripple_on_downbeat, NO_KICK, RIPPLE_FX)
+                               phrase_boost, ripple_on_downbeat, NO_KICK, RIPPLE_FX, SILENT)
 from core.pulse import cycle_seconds, swell as pulse_swell
 from core import strobe_auto as core_strobe
 from core.strobe_auto import StrobeBrain
@@ -1482,6 +1482,7 @@ class Renderer:
             if logo_since is not None:
                 au_logo_fx = list(au_logo_fx)
                 au_logo_fx[RIPPLE_FX] = (0.0, 0.0, 1.0, float(logo_since))
+        noisy = {r.id for r in routing.routable() if routing.noise_on(p, r.id)}               # lignes qui recoivent le Noise (#405)
         for rid, (layer, i) in routing.FX_LINES.items():                   # barres de niveau (#376) : une ligne qui herite de la couche (ou du fond, logo lie) montre le niveau qu'elle lit
             vec = (au_bg_fx if layer == "bg" else au_logo_fx)[i]
             self.levels_now[rid] = routing.level_of(vec)
@@ -1489,7 +1490,16 @@ class Renderer:
         base_all = (float(bass), float(high), float(beat), float(state.get("since_beat", NO_KICK)))      # lignes globales : le son entier
 
         def line(rid: str, base: tuple) -> tuple:
-            """Vecteur d'une ligne hors shader (motif, reactions du logo, globales) : `base` tel quel si elle est par defaut (image d'avant)."""
+            """Vecteur d'une ligne hors shader (motif, reactions du logo, globales), Noise ajoute si elle le recoit (#405)."""
+            if rid not in noisy:
+                return sound_line(rid, base)
+            silent = routing.is_default(p, rid) and routing.BY_ID[rid].default == routing.NONE   # halo : sa ligne par defaut est « Rien », pas le son de la couche
+            v = routing.add_noise(rid, SILENT if silent else sound_line(rid, base), nz, nzb)
+            self.levels_now[rid] = routing.level_of(v)
+            return v
+
+        def sound_line(rid: str, base: tuple) -> tuple:
+            """Le son d'une ligne hors shader : `base` tel quel si elle est par defaut (image d'avant)."""
             if not any_route or routing.is_default(p, rid):
                 if routing.BY_ID[rid].default == routing.INHERIT:
                     self.levels_now[rid] = routing.level_of(base)             # ligne par defaut : elle lit le vecteur de sa couche, on montre son niveau (#376)
@@ -1511,6 +1521,16 @@ class Renderer:
         self._last_t = t
         raw_dt = dt
         dt *= tempo
+        # Noise : houle et coups au hasard (x force) qui s'ajoutent au son des lignes choisies (avant la premiere lecture d'une ligne).
+        self.noise.step(dt)
+        n_amount = min(max(float(p["noise_amount"]), 0.0), 1.0)
+        nz, nzb = self.noise.swell() * n_amount, self.noise.beat() * n_amount
+        self.noise_out = (nz, nzb)
+        nz_fx = routing.noise_lines(p, linked)
+        for rid, (layer, _i) in routing.FX_LINES.items():                  # leurs barres de niveau montrent aussi le Noise
+            slot = routing.NOISE_FX_ORDER.index(rid[3:])
+            if nz_fx[layer][slot]:
+                self.levels_now[rid] = max(self.levels_now[rid], nz if slot == 0 else nzb)
         # Respiration (overlay et fond en opposition de phase), cycle de teinte, phases de la composition : integres image par image.
         pul0 = state.get("pulse") or {}
         pul_ok, pul_period = pul0.get("state") in ("cale", "libre"), float(pul0.get("period_ms", 0.0)) / 1000.0
@@ -1543,22 +1563,13 @@ class Renderer:
         self._comp_t += dt
         self._comp_rot += dt * math.radians(float(p["comp_rot"]))
         self.sym_now = self._symmetry_frame(p, state, raw_dt)
-        # Noise: houle et coups au hasard (x force) qui s'ajoutent a l'audio reel pour les effets coches.
-        self.noise.step(dt)
-        n_amount = min(max(float(p["noise_amount"]), 0.0), 1.0)
-        n_fx = p["noise_fx"]
-        nz, nzb = self.noise.swell() * n_amount, self.noise.beat() * n_amount
-        self.noise_out = (nz, nzb)
         eff = [float(fx_on[i]) * float(fx_int[i]) * master for i in range(5)]
-        # routage (#198) : pulsation, tremblement et contour ont chacun leur ligne (par defaut le vecteur du logo, comme avant) ; le noise s'ajoute apres
+        # routage (#198) : pulsation, tremblement et contour ont chacun leur ligne (par defaut le vecteur du logo, comme avant)
         v_jit = line("lg_jitter", lg_au)
         lg_pul, lg_jit, lg_glo = line("lg_pulse", lg_au)[2], v_jit[1], line("lg_glow", lg_au)[0]
         if src_logo in HIT_SOURCES and routing.is_default(p, "lg_jitter"):
             lg_jit = max(lg_jit, v_jit[2])                 # logo sur les hats, les snares ou les frappes : il tremble a chacune (#498)
-        if int(n_fx[4]):                                   # reaction du logo (pulsation, tremblement, contour)
-            beat_l, high_l, bass_l = max(lg_pul, nzb), max(lg_jit, nz), max(lg_glo, nz)
-        else:
-            beat_l, high_l, bass_l = lg_pul, lg_jit, lg_glo
+        beat_l, high_l, bass_l = lg_pul, lg_jit, lg_glo
 
         self._ensure_scene(size)
 
@@ -1608,7 +1619,7 @@ class Renderer:
         # holo_react (defaut), ni l'intensite ni la vitesse ne dependent de l'audio.
         for hkey in core_holo.REACT_KEYS:                  # reaction audio de chaque reglage du halo (#247) ; `p` est une copie : `params` n'est pas touche
             hrid = f"lg_holo_{hkey[5:]}"
-            if not routing.is_default(p, hrid):            # ligne par defaut = « Rien » (#259) : aucun calcul, image d'avant ; sinon son niveau, dosage compris
+            if hrid in noisy or not routing.is_default(p, hrid):            # ligne par defaut = « Rien » (#259) : aucun calcul, image d'avant ; sinon son niveau, dosage compris
                 p[hkey] = core_holo.react_value(hkey, p[hkey], float(line(hrid, lg_au)[0]))
         h_react = max(float(p["holo_react"]), 0.0)
         self._holo_t += dt * float(p["holo_speed"]) * (1.0 + h_react * float(line("lg_holo", lg_au)[0]) * 3.0)
@@ -1682,6 +1693,9 @@ class Renderer:
         # Details du morceau dans le fond (#499) : kick = impulsion de forme, snare = contraste, hat = grain. Une ligne coupee (flash / scintillement) les coupe.
         snare, hat = detail_levels(state, src_bg, bg_auto)
         flash_dose, spark_dose = (0.0 if routing.is_muted(p, rid) else routing.route_of(p, rid)[1] for rid in ("bg_flash", "bg_sparkle"))
+        if "bg_sparkle" in noisy:                                            # Noise ajoute (#405) : le grain le suit aussi, a sa propre force
+            spark_dose = routing.route_of(p, "bg_sparkle")[1]
+            hat = max(hat, nz / spark_dose)
         if routing.route_of(p, "bg_sparkle")[0] != routing.INHERIT:
             hat = float(bg_sp[1]) / max(spark_dose, 1e-6)                    # scintillement route a la main : le grain suit sa source
         self._set(sp, "u_bg_hit", (react * float(bg_fl[2]), react * snare * flash_dose, react * hat * spark_dose, float(int(state.get("hits", 0)) % 997)))
@@ -1928,10 +1942,8 @@ class Renderer:
         self._set(pp, "u_nz_beat", float(nzb))
         self._set(pp, "u_nz_since", float(self.noise.since))
         self._set(pp, "u_nz_amount", float(n_amount))
-        self._set(pp, "u_nz_fx", tuple(float(int(n_fx[i])) for i in range(4)))
-        gate = routing.noise_gate(p, linked)                                  # #440 : une ligne coupee (None, 0 %) coupe aussi le couplage au Noise de son effet
-        self._set(pp, "u_nz_gate_bg", gate["bg"])
-        self._set(pp, "u_nz_gate_logo", gate["logo"])
+        self._set(pp, "u_nz_bg", nz_fx["bg"])                                 # effets de chaque couche qui recoivent le Noise (#405)
+        self._set(pp, "u_nz_logo", nz_fx["logo"])
         self._set(pp, "u_since_beat", float(state["since_beat"]))
         self._set(pp, "u_holo", (1.0 + h_react * float(lg_beat) * 1.5) * ov if holo_on else 0.0)
         self._set(pp, "u_holo_light", float(p["holo_intensity"]) * ov)
