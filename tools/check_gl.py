@@ -1241,6 +1241,7 @@ def check_gui() -> None:
             sc_ = sa.scope
             nui.update({"a": (0.0, 0.0), "b": (0.0, 0.0)}, 50.0)
             hidden_ = len(sc_.points)
+            tab0_ = c["notebook"].index("current")           # la suite du scenario compte sur l'onglet trouve ici : on le remet apres
             c["notebook"].select(5)
             root.update()
             cost, shown_ = [], sc_.canvas.winfo_viewable()
@@ -1254,7 +1255,8 @@ def check_gui() -> None:
             nui.update(lv_, 200.0)                          # la meme mesure, deja vue, ne compte pas
             out["nz_scope"] = (hidden_, bool(shown_), n_, round(xy_[-2]), [p_[0] for p_ in sc_.points] == [150.0], sa.type_menu.cget("image") != "")
             out["nz_cost"] = 1000.0 * sorted(cost)[len(cost) // 2]
-            c["notebook"].select(0)
+            c["notebook"].select(tab0_)
+            root.update()
             out["nz_auto"] = [k for k in ("noise_amount", "noise_b_amount", *(f"noise_{x_}_{y_}" for x_ in "ab" for y_ in ("speed", "smooth", "hits"))) if k not in c["automation"].state]
             # scenes : barre en haut, capture / application, F1..F9, etat d'audio2wave range dans la scene
             from core import scenes as scn
