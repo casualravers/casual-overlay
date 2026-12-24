@@ -12,8 +12,12 @@ from collections import namedtuple
 
 SOURCES = ("a", "b")
 TYPES = ("smooth", "steps", "bursts", "drift", "pulses", "chaos")          # le premier sert de repli
-TYPE_TIPS = {"smooth": "houle douce, coups de temps en temps", "steps": "marches : une valeur tenue, puis la suivante", "bursts": "rafales de coups, puis du calme",
-             "drift": "derive tres lente, presque pas de coups", "pulses": "impulsions irregulieres qui retombent", "chaos": "nerveux, bouge sans arret"}
+TYPE_LABELS = {t: t.capitalize() for t in TYPES}
+TYPE_TIPS = {"smooth": "houle douce, un coup de temps en temps", "steps": "valeurs en marches, tenues jusqu'a la suivante, comme un echantillonneur-bloqueur",
+             "bursts": "rafales de coups serres, puis du calme", "drift": "derive tres lente, presque sans coups",
+             "pulses": "impulsions irregulieres, qui montent d'un coup et retombent", "chaos": "nerveux, bouge sans arret"}
+ICON_SIZE = (48, 27)               # vignette d'un type (tools/make_noise_icons.py)
+ICON_DIR = "asset/noise_types"     # relatif a la racine du depot / du dossier portable
 SYNC_BEATS = {"free": 0.0, "2": 2.0, "1": 1.0, "1/2": 0.5, "1/4": 0.25}       # temps entre deux valeurs ; free = Speed
 SYNCS = tuple(SYNC_BEATS)
 SYNC_LABELS = {"free": "Free", "2": "2 beats", "1": "1 beat", "1/2": "1/2 beat", "1/4": "1/4 beat"}

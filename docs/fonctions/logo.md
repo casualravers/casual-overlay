@@ -233,8 +233,9 @@ defaut donne exactement les nombres du Noise unique d'avant : les scenes d'avant
   la ligne, qui ne sait pas porter la force de l'onde. Les autres lignes (logo, halo, fonte, cellules, motif, respiration, teinte) : `routing.add_noise`, cote CPU, sur ce que la ligne lit
   (`READS`). Seuls les effets **allumes** bougent.
 - Les cles sont dans `DEFAULT_PARAMS` (donc dans les presets overlay et la sauvegarde P, jamais dans les presets de fond).
-- GUI (`gui/gui_noise.py`) : onglet **Noise**, une section repliable par source (listes Type et Sync de largeur fixe, curseurs, Speed grise en synchro) et un indicateur houle / coup, relu dans
-  `s.status["noise"]` (`{"a": (houle, coup), "b": ...}`) que la boucle GL met a jour. L'onglet Routage montre aussi les deux.
+- GUI (`gui/gui_noise.py`) : onglet **Noise**, une section repliable par source (liste Type a vignettes, liste Sync, largeurs fixes, curseurs, Speed grise en synchro), un indicateur houle / coup, relu dans
+  `s.status["noise"]` (`{"a": (houle, coup), "b": ...}`) que la boucle GL met a jour, et un oscilloscope des 6 dernieres secondes (#480, `Scope` : 10 images par seconde au plus ; cache, il ne calcule rien ; sans projection, il se fige).
+  Vignettes : `asset/noise_types/<type>.png`, 48 x 27, tirees des vrais generateurs par `tools/make_noise_icons.py` (a relancer si un type change). L'onglet Routage montre aussi les deux niveaux.
 - `check_gl.py` : `check_noise_drive_pure` (nombres d'avant, types, cadences, synchro avec une grille perdue, revenue, reculee), `check_noise` (rendu **sans aucun son**, source B, rien de branche ou
   Amount 0 = image inchangee), `check_noise_routage_pure`, et la fenetre dans `check_gui`. **Non verifie** : ressenti des types et de la synchro sur de la vraie musique.
 

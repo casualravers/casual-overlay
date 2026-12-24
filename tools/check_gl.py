@@ -1226,7 +1226,7 @@ def check_gui() -> None:
             sa.sync_var.set("1/2")
             root.update_idletasks()
             grey = [str(x_.cget("state")) for w_ in sa.speed_row for x_ in gl_gui.gui_gates.leaves(w_) if x_.winfo_class() == "Scale"]
-            out["nz_write"] = (params["noise_a_type"], params["noise_a_sync"], params["noise_b_type"], sa.type_menu.cget("text").split()[0], [m_.winfo_reqwidth() for m_ in (sa.type_menu, sa.sync_menu)] == w0_)
+            out["nz_write"] = (params["noise_a_type"], params["noise_a_sync"], params["noise_b_type"], sa.type_menu.cget("text").split()[0].lower(), [m_.winfo_reqwidth() for m_ in (sa.type_menu, sa.sync_menu)] == w0_)
             sa.sync_var.set("free")
             root.update_idletasks()
             out["nz_grey"] = (set(grey), {str(x_.cget("state")) for w_ in sa.speed_row for x_ in gl_gui.gui_gates.leaves(w_) if x_.winfo_class() == "Scale"})
@@ -1237,6 +1237,24 @@ def check_gui() -> None:
             nui.update({"a": (0.5, 0.0), "b": (0.0, 1.0)})
             px = [round(s_.meter.coords(b_)[2] - s_.meter.coords(b_)[0]) for s_ in (sa, sb) for b_ in s_.bars]
             out["nz_fold"] = (closed, sb.box.winfo_manager(), px)
+            # apercu en direct (#480) : il avance avec une source en marche, se fige sans mesure neuve ou cache
+            sc_ = sa.scope
+            nui.update({"a": (0.0, 0.0), "b": (0.0, 0.0)}, 50.0)
+            hidden_ = len(sc_.points)
+            c["notebook"].select(5)
+            root.update()
+            cost, shown_ = [], sc_.canvas.winfo_viewable()
+            for k_ in range(200):
+                lv_ = {x_: ((k_ % 32) / 31.0, float(k_ % 10 == 0)) for x_ in "ab"}
+                t_ = time.perf_counter()
+                nui.update(lv_, 100.0 + 0.05 * k_)
+                cost.append(time.perf_counter() - t_)
+            n_, xy_ = len(sc_.points), sc_.canvas.coords(sc_.lines[1])
+            nui.update(lv_, 150.0)                          # apres une pause : la courbe repart de cette seule mesure
+            nui.update(lv_, 200.0)                          # la meme mesure, deja vue, ne compte pas
+            out["nz_scope"] = (hidden_, bool(shown_), n_, round(xy_[-2]), [p_[0] for p_ in sc_.points] == [150.0], sa.type_menu.cget("image") != "")
+            out["nz_cost"] = 1000.0 * sorted(cost)[len(cost) // 2]
+            c["notebook"].select(0)
             out["nz_auto"] = [k for k in ("noise_amount", "noise_b_amount", *(f"noise_{x_}_{y_}" for x_ in "ab" for y_ in ("speed", "smooth", "hits"))) if k not in c["automation"].state]
             # scenes : barre en haut, capture / application, F1..F9, etat d'audio2wave range dans la scene
             from core import scenes as scn
@@ -1603,6 +1621,9 @@ def check_gui() -> None:
     check(out.get("nz_write") == ("bursts", "1/2", "smooth", "bursts", True), "Noise A / B (GUI): les listes ecrivent les reglages sans changer de largeur", str(out.get("nz_write")))
     check(out.get("nz_grey") == ({"disabled"}, {"normal"}), "Noise A / B (GUI): Speed est grise quand la source est synchronisee", str(out.get("nz_grey")))
     check(out.get("nz_fold") == ("", "grid", [100, 0, 0, 200]), "Noise A / B (GUI): sections repliables, un indicateur par source", str(out.get("nz_fold")))
+    sc_ = out.get("nz_scope") or (1, False, 0, 0, False, False)
+    check(sc_[0] == 0 and sc_[1] and 40 <= sc_[2] <= 61 and sc_[3] == 252 and sc_[4] and sc_[5], "Noise A / B (GUI): apercu des 6 dernieres secondes, a 10 images par seconde au plus, fige quand il est cache ou sans mesure neuve ; liste a vignettes", str(sc_))
+    check(out.get("nz_cost", 9.0) < 0.3, "Noise A / B (GUI): l'apercu coute moins de 0,3 ms par image", f"{out.get('nz_cost', 9.0):.3f} ms")
     check(out.get("nz_auto") == [], "Noise A / B (GUI): une automation par curseur", str(out.get("nz_auto")))
     check(out.get("n_default") == ([], ["none", "none"]), "noise: 'default' = rien de branche", str(out.get("n_default")))
     check(out.get("sc_a") == ("pattern", None, None, 0.42, 1.3, False),
@@ -9642,6 +9663,15 @@ def check_noise_drive_pure() -> None:
     check(coerce_params({"noise_a_type": "zz", "noise_b_sync": "zz", "noise_a_speed": 99.0, "noise_b_hits": -1.0})["noise_a_type"] == "smooth"
           and nd.config({"noise_a_type": "zz", "noise_a_sync": "zz"}, "a")[0] == "smooth" and nd.config({"noise_a_sync": "zz"}, "a").beats == 0.0
           and nd.config({"noise_a_speed": 99.0}, "a").speed == 12.0, "noise A / B: type inconnu = smooth, synchro inconnue = Free, vitesse bornee")
+
+    import struct
+    sizes = {}
+    for kind in nd.TYPES:                                 # vignettes de la liste (#480, tools/make_noise_icons.py)
+        f = ROOT / nd.ICON_DIR / f"{kind}.png"
+        head = f.read_bytes()[:24] if f.is_file() else b""
+        sizes[kind] = struct.unpack(">II", head[16:24]) if head[:8] == b"\x89PNG\r\n\x1a\n" else None
+    check(all(v == nd.ICON_SIZE == (48, 27) for v in sizes.values()) and set(nd.TYPE_TIPS) == set(nd.TYPE_LABELS) == set(nd.TYPES)
+          and '"noise_types"' in (ROOT / "tools" / "build_portable.py").read_text(encoding="utf-8"), "noise: une vignette 48 x 27 et une phrase par type, embarquees dans le portable", str(sizes))
 
     # la source A par defaut EST l'ancienne : meme recurrence, memes nombres (copie de l'ancien code)
     ph, since, armed, ok = 11.0, 9.0, True, True
