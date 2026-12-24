@@ -11,8 +11,9 @@ def _unit(value, lo: float = 0.0, hi: float = 1.0) -> float:
 
 
 def effective_tempo(p: dict) -> float:
-    """Tempo reel : le master, multiplie par celui de la phase du morceau (`phase_tempo`, tres lent en ambiance ; 1 sans « phases auto »)."""
-    return _unit(p.get("tempo", 1.0), 0.0, 2.0) * _unit(p.get("phase_tempo", 1.0), 0.0, 2.0)
+    """Tempo reel : le master, multiplie par celui de la phase du morceau (`phase_tempo`, tres lent en ambiance ; 1 sans « phases auto ») et par celui de la
+    macro Energy (`macro_tempo`, 1 au repos)."""
+    return _unit(p.get("tempo", 1.0), 0.0, 2.0) * _unit(p.get("phase_tempo", 1.0), 0.0, 2.0) * _unit(p.get("macro_tempo", 1.0), 0.0, 2.0)
 
 
 def strobe_flash_on(p: dict) -> bool:
@@ -97,6 +98,7 @@ PANIC_RESET = {
     "bg_master": 1.0, "overlay_master": 1.0, "react_master": 1.0, "tempo": 1.0, "fx_master": 1.0,
     "holo_on": 0.0, "melt_on": 0.0, "cell_on": 0.0, "text_ola_on": 0.0, "text_fill_on": 0.0, "bpm_auto": 0.0, "drop_auto": 0.0,
     "sync_lead_ms": 0.0, "breath_pulse": 0.0, "hue_beat_on": 0.0,
+    "macro_energy": 0.5, "macro_chaos": 0.0, "macro_warmth": 0.5, "macro_symmetry": 0.0, "macro_tightness": 0.5, "macro_darkness": 0.0,
 }
 
 
@@ -112,7 +114,8 @@ def spectral_hue(bass: float, high: float) -> float:
 
 # Les masters dont on peut dessiner la courbe (#378) : sauvegardes avec la SALLE et leurs memoires de masters (jamais avec une scene ni un preset) ; la panique coupe leur `~`.
 # Defini ici (et re-exporte par `automation`) parce que `automation` importe ce module : l'inverse ferait une boucle.
-MASTER_AUTOMATION_KEYS: tuple[str, ...] = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master")
+MASTER_AUTOMATION_KEYS: tuple[str, ...] = ("react_master", "overlay_master", "bg_master", "hue_master", "fx_master",
+                                          "macro_energy", "macro_chaos", "macro_warmth", "macro_symmetry", "macro_tightness", "macro_darkness")      # ... et les macros (#86)
 # Cases a cocher automatisables (#398) que la panique remet a 0 : sans cela le moteur les rallumerait a l'image suivante. `automation.SWITCH_KEYS` les contient (test).
 PANIC_SWITCH_AUTOMATIONS: tuple[str, ...] = ("text_ola_on", "text_fill_on")
 PANIC_CUT_AUTOMATIONS: tuple[str, ...] = MASTER_AUTOMATION_KEYS + PANIC_SWITCH_AUTOMATIONS     # les automations que la panique coupe

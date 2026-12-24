@@ -54,6 +54,9 @@ uniform vec3 u_foudre_color;  // couleur du halo (le coeur est blanc)
 uniform float u_foudre_new;   // 1 = style de #399 (couleur par segment dans la texture, derriere le logo, lumiere et deformation du fond) ; 0 = Classic, compose comme avant
 uniform float u_foudre_glow;  // lueur de la respiration (1 = neutre)
 uniform float u_foudre_spill; // part de la lumiere et de la deformation qui agit sur le fond
+uniform float u_warmth;       // macro Warmth (#86) : -1 froid .. 0 rien .. 1 chaud
+uniform float u_dark;         // macro Darkness : 0 rien .. 1 = seules les zones claires restent
+uniform float u_dark_beat;    // enveloppe du kick (master de reactivite compris) : le seuil descend un peu
 uniform float u_bg_level;     // master du fond : 0 = noir (logo seul), 1 = normal
 uniform float u_trans;          // transition de scene : progression 0 -> 1 (-1 = aucune)
 uniform float u_trans_kind;     // 0 = fondu enchaine, 1 = zoom avec aberration
@@ -864,6 +867,16 @@ void main() {
 
     if (abs(u_hue) > 0.001) {
         col = clamp(hue_rotate(col, u_hue), 0.0, 1.0);
+    }
+    if (abs(u_warmth) > 0.0005) {                           // macro Warmth : une balance, plus une teinte dont la force suit surtout la luminosite percue (le contraste reste) et un
+        float lum = dot(col, vec3(0.299, 0.587, 0.114)), top = max(col.r, max(col.g, col.b));      // peu la composante la plus forte (un bleu pur se rechauffe aussi)
+        float v = 0.62 * lum + 0.38 * top;
+        vec3 ramp = u_warmth > 0.0 ? vec3(1.35, 0.95 * v + 0.12, 0.75 * v * v) * v : vec3(0.85 * v * v, 0.9 * v, 1.0) * mix(v, 1.0, 0.15 * v);
+        col = mix(col, clamp(mix(col * (u_warmth > 0.0 ? vec3(1.15, 0.9, 0.5) : vec3(0.5, 0.9, 1.15)), ramp, 0.75), 0.0, 1.0), abs(u_warmth));
+    }
+    if (u_dark > 0.0005) {                                  // macro Darkness : tout ce qui n'est pas clair s'eteint, en douceur ; le kick entrouvre
+        float lum = dot(col, vec3(0.299, 0.587, 0.114)), lo = 0.75 * u_dark - 0.2 * u_dark * u_dark_beat;      // luminosite percue : un bleu vif est sombre, un blanc est clair
+        col *= mix(1.0, smoothstep(lo - 0.12, lo + 0.22, lum), min(u_dark * 4.0, 1.0));
     }
     if (u_drop_fx.y > 0.001) {                              // Drop « negatif »
         col = mix(col, 1.0 - col, u_drop_fx.y);

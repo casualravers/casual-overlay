@@ -107,6 +107,8 @@
   var FADERS_LIVE = [["hue_master", "HUE", 0, 360, function (v) { return Math.round(v) + "°"; }], ["sensitivity", "KICK", 0.25, 4, function (v) { return v.toFixed(2); }],
                      ["react_master", "REACT", 0, 2, pct], ["fx_master", "FX", 0, 2, pct]];
   var FADERS_SETUP = [["overlay_master", "OVERLAY", 0, 1, pct], ["bg_master", "BG", 0, 1, pct], ["tempo", "TEMPO", 0, 2, pct], ["strobe_dark", "DARK", 0.05, 1, pct],
+                      ["macro_energy", "ENERGY", 0, 1, pct], ["macro_chaos", "CHAOS", 0, 1, pct], ["macro_warmth", "WARMTH", 0, 1, pct],
+                      ["macro_symmetry", "SYMMETRY", 0, 1, pct], ["macro_tightness", "TIGHTNESS", 0, 1, pct], ["macro_darkness", "DARKNESS", 0, 1, pct],
                       ["build_time", "BUILD TIME", 2, 60, function (v) { return Math.round(v) + " s"; }], ["drop_amount", "DROP POWER", 0, 1.5, pct]];
   var faders = {};
   function makeFader(box, cfg) {

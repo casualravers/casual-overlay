@@ -14,6 +14,7 @@ from core import explain
 from core import foudre_styles
 from core import gpu_level as core_gpu
 from core import highlights as core_hl
+from core import macros
 from core import recording as core_rec
 from core import scenes
 from core import sessionlog
@@ -672,7 +673,8 @@ def install(c):
 
         MASTER_BAR_W = 120                          # largeur du voyant de valeur (px)
         MASTER_AUTO_ROWS = (("react_master", "Reac"), ("overlay_master", "Overlay"), ("bg_master", ui_name("ui.background")),
-                            ("hue_master", ui_name("fx.hue")), ("fx_master", "Effets"))
+                            ("hue_master", ui_name("fx.hue")), ("fx_master", "Effets"),
+                            *((key, name) for key, (name, _rest) in macros.MACROS.items()))
 
         def master_auto_window() -> None:
             """Fenetre « Master automations » (#378) : une ligne par master (case ~, bouton de courbe, valeur en direct). L'onglet Masters ne change pas, il garde son
@@ -785,6 +787,20 @@ def install(c):
                                                                   "(reaction-diffusion, luminosite seulement). Meme reglage que la case de l'onglet Logo "
                                                                   "(source Texte seulement). La panique (X) le coupe.",
                    row=6, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
+
+            # macros d'ambiance (#86) : sous les masters, les reperes du haut ne bougent pas
+            title = tk.Label(f, text="MACROS", anchor="w", bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, font=("Segoe UI", 9, "bold"))
+            title.grid(row=7, column=0, columnspan=6, sticky="w", padx=6, pady=(10, 2))
+            Tooltip(title, "Six ambiances qui deplacent plusieurs reglages a la fois, par-dessus la scene : a leur place de repos, l'image est exactement celle de la "
+                           "scene. Elles restent quand la scene change ; la panique (X) les remet au repos.")
+            tips = {"macro_energy": "Energie : a gauche calme et lent, au milieu la scene telle quelle, a droite effets, reactivite et vitesse pousses.",
+                    "macro_chaos": "Chaos : les couleurs, les effets, la rotation... se promenent au hasard autour de la scene, de plus en plus loin et de plus en plus vite.",
+                    "macro_warmth": "Chaleur des couleurs : a gauche froid, au milieu celles de la scene, a droite chaud.",
+                    "macro_symmetry": "Symetrie : miroir, quatre quadrants, puis kaleidoscope de plus en plus fin. Une scene deja symetrique se resserre.",
+                    "macro_tightness": "Fidelite au son : a gauche un mouvement lisse et libre, a droite seules les attaques ressortent, nettes.",
+                    "macro_darkness": "Obscurite : l'image s'eteint sauf ses zones claires, qui ressortent un peu plus sur les kicks."}
+            for i, (key, (name, rest)) in enumerate(macros.MACROS.items()):
+                slider(f, (8 + i % 3, 3 * (i // 3)), key, name, 0, 100, 1, 100.0, "%", rest * 100, tips[key])
 
             lock = button(f, ui_name("ui.lock"), toggle_scene_lock, row=5, column=3, columnspan=2, sticky="w", padx=6, pady=(3, 0))
             vj_ui["lock"] = lock

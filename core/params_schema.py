@@ -161,6 +161,13 @@ TABLE: tuple[Param, ...] = (
     _p("drop_auto", 0.0, 0.0, 1.0, scope="room", doc="Montee / drop automatiques : une cassure detectee lance la montee, le retour des basses la relache (flash)."),
     _p("gpu_cap", 1.0, 0.0, 1.0, scope="room", doc="Securite GPU du VJ : la scene suivante est allegee (effets couteux coupes) si le GPU ne tiendrait plus l'image."),
     _p("fx_master", 1.0, 0.0, 2.0, scope="room", doc="Master des effets : x l'intensite de TOUS les effets ; 0 = aucun."),
+    _p("macro_energy", 0.5, 0.0, 1.0, scope="room", doc="Macro Energy (#86, core/macros.py) : 0 = calme et lent, 0,5 = la scene telle quelle, 1 = effets, reactivite et tempo pousses."),
+    _p("macro_chaos", 0.0, 0.0, 1.0, scope="room", doc="Macro Chaos : 0 = rien ne varie seul, 1 = les reglages se promenent au hasard, loin et vite."),
+    _p("macro_warmth", 0.5, 0.0, 1.0, scope="room", doc="Macro Warmth : 0 = couleurs froides, 0,5 = celles de la scene, 1 = couleurs chaudes."),
+    _p("macro_symmetry", 0.0, 0.0, 1.0, scope="room", doc="Macro Symmetry : 0 = la scene telle quelle, puis des symetries de plus en plus riches ; une scene deja symetrique se resserre."),
+    _p("macro_tightness", 0.5, 0.0, 1.0, scope="room", doc="Macro Tightness : 0 = mouvement libre et lisse, 0,5 = la scene, 1 = chaque attaque se voit nettement."),
+    _p("macro_darkness", 0.0, 0.0, 1.0, scope="room", doc="Macro Darkness : 0 = la scene telle quelle, 1 = noir, seules les zones claires ressortent, un peu plus sur les kicks."),
+    _p("macro_tempo", 1.0, 0.0, 2.0, scope="state", doc="Multiplicateur de tempo de la macro Energy (ecrit par la boucle de rendu)."),
     _p("strobe_max_hz", 10.0, 1.0, 30.0, scope="room", doc="Limiteur de strobe : cadence maximale (eclairs par seconde)."),
     _p("strobe_max_s", 8.0, 1.0, 120.0, scope="room", doc="Limiteur de strobe : duree maximale d'une rafale continue (s)."),
     # Incrustation du logo (pilotee par la GUI ou --logo*, relue a chaque image)

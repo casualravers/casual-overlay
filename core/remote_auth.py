@@ -30,7 +30,8 @@ COMMANDS_PER_S = 30            # commandes par seconde et par session
 MAX_TEXT = 200                 # longueur du texte du logo
 MAX_BODY = 4096                # taille maximale d'un corps de requete
 MASTER_KEYS = ("react_master", "fx_master", "overlay_master", "bg_master", "tempo", "hue_master",
-               "sensitivity", "strobe_dark", "build_time", "drop_amount")      # les 4 derniers : Kick (ecran Live) et reglages du strobe / montee / drop (Setup, #180)
+               "sensitivity", "strobe_dark", "build_time", "drop_amount",
+               "macro_energy", "macro_chaos", "macro_warmth", "macro_symmetry", "macro_tightness", "macro_darkness")      # les 4 derniers : Kick (ecran Live) et reglages du strobe / montee / drop (Setup, #180)
 AUTO_KEYS = ("auto_phase", "strobe_auto", "bpm_auto", "hue_beat_on")        # le dernier : la teinte au rythme (#302)
 HUE_CHOICES = ("hue_beat_every", "hue_beat_mode")                           # ses deux choix (enums de la table des reglages)
 VJ_ACTIONS = ("toggle", "next", "back")
