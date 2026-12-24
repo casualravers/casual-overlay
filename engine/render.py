@@ -516,6 +516,7 @@ class Renderer:
         self._fill_clock = FillClock()
         self._fill_t0: float | None = None   # instant de la derniere remise a zero : la vague de colonisation repart de la
         self._fill_seed = 0                # +1 a chaque remise a zero : change le decalage de lecture de la tuile (un motif different a chaque cycle)
+        self._scene_units: dict = {}       # unite -> texture que lit la passe de scene, posees d'un coup par `_bind_scene_units` (#330)
         self._fill_dummy = None            # texture 1 x 1 liee a l'unite 3 quand le remplissage est coupe
         self.text_epoch = 0                # +1 a chaque nouveau texte (set_logo, source Texte) : la vague repart
         self._holo_t = 0.0                 # phase d'animation du halo holographique, integree image par image
@@ -595,7 +596,7 @@ class Renderer:
 
         def idle() -> None:
             self._set(sp, "u_fill_k", (0.0, 0.0, 0.0, 0.0))
-            self._fill_dummy.use(3)
+            self._scene_units[3] = self._fill_dummy
         if not on:
             self._fill_clock, self._fill_t0 = FillClock(), None              # recocher repart d'une vague neuve
             idle()
@@ -625,7 +626,7 @@ class Renderer:
         self._set(sp, "u_fill_px", (float(w), float(h)))
         speed = getattr(self, "_text_reach_px", 1.0) / max(front, 0.05)       # vitesse du front, en pixels de la texture du texte par seconde
         self._set(sp, "u_front", (min(max(float(p["text_front_edge"]), 0.0), 30.0), min(max(float(p["text_front_glint"]), 0.0), 1.0), speed, 0.0))
-        tile.texture.use(3)
+        self._scene_units[3] = tile.texture
 
     def _sto_texture(self, sp, p: dict, t: float, dt: float, react: float, au, state: dict, since_down: float, aspect: float = 16 / 9) -> None:
         """Texture de la zone de la tache du stochastique (#220) : onde (lignes d'oscilloscope, `core.stotex.wave_params`) ou pavage de reaction-diffusion
@@ -675,10 +676,17 @@ class Renderer:
                 self._set(sp, "u_sto_efront", e1)
                 self._set(sp, "u_sto_efront2", e2)
                 self._set(sp, "u_sto_edir", edir)
-            tile.texture.use(5)
+            self._scene_units[5] = tile.texture
         else:
-            self._sto_dummy.use(5)
+            self._scene_units[5] = self._sto_dummy
         self._set(sp, "u_sto_tex", (mode, scale, min(max(float(p["bg_sto_tex_contrast"]), 0.0), 1.0), prev))
+
+    def _bind_scene_units(self) -> None:
+        """Pose toutes les textures que lit `scene.frag`, juste avant sa premiere passe (#330) : 0 video, 1 logo, 2 ordre des lettres, 3 motif des lettres, 5 tuile
+        du stochastique, 6 labyrinthe, 7 champ du stochastique (la 8, le logo pre-rendu, est posee plus loin). Les passes annexes du fond (simulation, zones,
+        plantage, champ) peuvent donc lier n'importe quelle unite avant : une texture de la scene ne se lie jamais ailleurs qu'ici."""
+        for unit, tex in {**self._scene_units, 0: self.mode_tex or self.video_tex, 1: self.logo_tex, 2: self.text_rank_tex, 7: self.sto_field_tex}.items():
+            tex.use(unit)
 
     def _set_text_rank(self, rank, reach=None) -> None:
         """Texture de la carte du rang (R) et de la portee du front de colonisation (G) des lettres (RG8, sans filtrage : un bord de lettre ne melange pas deux
@@ -1269,9 +1277,9 @@ class Renderer:
             smooth = float(p.get("bg_rd_smooth", 0.0))
             if smooth > 0.0:                           # fluidite (issue #189) : l'affichage rattrape l'etat en temps reel (motif fige compris)
                 self.rd.smooth(reaction.display_alpha(dt if real_dt is None else real_dt, smooth) if self._rd_active else 1.0)
-                self.rd.display.use(6)
+                self._scene_units[6] = self.rd.display
             else:
-                self.rd.texture.use(6)
+                self._scene_units[6] = self.rd.texture
             w, h = self.rd.size
             self._set(sp, "u_rd_crop", fit_cover((w, h), size) if self.video_cover and size else (0.0, 0.0, 1.0, 1.0))
             self._rd_gap = reaction.gap_open(self._rd_gap, float(bg_au[2]), dt)       # zone morte + fermeture douce : plus de vibration constante
@@ -1280,7 +1288,7 @@ class Renderer:
             for key, name in (("bg_rd_color1", "u_rd_c1"), ("bg_rd_color2", "u_rd_c2"), ("bg_rd_color3", "u_rd_c3"), ("bg_rd_ground", "u_rd_ground")):
                 self._set(sp, name, hex_to_rgb(p[key], DEFAULT_PARAMS[key]))
         else:
-            self.video_tex.use(6)                      # une unite jamais vide, meme hors de cette palette
+            self._scene_units[6] = self.video_tex      # une unite jamais vide, meme hors de cette palette
         self._set(sp, "u_rd_tex", 6)
         self._rd_active = active
 
@@ -1590,7 +1598,6 @@ class Renderer:
         self._ola_vec = (0.0, 0.0, ola_dur, ola_fade) if tau is None else (1.0, float(tau), ola_dur, ola_fade)
         self._set(sp, "u_ola", self._ola_vec)
         self._set(sp, "u_text_rank", 2)
-        self.text_rank_tex.use(2)
         self._update_text_fill(sp, t, p, text_src)
         tw, th = self.logo_tex.size
         self._set(sp, "u_text_border", (min(max(float(p["text_border"]), 0.0), 8.0) if text_src else 0.0, float(tw), float(th)))     # fine bordure noire du texte (#199)
@@ -1664,7 +1671,6 @@ class Renderer:
                                    float(state.get("beats", 0)) if kicks_on else 0.0, 0.0))
         lab_au = (bg_sc[0], bg_sp[1], bg_fl[2], bg_fl[3])                # labyrinthe : derive = defilement, pulsation = flash (par defaut = bg_au)
         self._labyrinth(sp, p, dt, t, react, lab_au, state, kicks_on, (width, height), raw_dt)
-        self.text_rank_tex.use(2)                  # #330 : la passe des zones du labyrinthe lie sa densite sur l'unite 2 : l'ordre des lettres (vague, remplissage) est a remettre
         self._routes.prune(active)                                      # toutes les lignes de l'image sont calculees : oublier les autres
         self._set(sp, "u_bg_frame", float(int(self._bg_clock * 30.0)))
         self._set(sp, "u_bg_c1", hex_to_rgb(p["bg_color1"], DEFAULT_PARAMS["bg_color1"]))
@@ -1691,10 +1697,8 @@ class Renderer:
             self.sto_field_fbo.viewport = (0, 0, *self.sto_field_tex.size)
             self.sto_field_fbo.use()
             self.sto_field_vao.render(moderngl.TRIANGLE_STRIP)
-        self.sto_field_tex.use(7)                  # unite 7 : la 5 est la tuile de la texture du stochastique (#220), la 6 le labyrinthe
         self._set(sp, "u_sto_ftex", 7)
-        (self.mode_tex or self.video_tex).use(0)
-        self.logo_tex.use(1)
+        self._bind_scene_units()
         # Passe 1a: couche fond. 1b: couche logo seule (videe si pas de logo: le post-traitement
         # ne la lit alors pas, mais elle reste coherente).
         self._set(sp, "u_pass", 0.0)
