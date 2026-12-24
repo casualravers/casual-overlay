@@ -2576,29 +2576,17 @@ def check_drop_render() -> None:
         return read_target(ctx, fbo, size).astype(int)
     base = frame()
     diffs, back = {}, {}
-    sample_at = {"mosaique": 0.3}                                 # la mosaique n'est pleine qu'apres ~0,15 s ; les autres styles agissent tout de suite
     for style in dr.STYLES:
         clock[0] += 5.0
         ref = frame()
         r.drop.trigger(clock[0], style=style)
-        clock[0] += sample_at.get(style, 0.08)
+        clock[0] += 0.08
         diffs[style] = float(np.abs(frame() - ref).mean())
         clock[0] += dr.DURATION
         back[style] = int(np.abs(frame() - ref).max())
     check(all(v > 6.0 for v in diffs.values()), "chaque style change franchement l'image (effets coupes compris)", str({k: round(v, 1) for k, v in diffs.items()}))
     check(all(v <= 2 for v in back.values()), "apres DURATION, l'image revient exactement a l'identique", str(back))
-    # mosaique et blackout (#303), en pixels : blocs uniformes pendant la mosaique, noir total pendant le blackout, puis explosion COLOREE (jamais blanche)
-    clock[0] += 5.0
-    ref = frame()
-    row = size[1] // 2
-    r.drop.trigger(clock[0], style="mosaique")
-    clock[0] += 0.3
-    mos = frame()
-    clock[0] += 0.6
-    after_mos = frame()
-    check(len(np.unique(ref[row, :, 1])) > 120 and len(np.unique(mos[row, :, 1])) < 60 and len(np.unique(after_mos[row, :, 1])) > 100,
-          "mosaique: pendant le maintien l'image est lue par gros blocs (peu de valeurs distinctes sur une ligne), puis elle se reconstitue",
-          f"{len(np.unique(ref[row, :, 1]))} -> {len(np.unique(mos[row, :, 1]))}")
+    # blackout (#303), en pixels : noir total, puis explosion COLOREE (jamais blanche)
     clock[0] += 5.0
     ref = frame()
     r.drop.trigger(clock[0], style="blackout")
@@ -5342,15 +5330,16 @@ def check_calibration() -> None:
 def check_drop() -> None:
     """Drop plus impactant (issue #89), partie pure : styles tires au hasard sans repetition, courbes qui reviennent au neutre, dosage."""
     print("Drop (styles, courbes)")
+    import math
     import random
     from core import drop as dr
     d = dr.DropFx(rng=random.Random(1))
     seq = [d.trigger(100.0 + 3 * k) for k in range(200)]
     check(all(a != b for a, b in zip(seq, seq[1:])), "styles: jamais deux fois le meme de suite", str(seq[:12]))
-    check(dr.STYLES == ("onde", "fracture", "negatif", "implosion", "mosaique", "blackout") and "coup" not in dr.STYLES,
-          "styles (#303) : six styles, plus de Coup ; Mosaique et Blackout en plus", str(dr.STYLES))
-    check(set(seq[:12]) == set(dr.STYLES) and all(set(seq[i:i + 12]) == set(dr.STYLES) for i in range(0, 180, 12)),
-          "styles: les six passent dans chaque serie de douze (memoire : tout defile)", str(seq[:20]))
+    check(dr.STYLES == ("onde", "coup", "fracture", "negatif", "blackout") and not any(hasattr(dr.NEUTRAL, k) for k in ("implode", "mosaic")),
+          "styles (#303) : cinq styles, Coup garde ; Implosion et Mosaique retires, sans code mort", str(dr.STYLES))
+    check(set(seq[:10]) == set(dr.STYLES) and all(set(seq[i:i + 10]) == set(dr.STYLES) for i in range(0, 190, 10)),
+          "styles: les cinq passent dans chaque serie de dix (memoire : tout defile)", str(seq[:20]))
     seq2 = [dr.DropFx(rng=random.Random(1)).trigger(0.0) for _ in range(3)]
     check(len(set(seq2)) == 1, "styles: meme graine = meme tirage (deterministe)", str(seq2))
     neutral = dr.NEUTRAL
@@ -5369,23 +5358,22 @@ def check_drop() -> None:
         e = dr.DropFx()
         e.trigger(0.0, style=style)
         vals = [e.values(t_ / 100.0) for t_ in range(1, 120)]
-        sig[style] = (max(v.mosaic for v in vals), max(v.dark for v in vals), max(v.slices for v in vals),
-                      max(v.invert for v in vals), max(abs(v.hue) for v in vals), max(v.implode for v in vals), max(v.force[1] for v in vals))
-    check(sig["mosaique"][0] > 55.0 and sig["blackout"][1] > 0.99 and sig["fracture"][2] > 0.5 and sig["negatif"][3] > 0.9 and sig["negatif"][4] > 1.0
-          and sig["implosion"][5] > 0.3 and sig["onde"][6] >= 2.0 and sig["onde"][0] == 0.0 and sig["onde"][1] == 0.0,
-          "signatures: mosaique = gros blocs, blackout = noir total, fracture = tranches, negatif = inversion + tour de teinte, implosion = aspiration, onde = onde de choc geante",
+        sig[style] = (max(v.zoom for v in vals), max(v.dark for v in vals), max(v.slices for v in vals),
+                      max(v.invert for v in vals), max(abs(v.hue) for v in vals), max(abs(v.shake[0]) + abs(v.shake[1]) for v in vals), max(v.force[1] for v in vals))
+    check(sig["coup"][0] > 0.05 and sig["coup"][5] > 0.003 and sig["blackout"][1] > 0.99 and sig["fracture"][2] > 0.5 and sig["negatif"][3] > 0.9 and sig["negatif"][4] > 1.0
+          and sig["onde"][6] >= 2.0 and all(sig[s_][0] == sig[s_][5] == 0.0 for s_ in dr.STYLES if s_ != "coup"),
+          "signatures: coup = zoom + secousse (lui seul), blackout = noir total, fracture = tranches, negatif = inversion + tour de teinte, onde = onde de choc geante",
           str({k: tuple(round(x, 3) for x in v) for k, v in sig.items()}))
-    # Mosaique : les blocs grossissent de 1 a ~64 px en une fraction de seconde, tiennent avec une separation RGB, puis se resserrent d'un coup
-    em = dr.DropFx()
-    em.trigger(0.0, style="mosaique")
-    mv = [(t_ / 1000.0, em.values(t_ / 1000.0)) for t_ in range(0, 2000, 5)]
-    sizes = [(t_, v.mosaic) for t_, v in mv]
-    grow = [s_ for t_, s_ in sizes if t_ < 0.15]
-    hold = [s_ for t_, s_ in sizes if 0.2 <= t_ <= 0.45]
-    gone_at = next(t_ for t_, s_ in sizes if t_ > 0.3 and s_ == 0.0)
-    check(all(b_ >= a_ for a_, b_ in zip(grow, grow[1:])) and grow[0] == 0.0 and min(hold) > 60.0 and max(s_ for _, s_ in sizes) <= 64.0 + 1e-9
-          and 0.5 <= gone_at <= 0.62 and all(s_ == 0.0 for t_, s_ in sizes if t_ >= gone_at) and max(v.force[2] for t_, v in mv if 0.2 <= t_ <= 0.45) > 1.5,
-          "mosaique: les blocs montent de 1 a 64 px en moins de 0,2 s, tiennent avec une separation RGB, se resserrent d'un coup vers 0,55 s", f"{gone_at} {max(s_ for _, s_ in sizes)}")
+    # Coup : exactement celui d'avant #303 (zoom qui rebondit, secousse, flash), sur une grille de temps
+    ec = dr.DropFx(rng=random.Random(4))
+    ec.trigger(0.0, style="coup")
+    gap = 0.0
+    for k in range(1, 130):                                       # avant le fondu final (0,7 x DURATION)
+        t_, v = k / 100.0, ec.values(k / 100.0)
+        amp = 0.018 * math.exp(-t_ / 0.25)
+        gap = max(gap, abs(v.zoom - 0.28 * math.exp(-t_ / 0.22) * math.cos(t_ * 6.0 * math.pi)), abs(v.flash - 0.4 * math.exp(-t_ / 0.1)),
+                  abs(v.shake[0] - amp * math.sin(t_ * 73.0 + ec.seed)), abs(v.shake[1] - amp * math.cos(t_ * 61.0 + ec.seed)))
+    check(gap < 1e-12, "coup (#303): zoom, secousse et flash d'origine", f"ecart {gap}")
     # Blackout : noir total (~50 ms de descente, ~150 ms de maintien), puis explosion de lumiere coloree qui retombe en ~1,2 s ; jamais de blanc
     eb = dr.DropFx()
     eb.trigger(0.0, style="blackout")
@@ -5411,23 +5399,21 @@ def check_drop() -> None:
     worst = max(sum(1 for e_ in events if s_ <= e_ < s_ + 1.0) for s_ in [x / 10 for x in range(0, 11)])
     check(worst <= 3, "blackout: au plus 3 changements de luminosite brusques par seconde", f"{worst} : {events}")
     e = dr.DropFx()
-    e.trigger(0.0, style="mosaique")
-    zero = e.values(0.3, amount=0.0)
-    half, full = e.values(0.3, amount=0.5), e.values(0.3, amount=1.0)
-    check(zero == neutral and 0 < half.boost < full.boost and 0 < half.mosaic < full.mosaic, "dosage: 0 = rien, 50 % = moitie", str((half.boost, full.boost)))
+    e.trigger(0.0, style="coup")
+    zero = e.values(0.1, amount=0.0)
+    half, full = e.values(0.1, amount=0.5), e.values(0.1, amount=1.0)
+    check(zero == neutral and 0 < half.boost < full.boost and 0 < abs(half.zoom) < abs(full.zoom), "dosage: 0 = rien, 50 % = moitie", str((half.boost, full.boost)))
     e.trigger(0.0, style="onde")
     check(e.values(0.05, foudre=True).flash == 0.0 and e.values(0.05).flash > 0.0, "mode Foudre: jamais de flash blanc plein ecran (la grande decharge le remplace)")
     e2 = dr.DropFx()
     e2.trigger(0.0, style="onde")
-    e2.trigger(0.5, style="mosaique")
-    check(e2.values(0.8).mosaic > 0 and e2.style == "mosaique", "un drop pendant un autre repart de zero avec le nouveau style")
+    e2.trigger(0.5, style="coup")
+    check(e2.values(0.55).zoom > 0 and e2.style == "coup", "un drop pendant un autre repart de zero avec le nouveau style")
     e2.clear()
     check(e2.values(0.6) is neutral, "clear (PANIQUE): le drop en cours est coupe net")
     e3 = dr.DropFx()
     e3.trigger(0.0, style="negatif")
     check(e3.values(0.05, foudre=True).invert <= 0.4 < e3.values(0.05).invert, "mode Foudre: le negatif est attenue (pas de blanc plein ecran)")
-    e3.trigger(0.0, style="implosion")
-    check(max(abs(e3.values(t_ / 100.0, amount=1.5).implode) for t_ in range(1, 200)) <= 0.85, "implosion a 150 %: aspiration plafonnee (l'image ne se replie pas)")
     from core import controls as ctl
     pp = {"drop_clear": 2}
     ctl.panic(pp)
