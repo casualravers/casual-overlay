@@ -187,6 +187,12 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "bg_master": ("Master: Background", 0.0, 1.0, "sinus", 577, False),
     "hue_master": ("Master: Hue", 0.0, 360.0, "sinus", 587, False),
     "fx_master": ("Master: Effects", 0.0, 2.0, "sinus", 593, False),
+    "macro_energy": ("Macro: Energy", 0.0, 1.0, "sinus", 599, False),
+    "macro_chaos": ("Macro: Chaos", 0.0, 1.0, "sinus", 601, False),
+    "macro_warmth": ("Macro: Warmth", 0.0, 1.0, "sinus", 607, False),
+    "macro_symmetry": ("Macro: Symmetry", 0.0, 1.0, "sinus", 613, False),
+    "macro_tightness": ("Macro: Tightness", 0.0, 1.0, "sinus", 617, False),
+    "macro_darkness": ("Macro: Darkness", 0.0, 1.0, "sinus", 619, False),
 }
 
 # Anciennes plages des courbes (avant la version 2, quand une courbe ne couvrait qu'une partie du curseur). Elles servent a deux choses :
@@ -221,6 +227,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "cell_react": (0.0, 1.0), "bg_react": (0.5, 1.5), "bg_rd_speed": (0.25, 4.125), 
     "bg_rd_smooth": (0.25, 0.75), "bg_rd_spawn": (0.5, 1.0), 
     "react_master": (0.5, 1.5), "overlay_master": (0.5, 1.0), "bg_master": (0.5, 1.0), "hue_master": (0.0, 180.0), "fx_master": (0.5, 1.5),
+    "macro_energy": (0.3, 0.8), "macro_chaos": (0.0, 0.5), "macro_warmth": (0.2, 0.8), "macro_symmetry": (0.0, 0.7), "macro_tightness": (0.4, 0.9), "macro_darkness": (0.0, 0.6),
 }
 # Reglages numeriques bornes qui n'ont PAS d'automation, avec la raison (#377). Un test (`check_automation_couverture`) impose que chaque reglage numerique borne soit
 # ici ou dans AUTOMATION_SPECS : un nouveau reglage ne peut pas etre oublie. Les masters : #378 (cinq sur six, dans une fenetre a part).
@@ -246,7 +253,7 @@ for _key in ("sens_bg", "sens_logo", "lag_bg", "lag_logo", "smooth_bg", "smooth_
     NON_AUTOMATABLE[_key] = "calibration audio, latence et synchro : un decalage en direct deregle le son"
 for _key in ("strobe_dark", "strobe_max_hz", "strobe_max_s",):
     NON_AUTOMATABLE[_key] = "securite du strobe : le limiteur reste maitre"
-for _key in ("phase_tempo", "phase_react", "phase_fx", "phase_overlay", "phase_bg", "phase_hue", "phase_breath",):
+for _key in ("phase_tempo", "phase_react", "phase_fx", "phase_overlay", "phase_bg", "phase_hue", "phase_breath", "macro_tempo",):
     NON_AUTOMATABLE[_key] = "phases du morceau : deja pilotees par la phase detectee"
 for _key in ("build", "text_fade",):
     NON_AUTOMATABLE[_key] = "etat du moment, ecrit par un bouton ou par le moteur"

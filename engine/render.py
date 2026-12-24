@@ -29,6 +29,7 @@ from core.foudre import MAX_PULSES, MAX_SEGMENTS, W_TRUNK, Lightning, contour_ro
 from core.foudre_breath import NEUTRAL as BREATH_NEUTRAL
 from core.fractal import Mandala
 from core.foudre_breath import Breather
+from core import macros
 from core.controls import STROBE_COOLDOWN_S, STROBE_FLASH_S, StrobeLimiter, _unit, build_flash_s, build_strobe_hz, effective_tempo, lightning_on, lightning_via_strobe, spectral_hue, strobe_flash_on
 from core.params import DEFAULT_PARAMS, FX_NAMES
 from core import reaction
@@ -844,6 +845,8 @@ class Renderer:
         else:
             self.sym_auto.reset()
             f = symetrie.SymFrame(base_sym, base_sym, 0.0, base_seg, base_seg)
+            if p.get("macro_sym"):                                       # macro Symmetry (#86) sur une scene sans symetrie
+                f = symetrie.SymFrame(*p["macro_sym"])
         if float(p["comp_seg_kick"]) >= 0.5:
             f = f._replace(seg_a=symetrie.kick_segments(f.seg_a, self._seg_pulse), seg_b=symetrie.kick_segments(f.seg_b, self._seg_pulse))
         return f
@@ -1373,6 +1376,7 @@ class Renderer:
             for key in ("master", "melt_depth", "cell_amount", "noise_amount", "holo_intensity", "holo_warp", "holo_dust"):
                 p[key] = float(p[key]) * fm
         fx_on, fx_int, master = p["fx_on"], p["fx_int"], p["master"]
+        state = macros.tighten(state, macros.signed(p, "macro_tightness"))
         # Masters du Mode VJ : reactivite = tout ce qui vient de l'audio est multiplie (0 = le visuel ne reagit plus au son) ;
         # tempo = les animations (halo, fonte, cellules, fond, noise) avancent plus ou moins vite.
         build = _unit(p["build"])                                      # montee en cours : plus de reactivite, strobe, teinte qui derive
@@ -1890,6 +1894,9 @@ class Renderer:
         self._set(pp, "u_foudre_spill", float(p["foudre_spill"]))
         self._set(pp, "u_foudre_color", hex_to_rgb(str(p["foudre_color"])))
         self._set(pp, "u_hue", math.radians(hue_deg) + float(dv.hue))
+        self._set(pp, "u_warmth", macros.signed(p, "macro_warmth"))
+        self._set(pp, "u_dark", macros.value_of(p, "macro_darkness"))
+        self._set(pp, "u_dark_beat", _unit(beat))
         self._set(pp, "u_bg_level", bg_level)
         # Composition : symetrie / kaleidoscope, pixelisation, deformation globale (UV) et trainee (image precedente)
         sf = self.sym_now                                            # type courant / suivant, fondu et segments (symetrie auto, segments sur les kicks)

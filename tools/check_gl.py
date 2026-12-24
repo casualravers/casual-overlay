@@ -1724,7 +1724,7 @@ def check_gui() -> None:
     check(out.get("x_radio_icons", (False,))[:3] == (True, True, True), "radios (#461): chaque choix non chiffre a sa mini-icone, tous les radios sont en gras (comme les boutons de mode)", str(out.get("x_radio_icons")))
     check(all(out.get("x_win_icon", (False,))), "icone (#465): la fenetre de reglages porte l'icone de l'appli (barre de titre et barre des taches)", str(out.get("x_win_icon")))
     check(all(out.get("x_no_save_label", (False,))), "barres de presets (#489): plus aucun libelle « Sauvegarder sous » affiche dans la fenetre", str(out.get("x_no_save_label")))
-    check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq faders, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
+    check(all(out.get("x_no_tempo_fader", (False,))), "reglages VJ (#467) : l'onglet Masters n'a plus de curseur Tempo (cinq masters et six macros, aucun afficheur en BPM)", str(out.get("x_no_tempo_fader")))
     check(out.get("x_bpm_fit") == [(True,) * 4] * 3, "reglages VJ (#467) : le voyant BPM reste dans sa cellule meme avec le texte le plus long (texte raccourci, texte entier garde), sa largeur demandee ne depend pas du texte", str(out.get("x_bpm_fit")))
     check(out.get("x_live_folds") == (True,) * 4, "reglages VJ, onglet Live (#454) : trois sections repliables (Build and Drop, Strobe, Lightning) ; Build and Drop ouverte, la section du mode actif aussi", str(out.get("x_live_folds")))
     check(out.get("x_vj_faders") == (True,) * 4, "reglages VJ (#453) : tous les curseurs sont des faders complets (valeur dans l'afficheur, plaque etiree), voyant d'automation sur les automatisables, plus de case « ~ »", str(out.get("x_vj_faders")))
@@ -1952,7 +1952,7 @@ def check_gui() -> None:
           "onglet Look (#328) : un point ambre signale un reglage actif dans une section repliee (et disparait a l'ouverture), un bloc entier se replie et se rouvre", str(lk))
     ma = out.get("masters_auto_gui") or {}
     check(ma.get("registered") and not ma.get("missing") and ma.get("inline_ticks") == 0 and ma.get("dot") == (True, True, True) and ma.get("flip") == (True, True, True) and ma.get("fixed")
-          and ma.get("windows") == 1 and ma.get("rows") == (5, 5) and ma.get("toggled_on") is True and ma.get("toggled_off") is False and ma.get("live")
+          and ma.get("windows") == 1 and ma.get("rows") == (11, 11) and ma.get("toggled_on") is True and ma.get("toggled_off") is False and ma.get("live")
           and ma.get("esc_bound") and ma.get("closed") and ma.get("panic_cut"),
           "masters (#378) : les cinq courbes existent avant l'ouverture de l'onglet, pas de ~ en ligne, un seul bouton « Auto... » (rien ne bouge), le voyant d'automation sur le fader (clic = editeur, double-clic = bascule) a la place du point devant le nom, "
           "une seule fenetre « Master automations » (cinq lignes, ~ et valeur en direct, Echap), la panique decoche le ~ de l'editeur", str(ma))
@@ -10427,7 +10427,7 @@ def gui_expand_steps(c, s, out) -> None:
     tabs_ = ui["tabs"][0]
     tabs_.select([tabs_.tab(i_, "text") for i_ in range(tabs_.index("end"))].index("Look"))
     root.update()
-    sym_lab = next(w for w in walk_(mpanel) if w.winfo_class() == "Label" and str(w.cget("text")) == ui_name("fx.symmetry"))
+    sym_lab = next(w for w in walk_(tabs_.nametowidget(tabs_.select())) if w.winfo_class() == "Label" and str(w.cget("text")) == ui_name("fx.symmetry"))      # pas la macro du meme nom (#86)
     seg_lab = next(w for w in walk_(mpanel) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Segments"))
     gap_ = seg_lab.winfo_rooty() - (sym_lab.master.winfo_rooty() + sym_lab.master.winfo_height())
     fold_ = ui["folds"]["Auto symmetry settings"]
@@ -10495,7 +10495,7 @@ def gui_expand_steps(c, s, out) -> None:
     out["x_win_icon"] = (sys.platform != "win32" or _gg465.apply_window_icon(root) is True,)      # #465 : l'icone de l'appli sur la fenetre de reglages
     out["x_no_save_label"] = (not [w for w in walk_(root) if w.winfo_class() == "Label" and str(w.cget("text")) == "Sauvegarder sous" and w.winfo_manager()],
                               any(w.winfo_class() == "Entry" for w in walk_(root)))
-    out["x_no_tempo_fader"] = (sum(1 for w in walk_(page0_) if type(w).__name__ == "FaderScale") == 5,
+    out["x_no_tempo_fader"] = (sum(1 for w in walk_(page0_) if type(w).__name__ == "FaderScale") == 11,
                                not any(w.winfo_class() == "Label" and str(w.cget("text")).strip() == "Tempo" for w in walk_(page0_)),
                                not any(w.readout_text().endswith("BPM") for w in walk_(page0_) if type(w).__name__ == "FaderScale"))
     for w, v in zip(knobs[:5], (150, 40, 30, 90, 50)):                       # onglet « Masters »
@@ -15387,7 +15387,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 150 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398), coupees par defaut
+    check(len(specs) == 156 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398) + 6 macros (#86), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -15483,7 +15483,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 150, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 156, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -15565,6 +15565,140 @@ def check_automation_switches() -> None:
           "panique : Letter wave remise a 0 et son automation coupee ; une case que la panique ne touche pas (Invert) garde la sienne", str(changed[-3:]))
     check(all(k in old and not old[k]["enabled"] for k in keys) and new["text_ola_on"]["enabled"] and new["text_ola_on"]["period"] == 9.0,
           "une ancienne sauvegarde se charge (cases coupees), une sauvegarde avec une case automatisee la retrouve")
+
+
+def check_macros_pure() -> None:
+    """#86 : six macros par-dessus la scene (core/macros.py) : repos = rien, bornes, scene jamais ecrite, chaos rejouable, panique, portees."""
+    print("Macros d'ambiance (pur)")
+    import json, random
+    from core import automation as au_, controls as ct_, macros as mc, params_schema as ps, remote_auth as ra_
+    d = dict(gl.DEFAULT_PARAMS)
+    check(len(mc.KEYS) == 6 and all(ps.BY_KEY[k].scope == "room" and ps.BY_KEY[k].default == mc.REST[k] for k in mc.KEYS)
+          and all(k in ps.MEMORY_KEYS and k in ps.RELOAD_KEEP_KEYS and k in ps.OVERLAY_PRESET_EXCLUDED for k in mc.KEYS),
+          "macros: reglages de SALLE (memoires de masters oui, scenes et presets non), defaut = repos")
+    check(all(k in au_.MASTER_AUTOMATION_KEYS and k in ra_.MASTER_KEYS for k in mc.KEYS), "macros: automations et telecommande, comme les masters")
+    m = mc.Macros(1)
+    check(m.step(d, 0.0) is d and m.step(d, 0.1) is d and d["macro_tempo"] == 1.0, "macros: au repos, les reglages rendus sont ceux de la scene, sans copie")
+    rng, bad, wrote = random.Random(4), [], 0
+    for n in range(300):
+        p = dict(d, comp_sym=rng.choice([0, 0, 4]), comp_auto=float(rng.random() < 0.2), smooth_bg=rng.random(), fx_int=[rng.uniform(0, 2) for _ in range(5)], hue_master=rng.uniform(0, 360),
+                 **{k: rng.choice([0.0, 1.0, rng.random()]) for k in mc.KEYS})
+        before = json.dumps({k: v for k, v in p.items() if k != "macro_tempo"}, sort_keys=True, default=str)
+        out = m.step(p, 0.1 * n)
+        wrote += json.dumps({k: v for k, v in p.items() if k != "macro_tempo"}, sort_keys=True, default=str) != before
+        for k, v in out.items():
+            b = ps.BY_KEY.get(k)
+            for x in (v if isinstance(v, list) else [v]):
+                if b is not None and b.lo is not None and isinstance(x, (int, float)) and not (b.lo <= x <= b.hi and x == x):
+                    bad.append((k, x))
+    check(not bad and not wrote, "macros: 300 reglages au hasard, toujours dans les bornes, et la scene n'est jamais ecrite", str((bad[:4], wrote)))
+    lo, hi = mc.Macros().step(dict(d, macro_energy=0.0), 0.0), mc.Macros().step(dict(d, macro_energy=1.0), 0.0)
+    check(lo["fx_master"] < 0.3 and hi["fx_master"] > 1.7 and lo["react_master"] < 0.5 and hi["react_master"] > 1.5 and ct_.effective_tempo(lo) < 0.5 and ct_.effective_tempo(hi) > 1.5,
+          "Energy: effets, reactivite et tempo, dans les deux sens")
+    check(all(hi[k] == d[k] for k in ("strobe_max_hz", "strobe_max_s", "gpu_cap", "strobe_dark", "strobe_on", "comp_sym")), "macros: ni le limiteur de strobe ni la securite GPU ne bougent")
+    # symetrie : paliers reunis par des fondus, jamais de saut
+    seq = [mc.symmetry_at(i / 1000.0) for i in range(1001)]
+    jump = [i for i, (a, b) in enumerate(zip(seq, seq[1:])) if (a[0], a[3]) != (b[0], b[3]) and not (a[2] > 0.97 and b[2] == 0.0 and (a[1], a[4]) == (b[0], b[3]))]
+    check(seq[0] == (0, 1, 0.0, 6, 6) and seq[-1][0] == 4 and seq[-1][3] == 12 and not jump, "Symmetry: de rien au kaleidoscope, chaque changement de type passe par un fondu complet", str(jump[:4]))
+    own = mc.Macros().step(dict(d, comp_sym=4, comp_seg=6, comp_amount=0.4, macro_symmetry=1.0), 0.0)
+    check(own["comp_seg"] == 18 and own["comp_amount"] == 1.0 and own["comp_sym"] == 4 and "macro_sym" not in own, "Symmetry: une scene deja symetrique garde son type et se resserre")
+    # chaos : rejouable, continu, plus loin et plus vite
+    def run(c, seed=3, n=600):
+        mm, p = mc.Macros(seed), dict(d, macro_chaos=c)
+        return [mm.step(p, i / 60.0) for i in range(n)]
+    a, b, other, soft = run(1.0), run(1.0), run(1.0, 9), run(0.2)
+    warp = lambda r: [x["comp_rot"] for x in r]          # noqa: E731
+    speed = lambda r: sum(abs(q - p) for p, q in zip(warp(r), warp(r)[1:]))          # noqa: E731
+    check(warp(a) == warp(b) and warp(a) != warp(other), "Chaos: meme graine = meme promenade, autre graine = autre promenade")
+    check(speed(a) > 8 * speed(soft) > 0 and max(abs(q - p) for p, q in zip(warp(a), warp(a)[1:])) < 4.0, "Chaos: plus loin et plus vite, sans jamais sauter", f"{speed(a):.0f} / {speed(soft):.1f}")
+    check(all(x["fx_on"] == d["fx_on"] for x in soft) and all(x["logo_x"] == d["logo_x"] and x["logo_scale"] == d["logo_scale"] for x in a), "Chaos: doux, il n'allume aucun effet ; jamais il ne deplace le logo")
+    # fidelite au son
+    st = {"bass": 0.5, "mid": 0.0, "high": 1.0, "rms": 0.4, "beat": 0.6, "bands": [0.5, 1.0]}
+    tight, loose = mc.tighten(st, 1.0), mc.tighten(st, -1.0)
+    check(mc.tighten(st, 0.0) is st and abs(tight["bass"] - 0.5 ** 2.5) < 1e-9 and tight["high"] == 1.0 and tight["mid"] == 0.0 and tight["beat"] < 0.3 and loose["bass"] > 0.6 and tight["bands"][1] == 1.0,
+          "Tightness: un son tenu recule, une retombee est plus breve, le silence et le maximum ne bougent pas", str((tight["bass"], round(loose["bass"], 2))))
+    sm = mc.Macros().step(dict(d, smooth_bg=0.4, macro_tightness=1.0), 0.0), mc.Macros().step(dict(d, smooth_bg=0.4, macro_tightness=0.0), 0.0)
+    check(sm[0]["smooth_bg"] == 0.0 and sm[1]["smooth_bg"] == 1.0, "Tightness: le lissage part a droite, il est au maximum a gauche")
+    p = dict(d, **{k: 0.9 for k in mc.KEYS})
+    p["_automation"] = au_.merge_automation(None)
+    p["_automation"]["macro_chaos"]["enabled"] = True
+    ct_.panic(p)
+    check(mc.at_rest(p) and not p["_automation"]["macro_chaos"]["enabled"], "PANIQUE: les six macros au repos, leurs automations coupees")
+    check(mc.at_rest({}) and mc.at_rest({"macro_chaos": "x", "macro_energy": float("nan")}), "macros: une valeur absente ou illisible = repos")
+
+
+def check_macros_rendu() -> None:
+    """#86, en pixels : au repos l'image est IDENTIQUE, chaque macro la change dans le bon sens, la symetrie passe sans saut."""
+    print("Macros d'ambiance : rendu")
+    from core import macros as mc
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (320, 180)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    yy, xx = np.mgrid[0:size[1], 0:size[0]]
+    bg = np.stack([40 + 180 * xx // size[0], 60 + 120 * yy // size[1], 200 - 120 * xx // size[0]], axis=2).astype(np.uint8)
+    base = dict(gl.DEFAULT_PARAMS, logo_opacity=0.0, bg_mode="live", fx_on=[1, 0, 0, 0, 0], holo_on=0.0, auto_master=0.0, auto_phase=0.0, strobe_auto=0.0)
+
+    def shot(frames=10, raw=False, tex=bg, **extra):
+        r, m = gl.Renderer(ctx, size, None), mc.Macros(5)
+        r.video_tex.write(tex.tobytes())
+        p = dict(base, **extra)
+        for i in range(frames):
+            q = {"bass": 0.6, "mid": 0.3, "high": 0.4, "rms": 0.3, "beat": 0.0, "since_beat": 9.0, "beats": 0, "hits": 0}
+            r.draw(fbo, size, q, p if raw else m.step(p, 0.05 * i), 0.05 * (i + 1))
+        img = read_target(ctx, fbo, size).astype(int)[..., :3]
+        r.release() if hasattr(r, "release") else None
+        return img
+
+    ref = shot(raw=True)
+    check(int(np.abs(shot() - ref).max()) == 0, "au repos : image identique au pixel pres")
+    for key in mc.KEYS:
+        for v in {0.0, 1.0} - {mc.REST[key]}:
+            diff = float(np.abs(shot(frames=40 if key == "macro_chaos" else 10, **{key: v}) - (shot(frames=40) if key == "macro_chaos" else ref)).mean())
+            check(diff > (0.02 if key == "macro_tightness" else 0.4), f"{mc.MACROS[key][0]} a {v:.0%} : l'image change", f"ecart moyen {diff:.2f}")
+    red_blue = lambda im: float(im[..., 0].mean() - im[..., 2].mean())          # noqa: E731
+    check(red_blue(shot(macro_warmth=0.0)) < red_blue(ref) - 20 < red_blue(ref) + 20 < red_blue(shot(macro_warmth=1.0)), "Warmth : plus bleu a gauche, plus rouge a droite")
+    blue = np.zeros_like(bg)
+    blue[..., 2] = 255
+    warm = shot(tex=blue, macro_warmth=1.0).mean(axis=(0, 1))
+    check(warm[0] > warm[2], "Warmth : meme un fond bleu pur devient chaud", str(warm.round()))
+    dark = shot(macro_darkness=1.0)
+    lit = np.zeros_like(bg)
+    lit[60:120, 100:200] = 255
+    spot = shot(tex=lit, macro_darkness=1.0, fx_on=[0] * 5)
+    check(dark.mean() < 0.3 * ref.mean() and spot[80:100, 130:170].mean() > 240, "Darkness : l'image s'eteint, une zone blanche reste blanche", f"{ref.mean():.0f} -> {dark.mean():.0f}")
+    steps = [shot(frames=2, macro_symmetry=s, fx_on=[0] * 5) for s in np.linspace(0.0, 1.0, 101)]
+    worst = max(float(np.abs(b - a).mean()) for a, b in zip(steps, steps[1:]))
+    check(worst < 25.0, "Symmetry : le curseur ne fait pas sauter l'image d'un coup", f"{worst:.1f}")
+    # fond aux couleurs vives : Darkness juge la luminosite percue (un bleu vif s'eteint, un cyan clair reste), Warmth garde le contraste
+    vivid = np.zeros_like(bg)
+    vivid[..., 2] = 255
+    vivid[:, 160:, 1] = 230
+    d2 = shot(tex=vivid, macro_darkness=0.6, fx_on=[0] * 5)
+    check(d2[90, 60].max() < 20 and d2[90, 260].max() > 150, "Darkness : un bleu vif s'eteint, un cyan clair reste", str((d2[90, 60].tolist(), d2[90, 260].tolist())))
+    lum = lambda im, x: float(im[90, x] @ np.array([0.299, 0.587, 0.114]))          # noqa: E731
+    for v in (0.0, 1.0):
+        im = shot(tex=vivid, macro_warmth=v, fx_on=[0] * 5)
+        check(lum(im, 260) > 1.4 * lum(im, 60), f"Warmth a {v:.0%} : les zones claires restent nettement plus claires", f"{lum(im, 60):.0f} / {lum(im, 260):.0f}")
+    # Tightness, sur un son qui bat : l'attaque ressort plus a droite, moins a gauche
+    def contrast(v):
+        r, m, p, prev, on, off = gl.Renderer(ctx, size, None), mc.Macros(5), dict(base, fx_on=[1, 1, 1, 0, 0], macro_tightness=v), None, [], []
+        r.video_tex.write(bg.tobytes())
+        for i in range(96):
+            s = (i % 24) / 60.0
+            e = float(np.exp(-s / 0.12))
+            r.draw(fbo, size, {"bass": 0.35 + 0.6 * e, "mid": 0.3, "high": 0.3, "rms": 0.4, "beat": e, "since_beat": s, "beats": i // 24 + 1, "hits": 0}, m.step(p, i / 60.0), i / 60.0)
+            im = read_target(ctx, fbo, size).astype(int)
+            if prev is not None and i > 24:
+                (on if s < 0.06 else off if s > 0.2 else []).append(float(np.abs(im - prev).mean()))
+            prev = im
+        return float(np.mean(on) / max(np.mean(off), 1e-6))
+    c = [contrast(v) for v in (0.0, 0.5, 1.0)]
+    check(c[0] < 0.8 * c[1] and c[2] > 1.15 * c[1], "Tightness : l'attaque se detache du reste, de plus en plus vers la droite", str([round(x, 2) for x in c]))
+    ctx.release()
 
 
 def check_xfx_pure() -> None:
@@ -15843,8 +15977,8 @@ def check_masters_auto_pure() -> None:
     from core import params as prm_
     from core import scenes as sc_
     keys = au_.MASTER_AUTOMATION_KEYS
-    check(set(keys) == {"react_master", "overlay_master", "bg_master", "hue_master", "fx_master"},
-          "les cinq masters sont automatisables (Reac, Overlay, Background, Hue, Effets)", str(keys))
+    check(set(keys) == {"react_master", "overlay_master", "bg_master", "hue_master", "fx_master"} | {"macro_" + k for k in ("energy", "chaos", "warmth", "symmetry", "tightness", "darkness")},
+          "les cinq masters et les six macros (#86) sont automatisables", str(keys))
     check(all(k in au_.AUTOMATION_SPECS and k in au_.DEFAULT_RANGES and au_.AUTOMATION_SPECS[k][5] is False for k in keys),
           "chaque master a sa spec et sa plage par defaut, COUPEE par defaut (rien ne bouge tout seul)")
     check("tempo" in au_.NON_AUTOMATABLE and "master" in au_.NON_AUTOMATABLE and not any(k in au_.NON_AUTOMATABLE for k in keys),
@@ -15918,6 +16052,9 @@ def check_automation_plage() -> None:
             if _k.kind != "choice":
                 sliders.setdefault(_k.key, (float(_k.lo), float(_k.hi)))
     sliders.setdefault(_xf.REACT_KEY, (0.0, 1.0))
+    from core import macros as _mc
+    for _k in _mc.KEYS:                                             # macros (#86) : curseurs generes depuis la table, de 0 a 100 %
+        sliders.setdefault(_k, (0.0, 1.0))
     off = [(k, (s[1], s[2]), sliders[k]) for k, s in au_.AUTOMATION_SPECS.items() if k in sliders and (s[1], s[2]) != sliders[k]]
     lists = [k for k in au_.AUTOMATION_SPECS if k.startswith(("fx_int", "fxl_int"))]
     check(not off and all(k in sliders for k in au_.AUTOMATION_SPECS if k not in lists and k not in au_.SWITCH_KEYS)          # les cases (#398) n'ont pas de curseur
@@ -24310,7 +24447,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -24325,7 +24462,7 @@ SUITE = (
     "check_native_modes", "check_live_mode", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_automation_switches", "check_xfx_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -24342,7 +24479,7 @@ GROUPES = {
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_live_mode", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels
-    "rendu": ("check_xfx_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers", "check_fond_details",
+    "rendu": ("check_xfx_rendu", "check_macros_rendu", "check_foudre_render", "check_native_modes", "check_drop_render", "check_qr_projection", "check_bg_video", "check_audio_layers", "check_fond_details",
               "check_routage_rendu", "check_vj_flash", "check_bar_gap", "check_line_resolution"),
     # ~8 min : fond genere (le labyrinthe a son propre groupe), cadre vertical
     "fond": ("check_bg_stochastic", "check_bg_stochastic_tex", "check_rd_cover", "check_kaleidoscope_frame"),

@@ -15,6 +15,7 @@ from core.barclock import BarClock
 from core import phase as core_phase
 from core.latency import LeadEstimator, effective_lead_ms
 from core.textcycle import TextCycle, text_at, texts_of
+from core import macros
 from core.controls import panic, strobe_press, strobe_release
 from core.params import FX_NAMES, load_params, save_params
 from engine import live_link
@@ -271,6 +272,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
     quit_flag = {"v": False}
     automation = AutomationEngine()
     bar_clock = BarClock()                      # horloge musicale des automations en mesures (#266) : grille « Temps 1 » > BPM > dernier BPM
+    macro_layer = macros.Macros(int(time.time()))      # macros d'ambiance (#86) : une promenade de chaos differente a chaque projection
     counters = EventCounters()                  # evenements audio des automations (#349) : kick, caisse claire, drop, montee (compteurs monotones)
 
     def status_line() -> str:
@@ -597,6 +599,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
 
         s.status["phase"] = core_phase.apply_to_params(params, state.get("phase"))          # multiplicateurs de la phase du morceau (lus par le rendu)
         s.status["phase_info"] = state.get("phase")
+        shown = macro_layer.step(params, now)                                             # macros par-dessus la scene : une copie, `params` garde les reglages de la scene
         s.status["audio_age_ms"] = state.get("audio_age_ms", 0.0)                         # retard de capture + attente de l'analyse (voir engine.audio)
         size = window.framebuffer_size()
         sample = args.stats or frame_i % 8 == 0
@@ -605,9 +608,9 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         target, draw_size = spout.frame_target(params, target, draw_size, recording.active)       # sortie Spout : sa cible a taille fixe, sauf pendant un enregistrement (il garde la cible)
         if sample:
             with query:
-                renderer.draw(target, draw_size, state, params, now - t0)
+                renderer.draw(target, draw_size, state, shown, now - t0)
         else:
-            renderer.draw(target, draw_size, state, params, now - t0)
+            renderer.draw(target, draw_size, state, shown, now - t0)
         rec_src = recording.source()                                          # lu AVANT after_draw : il peut arreter l'enregistrement (et liberer sa texture)
         recording.after_draw(now, ctx.screen, size)                           # ecrit l'image (doublons si retard) et la copie dans la fenetre
         spout.after_draw(ctx.screen, size, rec_src if recording.active or rec_src is None else False)       # envoie l'image (celle de l'enregistrement s'il y en a un) et la copie dans la fenetre
