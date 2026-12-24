@@ -217,9 +217,9 @@ Sous les presets, le reste de la partie OVERLAY est range en **onglets** pour qu
   zone passe. Epaisseur des couches : couche 1 epaisse dessous, couche 3 fine dessus (liseres emboites). Symetrie (miroirs, quadrants, rotation a
   N branches) : l'image est colonisee de facon symetrique, mais le dessin lui-meme reste libre ; Liberte regle a quel point (0 = miroir parfait).
   Forme, ecart, variete, epaisseur et liberte suivent des automations (actives par defaut).
-- **Noise** : un seul hasard, prereglé, qui joue le role d'une musique imaginaire : des ondulations et des coups au hasard,
-  meme sans son, sur les effets que tu coches (wobble, onde de choc, aberration, glitch, reaction du logo). Deux reglages :
-  son *intensite* et les cases de ce sur quoi il agit (rien n'est coche par defaut). Un indicateur montre ce qu'il envoie.
+- **Noise** : deux sources de hasard, A et B, qui jouent le role d'une musique imaginaire : des ondulations et des coups, meme sans son.
+  Chacune a son type (smooth, steps, bursts, drift, pulses, chaos), sa vitesse (libre ou calee sur les temps) et sa force ; ce qu'elles
+  font bouger se choisit dans l'onglet *Routing* (« + Noise A » / « + Noise B », en bas du menu de source ; rien par defaut).
 - **Effets** : les 5 effets (interrupteur + intensite), intensite globale, sensibilite du kick.
   Wobble, onde de choc, aberration et glitch s'appliquent au **fond** et au **logo** chacun dans sa
   couche : par defaut « Memes effets que le fond » est coche (comportement d'origine), decochee, le

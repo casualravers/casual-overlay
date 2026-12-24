@@ -1,4 +1,4 @@
-"""Onglets d'effets : effets du fond et de la couche logo, halo holographique, fonte acide, cellules, noise.
+"""Onglets d'effets : effets du fond et de la couche logo, halo holographique, fonte acide, cellules (le Noise : gui_noise.py).
 
 Extrait de `gl_gui.build_window` : le code a ete coupe tel quel (memes noms, meme indentation). Les noms dont il a besoin
 arrivent par le contexte `c` (`install(c)`), ceux que le reste de la fenetre utilise sont rendus par `install`.
@@ -53,12 +53,10 @@ def install(c):
     tab_cell = c.tab_cell
     tab_fx = c.tab_fx
     tab_melt = c.tab_melt
-    tab_noise = c.tab_noise
     zone_aura = c.zone_aura
     zone_cell = c.zone_cell
     zone_fx = c.zone_fx
     zone_melt = c.zone_melt
-    zone_noise = c.zone_noise
 
     src_tip = ("Partie du son qui pilote cette couche. Tout = comme avant. Basses : wobble et kicks. Mediums : wobble et glitch sur les mediums. "
                "Aigus : wobble et glitch sur les aigus, sans kick. Kick : seulement ce qui part des kicks (onde de choc, aberration, pulsation). "
@@ -439,21 +437,5 @@ def install(c):
     if routing is not None:
         routing.pill_after(zone_cell, "lg_cells", padx=ROW_PADX, pady=ROW_PADY)
 
-    # ---- NOISE : un seul hasard, prereglé ; on regle sa force ici, et ce qu'il fait bouger dans le Routage (#405)
-    add_separator(zone_noise, "Noise (hasard)")
-    param_slider(zone_noise, "Intensite", "noise_amount", 0.0, 1.0, 0.05,
-                 "Force du hasard. 0 = aucun effet. Il ajoute des ondulations et des coups au hasard, comme une musique "
-                 "imaginaire, aux lignes du Routage qui le recoivent (meme sans son).")
-    noise_help = tk.Label(tab_noise, text="Pour choisir ce qu'il fait bouger : bouton de source d'une ligne (onglet Routing ou a cote d'un reglage), puis « + Noise » en bas du menu.",
-                          fg=a2w.GUI_MUTED_FG, font=a2w.GUI_FONT_SMALL, anchor="w", justify="left", wraplength=380)
-    noise_help.grid(row=zone_noise.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
-    noise_meter = tk.Canvas(tab_noise, width=260, height=32, bg=a2w.GUI_PANEL_BG, highlightthickness=0)
-    noise_meter.grid(row=zone_noise.next_row(), column=0, columnspan=2, sticky="w", padx=ROW_PADX, pady=(SECTION_GAP, 2))
-    noise_bars = {}
-    for i, (name, color) in enumerate((("houle", "#b392ff"), ("coup", "#ffe633"))):
-        y0 = 4 + i * 13
-        noise_meter.create_text(4, y0 + 5, text=name, anchor="w", fill=a2w.GUI_MUTED_FG, font=a2w.GUI_FONT_SMALL)
-        noise_bars[name] = noise_meter.create_rectangle(52, y0, 52, y0 + 10, fill=color, width=0)
-
     import types
-    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, cell_style_var=cell_style_var, cell_style_menu=cell_style_menu, melt_style_var=melt_style_var, melt_style_menu=melt_style_menu, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, noise_bars=noise_bars, noise_meter=noise_meter, sens_var=sens_var)
+    return types.SimpleNamespace(cell_row=cell_row, cell_var=cell_var, cell_style_var=cell_style_var, cell_style_menu=cell_style_menu, melt_style_var=melt_style_var, melt_style_menu=melt_style_menu, fx_int_vars=fx_int_vars, fx_on_vars=fx_on_vars, fxl_int_vars=fxl_int_vars, fxl_on_vars=fxl_on_vars, holo_box=holo_box, holo_var=holo_var, type_var=type_var, holo_ab_widgets=holo_ab_widgets, style_var=style_var, style_widgets=[style_label, style_menu], link_var=link_var, logo_fx_box=logo_fx_box, master_var=master_var, melt_row=melt_row, melt_var=melt_var, sens_var=sens_var)

@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 import random
 
-from core import xfx
+from core import noise_drive, xfx
 from core.automod import Envelope, apply_mod, clean_mod, clean_trigger, envelope_value
 from core.barclock import cycle_phase, gate_since, gate_value
 from core.controls import MASTER_AUTOMATION_KEYS, effective_tempo
@@ -127,7 +127,7 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "fxl_int2":         ("Logo: chroma intensity", 0.0, 2.0, "sinus", 71, True),
     "fxl_int3":         ("Logo: glitch intensity", 0.0, 2.0, "aleatoire", 83, True),
     # Tous les curseurs continus de rendu et de mix restants (#377) : COUPES par defaut (rien ne bouge tout seul), plage = toute la plage du curseur. Les masters : en bas de la table (#378).
-    "noise_amount": ("Noise: intensity", 0.0, 1.0, "sinus", 229, False),
+    "noise_amount": ("Noise A: amount", 0.0, 1.0, "sinus", 229, False),
     "hue_cycle": (ui_name("fx.hue_cycle"), -90.0, 90.0, "sinus", 233, False),
     "hue_spectrum": (ui_name("fx.audio_hue"), 0.0, 1.0, "sinus", 239, False),
     "hue_beat_step": ("Hue beat: step", 0.0, 360.0, "sinus", 241, False),
@@ -275,6 +275,9 @@ del _key, _period
 AUTOMATION_SPECS.update(xfx.automation_specs())
 DEFAULT_RANGES.update(xfx.default_ranges())
 NON_AUTOMATABLE.update(xfx.non_automatable())
+AUTOMATION_SPECS.update(noise_drive.automation_specs())                  # Noise A et B (#518)
+DEFAULT_RANGES.update(noise_drive.default_ranges())
+NON_AUTOMATABLE.update({noise_drive.key(_s, "seed"): "graine du hasard : une courbe changerait tout le tirage a chaque pas" for _s in noise_drive.SOURCES})
 CURVE_VERSION = 2            # marque « v » de chaque entree : 2 = points sur toute la plage du curseur ; absente = ancienne plage (a convertir)
 
 

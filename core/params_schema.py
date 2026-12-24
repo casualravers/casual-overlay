@@ -27,7 +27,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 
-from core import audio_layers, cell_styles, foudre_styles, halo_types, melt_styles, recording, routing, spout, sto_fields, symetrie, xfx
+from core import audio_layers, cell_styles, foudre_styles, halo_types, melt_styles, noise_drive, recording, routing, spout, sto_fields, symetrie, xfx
 
 SCOPES = ("look", "bg", "room", "state", "device")
 
@@ -63,7 +63,7 @@ TABLE: tuple[Param, ...] = (
     _p("lag_logo", 0.0, 0.0, 0.5, doc="Retard (secondes) de la reaction du logo au son."),
     _p("smooth_bg", 0.0, 0.0, 1.0, doc="Lissage de la reaction du fond (0 = sec, 1 = attaque 120 ms et relachement 800 ms)."),
     _p("smooth_logo", 0.0, 0.0, 1.0, doc="Lissage de la reaction du logo."),
-    _p("noise_amount", 0.6, 0.0, 1.0, doc="Noise : force du hasard (0 = aucun effet)."),
+    *(_p(k, d, lo, hi, choices=c, doc=doc) for k, d, lo, hi, c, doc in noise_drive.param_specs()),      # Noise A et B (#518)
     _p("master", 1.0, 0.0, 2.0, doc="Intensite globale des effets de deformation."),
     _p("sensitivity", 1.0, 0.25, 4.0, scope="device", keep=True, doc="Sensibilite du detecteur de kick (depend du micro et de la salle)."),
     _p("master_w", 0, 0, 1400, scope="device", keep=True, doc="Largeur choisie de l'espace de controle global (Masters, Live...) du panneau etendu, en pixels, par sa poignee (#347) ; 0 = largeur naturelle ; sauvee, hors presets et scenes."),

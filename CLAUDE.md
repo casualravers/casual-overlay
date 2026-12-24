@@ -49,6 +49,7 @@ core/            Python pur, stdlib seulement (aucune fenetre, aucun GL, aucun n
   onset          detecteur d'attaques parametrable (`OnsetDetector`) : frappes aigues et kicks par couche
   rhythm         BPM estime a partir des kicks, montee et drop detectes a partir des basses (`Rhythm`, `BpmEstimator`, `DropDetector`)
   tempo          BPM du son sans dependre des kicks : autocorrelation du flux d'attaques (`TempoTracker`), secours de `Rhythm` (telephone, kick non detecte)
+  noise_drive    Noise A et Noise B : deux sources de hasard (types, vitesse ou synchro sur les temps, coups)
   setpack        archive .zip d'un set avec ses medias (ecriture, lecture, extraction sure)
   safety         securite GPU du VJ : alleger la scene suivante selon ses effets couteux et la charge mesuree
   autosave       instantane toutes les minutes, reprise apres un arret brutal
@@ -82,7 +83,7 @@ sources/audio2wave/  audio2wave (copie interne, modules plats, voir plus haut)
 audio2wave_gl.py  point d'entree (parse_args, main, require_deps, bundled_paths) + facade qui re-exporte core/ et engine/ (gl.X) ;
                   les tests qui remplacent un nom visent le module qui l'utilise (ex. engine.projection.loop)
 gl_gui.py         GUI Tk : fenetre, mise en page, barre des scenes, scenes / VJ (apply_scene, vj_tick...), pont vers le moteur
-gui_fond / gui_effects / gui_logo / gui_audio   onglets de la partie LIVE et OVERLAY (fond, effets + halo / fonte / cellules / noise, logo, analyse)
+gui_fond / gui_effects / gui_noise / gui_logo / gui_audio   onglets de la partie LIVE et OVERLAY (fond, effets + halo / fonte / cellules, noise, logo, analyse)
 gui_sets / gui_drop / gui_random / gui_panel    sets, medias (glisser-deposer, vignettes), Full Randomizer, panneau etendu
 gui_presets / gui_bar / gui_palette / gui_stage   barre de presets (overlay et fond), barre des scenes, palette Ctrl+K, mode scene plein ecran
 gui_vj            espace de controle global du Mode VJ (masters, historique, montee / drop) + garde-fous (panique, tap tempo, aide, console, auto-sauvegarde)
