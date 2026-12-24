@@ -3292,6 +3292,11 @@ def check_text_ola() -> None:
     check(two.sum() > 0, "vague: changer de texte (nouvelle carte de rangs) donne un rendu valide hors balayage")
 
 
+def reaction_masks() -> tuple:
+    from core import reaction as rc
+    return tuple(rc.MASK_SHAPES[1:])
+
+
 def check_text_labyrinthe() -> None:
     """#330 : la vague de lettres ne depend pas du fond. La passe des zones du labyrinthe (densite en zones, masque) lie sa texture de densite sur l'unite 2, celle de
     `u_text_rank` (l'ordre des lettres de la vague et du remplissage) : sans la relier apres coup, la vague lisait la densite du labyrinthe (clignotement, plus de vague).
@@ -3327,6 +3332,54 @@ def check_text_labyrinthe() -> None:
     check(len(lab) == len(ref) and max(ref) > 500 and min(ref) < 0.5 * max(ref) and worst < 0.2,
           "texte: la vague de lettres est la meme avec un fond labyrinthe (densite en zones) et un autre fond (l'unite de l'ordre des lettres n'est plus ecrasee)",
           f"ecart max {worst:.2f} du texte visible ; labyrinthe {lab[:12]} ; duo {ref[:12]}")
+
+    # Letter fill : le motif des lettres ne depend ni de la croissance instantanee du fond (#321, unites 3, 4 et 5), ni de son masque. Fond tout bleu, lettres
+    # blanches : la composante rouge ne montre que le texte. Tuile et atlas factices (aucun calcul, aucun cache).
+    from types import SimpleNamespace
+    from core import plant as pl
+    small = (320, 180)
+    fbo2 = ctx.framebuffer(color_attachments=[ctx.texture(small, 4)])
+    yy, xx = np.mgrid[0:64, 0:64]
+    motif = np.stack([((xx // 8 + yy // 8) % 2) * 0.5, np.zeros((64, 64))], axis=2).astype(np.float32)
+    tile_tex = ctx.texture((64, 64), 2, dtype="f4", data=motif.tobytes())
+    atlas_tex = ctx.texture((pl.TILE * len(pl.STOPS), pl.TILE), 2, dtype="f2", data=bytes(pl.TILE * pl.TILE * len(pl.STOPS) * 4))
+    junk = ctx.texture((1, 1), 4, data=bytes([255, 0, 255, 255]))
+    blue = {k: "#0000ff" for k in ("bg_rd_ground", "bg_rd_color1", "bg_rd_color2", "bg_rd_color3")}
+    fill = dict(base, **blue, bg_palette="labyrinthe", text_scale=0.8, text_border=0.0, text_ola_on=0.0, text_fill_on=1.0, text_fill_dur=0.5, text_fill_stagger=0.0,
+                text_fill_every=120.0, text_fill_contrast=1.0, bg_rd_dens="none", bg_rd_speed=0.25, bg_rd_mask_drift=2.0)
+
+    def letters(spoil: bool = False, **kw):
+        """Composante rouge des images une fois la vague de remplissage finie ; `spoil` : la passe du labyrinthe laisse n'importe quoi sur toutes les unites."""
+        r = gl.Renderer(ctx, small, None)
+        r.set_logo(render_text("ENTROPIE", "auto", "#ffffff", "center", 128), "", "text")
+        r.text_tile = SimpleNamespace(ready=True, failed=False, done=1, size=64, texture=tile_tex)
+        r.plant_atlas = SimpleNamespace(ready=True, failed=False, texture=atlas_tex)
+        if spoil:
+            real = r._labyrinth
+
+            def spoiled(*a, **k):
+                real(*a, **k)
+                for unit in range(9):
+                    junk.use(unit)
+            r._labyrinth = spoiled
+        out, t = [], 300.0
+        for i in range(80):
+            t += 1 / 60
+            r.draw(fbo2, small, quiet, dict(fill, **kw), t)
+            if i >= 56:
+                out.append(np.frombuffer(fbo2.read(components=3, alignment=1), np.uint8).reshape(small[1], small[0], 3)[..., 0].astype(int))
+        return np.array(out)
+    cases = [("masque " + m, dict(bg_rd_mask=m)) for m in reaction_masks()] + [
+        ("lettres transparentes", dict(bg_rd_mask="gradient", text_fill_clear=1.0)), ("lettres pleines", dict(bg_rd_mask="gradient", text_fill_clear=0.0)),
+        ("vague de lettres", dict(bg_rd_mask="gradient", text_ola_on=1.0)), ("tempo lent", dict(bg_rd_mask="gradient", tempo=0.3))]
+    for name, kw in cases:
+        want, got = letters(bg_rd_instant=0.0, **kw), letters(bg_rd_instant=1.0, **kw)
+        check(want.max() > 200 and np.abs(want - got).max() <= 1, f"Letter fill, {name} : le motif des lettres est le meme avec et sans croissance instantanee du fond",
+              f"ecart max {np.abs(want - got).max()}")
+    slow = np.abs(np.diff(letters(bg_rd_instant=1.0, bg_rd_mask="gradient", tempo=0.3), axis=0)).max()
+    check(slow <= 1, "Letter fill, tempo lent : le texte ne clignote pas une fois rempli", f"plus grand saut d'un pixel entre deux images {slow}")
+    kw = dict(bg_rd_instant=1.0, bg_rd_mask="gradient")
+    check(np.array_equal(letters(**kw), letters(spoil=True, **kw)), "scene: une passe du fond peut lier n'importe quelle unite de texture, le texte n'en depend pas")
 
 
 def check_text_fill() -> None:
