@@ -53,6 +53,7 @@ import theme
 import faderscale
 import gui_fond
 import gui_effects
+import gui_noise
 import gui_routing
 import gui_logo
 import gui_xfx
@@ -1789,12 +1790,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         tab_cell=tab_cell,
         tab_fx=tab_fx,
         tab_melt=tab_melt,
-        tab_noise=tab_noise,
         zone_aura=zone_aura,
         zone_cell=zone_cell,
         zone_fx=zone_fx,
-        zone_melt=zone_melt,
-        zone_noise=zone_noise))
+        zone_melt=zone_melt))
     cell_row = gui_effects_ctl.cell_row
     cell_var = gui_effects_ctl.cell_var
     cell_style_var = gui_effects_ctl.cell_style_var
@@ -1812,11 +1811,10 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     master_var = gui_effects_ctl.master_var
     melt_row = gui_effects_ctl.melt_row
     melt_var = gui_effects_ctl.melt_var
-    noise_bars = gui_effects_ctl.noise_bars
-    noise_meter = gui_effects_ctl.noise_meter
     sens_var = gui_effects_ctl.sens_var
-    tk.Label(tab_noise, text="Indicateur : ce que le noise envoie aux lignes branchees.", fg=a2w.GUI_MUTED_FG,
-             anchor="w").grid(row=zone_noise.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX)
+    noise_ui = gui_noise.install(types.SimpleNamespace(
+        ROW_PADX=ROW_PADX, ROW_PADY=ROW_PADY, SECTION_GAP=SECTION_GAP, Tooltip=Tooltip, a2w=a2w, add_label=add_label, bind_param=bind_param,
+        param_slider=param_slider, params=params, tab=tab_noise, zone=zone_noise))
     routing_ui.build_tab(tab_routing, Zone(tab_routing), add_separator, compact_scale, ROW_PADX, ROW_PADY)
     gui_xfx_ctl = gui_xfx.install(types.SimpleNamespace(
         ROW_PADX=ROW_PADX,
@@ -1953,7 +1951,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(text_rows("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Front line", "Scintillement", "Reset"), lambda: gui_logo_ctl.fill_var.get() == 1)
     for xvar, xbox in gui_xfx_ctl.blocks.values():                      # un effet complementaire coupe : ses reglages sont grises (#429 a #432)
         gates.add([xbox], lambda v=xvar: v.get() == 1)
-    for var in (holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
+    for sec in noise_ui.sources.values():                                  # Noise synchronise (#518) : Speed ne sert plus
+        gates.add(sec.speed_row, lambda v=sec.sync_var: v.get() == "free")
+    for var in (*(sec.sync_var for sec in noise_ui.sources.values()), holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
                 *(v for v, _b in gui_xfx_ctl.blocks.values())):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()
@@ -3012,11 +3012,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         if params["bg_rd_mask"] != "none" and params["bg_palette"] == "labyrinthe":
             gui_fond_ctl.refresh_mask_preview(float(s.status.get("rd_mask_t", 0.0)))          # vignette du masque (#178) : suit la derive du projecteur
         gui_fond_ctl.refresh_plant_note(s.status.get("rd_plant"))                           # preparation des tuiles du plantage (#321)
-        nz_swell, nz_hit = s.status.get("noise", (0.0, 0.0))
-        for name, level in (("houle", nz_swell), ("coup", nz_hit)):
-            item = noise_bars[name]
-            noise_meter.coords(item, 52, noise_meter.coords(item)[1], 52 + 200 * min(max(level, 0.0), 1.0),
-                               noise_meter.coords(item)[3])
+        noise_ui.update(s.status.get("noise"))
 
     def on_close() -> None:
         s.stop_event.set()                # le fil GL (s'il est ouvert) sort ; finished_event : leur refresh() ferme leurs panneaux
@@ -3207,7 +3203,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             "align_pages": align_zone_columns, "zone_columns": zone_columns_report, "root": root, "live_host": panel["frame"], "switch": request_mode, "restart_event": restart_event, "live_status": live_status, "close": on_close, "panel": panel, "projection": {"toggle": toggle_projection, "button": lambda: proj_ui["btn"], "send": send},
             "logo_var": logo_var, "video_var": video_var, "apply_logo_path": apply_logo_path, "color_var": color_var, "x_var": x_var,
             "fx_on_vars": fx_on_vars, "fxl_on_vars": fxl_on_vars, "fxl_int_vars": fxl_int_vars,
-            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
+            "link_var": link_var, "logo_fx_box": logo_fx_box, "holo_var": holo_var, "holo_box": holo_box, "halo_type_var": halo_type_var, "halo_style_var": halo_style_var, "cell_style_var": cell_style_var, "melt_style_var": melt_style_var, "melt_style_menu": gui_effects_ctl.melt_style_menu, "cell_style_menu": gui_effects_ctl.cell_style_menu, "halo_style_widgets": gui_effects_ctl.style_widgets, "halo_ab": gui_effects_ctl.holo_ab_widgets, "notebook": notebook, "routing": routing_ui, "noise": noise_ui, "aff_toggle": toggle_aff, "aff_frame": aff_outer, "sync_frame": sync_outer, "tabs": (tab_fond, tab_fx, tab_logo, tab_aura, tab_melt, tab_cell, tab_aff, tab_noise), "melt_var": melt_var, "cell_var": cell_var, "gates": gates, "palette_var": palette_var, "layout": layout, "page_bar": page_bar, "right_bar": right_bar, "right_cv": right_cv, "page_canvas": page_canvas,
             "live_wrap": live_wrap, "right_panel": right_wrap, "overlay_var": overlay_var,
             "live_grip": {"widget": grip, "press": grip_press, "move": grip_move, "release": grip_release, "reset": grip_reset, "extra": lambda: layout.get("live_extra", 0), "max": live_extra_max},
             "load_overlay_preset": load_overlay_preset, "save_name_var": save_name_var,

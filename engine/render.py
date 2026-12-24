@@ -41,6 +41,8 @@ from core import stotex
 from core import halo_types
 from core import holo as core_holo
 from core import gpu_level as core_gpu
+from core import noise_drive
+from core.noise_drive import NOISE_SMOOTH, NOISE_SPEED, NoiseDrive, _hash01, noise_value      # noqa: F401 (re-exportes par la facade)
 from core import routing
 from core import sto_fields
 from core.hue_beat import HueBeat
@@ -71,61 +73,6 @@ def brain_cause(source: str | None) -> str | None:
     if "aigus" in src or "frappes" in src or "hats" in src:
         return "hihat"
     return None
-
-
-def _hash01(i: int, seed: int) -> float:
-    """Hachage entier -> [0, 1) (deterministe, sans etat)."""
-    h = (int(i) * 374761393 + (seed + 1) * 668265263) & 0xFFFFFFFF
-    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
-    h ^= h >> 16
-    return (h & 0xFFFFFF) / float(0xFFFFFF)
-
-
-def noise_value(x: float, seed: int, smooth: float) -> float:
-    """Noise 1D de valeur dans [-1, 1] au point `x` (en valeurs de reseau) : `smooth` = 1 interpole en douceur entre deux
-    valeurs au hasard, 0 garde la valeur du reseau jusqu'au suivant (par a-coups)."""
-    i = math.floor(x)
-    f = x - i
-    a = _hash01(i, seed) * 2.0 - 1.0
-    b = _hash01(i + 1, seed) * 2.0 - 1.0
-    s = f * f * (3.0 - 2.0 * f)
-    return a + (b - a) * s * min(max(float(smooth), 0.0), 1.0)
-
-
-NOISE_SPEED = 3.0          # valeurs tirees par seconde (le noise n'est pas reglable : un seul comportement, prereglé)
-NOISE_SMOOTH = 0.8
-
-
-class NoiseDrive:
-    """Le noise unique. Une valeur continue au hasard (`n`, [-1, 1]) dont on tire deux signaux, comme une musique
-    imaginaire : `swell()` = houle douce 0..1 (comme les basses) et des COUPS au hasard (`beat()` = enveloppe 1 -> 0
-    apres chaque coup, `since` = secondes depuis le dernier, comme le kick). Un coup part quand le noise remonte
-    franchement (hysterese + delai minimum : jamais de rafale). La phase est integree image par image."""
-
-    HIT_ON, HIT_OFF, REFRACTORY = 0.30, -0.10, 0.45
-
-    def __init__(self) -> None:
-        self.phase = 11.0
-        self.n = noise_value(self.phase, 0, NOISE_SMOOTH)
-        self.since = 9.0
-        self.armed = True
-
-    def step(self, dt: float) -> None:
-        self.phase += max(dt, 0.0) * NOISE_SPEED
-        self.n = noise_value(self.phase, 0, NOISE_SMOOTH)
-        self.since += max(dt, 0.0)
-        if self.n < self.HIT_OFF:
-            self.armed = True
-        if self.armed and self.n > self.HIT_ON and self.since > self.REFRACTORY:
-            self.since = 0.0
-            self.armed = False
-
-    def swell(self) -> float:
-        x = min(max((self.n * 0.5 + 0.5 - 0.35) / 0.6, 0.0), 1.0)
-        return x * x * (3.0 - 2.0 * x)
-
-    def beat(self) -> float:
-        return math.exp(-self.since / 0.2)
 
 
 def drop_audio(vecs, dv) -> list:
@@ -432,7 +379,8 @@ class Renderer:
         self._rd_sig: tuple = ()                   # (symetrie, branches) du motif en place : la symetrie ne vit que dans les germes
         self._rd_want: tuple | None = None         # (signature voulue, instant) tant qu'elle n'est pas restee stable RESEED_DELAY_S
         self._bg_clock = 0.0
-        self.noise = NoiseDrive()
+        self.noises = {n: NoiseDrive(n) for n in noise_drive.SOURCES}      # Noise A et B (#518)
+        self.noise = self.noises["a"]
         self._strobe_last, self._strobe_beats, self._strobe_seen = -10.0, 0, 0     # strobe : dernier eclair, kicks vus, appuis vus
         self._strobe_kicks = 0                                                      # strobe leger : kicks comptes depuis l'armement
         self.strobe_limiter = StrobeLimiter()
@@ -490,7 +438,7 @@ class Renderer:
         self._dropfx_seen: int | None = None
         self._dropclear_seen: int | None = None
         self.drop_clock = time.monotonic  # horloge du Drop (remplacee par les tests)
-        self.noise_out = (0.0, 0.0)      # (houle, coup) x force, pour l'indicateur de la GUI
+        self.noise_out = {n: (0.0, 0.0) for n in noise_drive.SOURCES}      # (houle, coup) x force de chaque source, pour les indicateurs de la GUI
         self._melt_t = 0.0          # cycles de fonte ecoules (partie entiere = cycles complets)
         self._melt_clock = 0.0      # secondes (derive du bruit)
         self._cell_t = 0.0          # temps integre de la derive des cellules
@@ -1381,7 +1329,7 @@ class Renderer:
         p = {**DEFAULT_PARAMS, **params}       # un dict partiel (tests) reste valide
         fm = _unit(float(p["fx_master"]) * float(p["phase_fx"]), 0.0, 2.0)   # master des effets : x l'intensite de tous les effets (copie : `params` n'est pas touche)
         if fm != 1.0:
-            for key in ("master", "melt_depth", "cell_amount", "noise_amount", "holo_intensity", "holo_warp", "holo_dust"):
+            for key in ("master", "melt_depth", "cell_amount", "noise_amount", "noise_b_amount", "holo_intensity", "holo_warp", "holo_dust"):
                 p[key] = float(p[key]) * fm
         fx_on, fx_int, master = p["fx_on"], p["fx_int"], p["master"]
         state = macros.tighten(state, macros.signed(p, "macro_tightness"))
@@ -1482,7 +1430,7 @@ class Renderer:
             if logo_since is not None:
                 au_logo_fx = list(au_logo_fx)
                 au_logo_fx[RIPPLE_FX] = (0.0, 0.0, 1.0, float(logo_since))
-        noisy = {r.id for r in routing.routable() if routing.noise_on(p, r.id)}               # lignes qui recoivent le Noise (#405)
+        noisy = {r.id: routing.noise_of(p, r.id) for r in routing.routable() if routing.noise_on(p, r.id)}      # lignes qui recoivent le Noise (#405) -> sa source
         for rid, (layer, i) in routing.FX_LINES.items():                   # barres de niveau (#376) : une ligne qui herite de la couche (ou du fond, logo lie) montre le niveau qu'elle lit
             vec = (au_bg_fx if layer == "bg" else au_logo_fx)[i]
             self.levels_now[rid] = routing.level_of(vec)
@@ -1494,7 +1442,7 @@ class Renderer:
             if rid not in noisy:
                 return sound_line(rid, base)
             silent = routing.is_default(p, rid) and routing.BY_ID[rid].default == routing.NONE   # halo : sa ligne par defaut est « Rien », pas le son de la couche
-            v = routing.add_noise(rid, SILENT if silent else sound_line(rid, base), nz, nzb)
+            v = routing.add_noise(rid, SILENT if silent else sound_line(rid, base), *nz[noisy[rid]])
             self.levels_now[rid] = routing.level_of(v)
             return v
 
@@ -1522,15 +1470,18 @@ class Renderer:
         raw_dt = dt
         dt *= tempo
         # Noise : houle et coups au hasard (x force) qui s'ajoutent au son des lignes choisies (avant la premiere lecture d'une ligne).
-        self.noise.step(dt)
-        n_amount = min(max(float(p["noise_amount"]), 0.0), 1.0)
-        nz, nzb = self.noise.swell() * n_amount, self.noise.beat() * n_amount
-        self.noise_out = (nz, nzb)
+        nz, nz_vec = {}, {}                                               # (houle, coup) de chaque source ; et ce que lit le shader : + secondes depuis le coup, force
+        for name, drive in self.noises.items():
+            cfg = noise_drive.config(p, name)
+            drive.step(dt, cfg, bar=self.bar_pos, raw_dt=raw_dt)
+            nz[name] = (drive.swell() * cfg.amount, drive.beat() * cfg.amount)
+            nz_vec[name] = (*nz[name], float(drive.since), cfg.amount)
+        self.noise_out = nz
         nz_fx = routing.noise_lines(p, linked)
         for rid, (layer, _i) in routing.FX_LINES.items():                  # leurs barres de niveau montrent aussi le Noise
             slot = routing.NOISE_FX_ORDER.index(rid[3:])
             if nz_fx[layer][slot]:
-                self.levels_now[rid] = max(self.levels_now[rid], nz if slot == 0 else nzb)
+                self.levels_now[rid] = max(self.levels_now[rid], nz[routing.NOISES[int(nz_fx[layer][slot])]][0 if slot == 0 else 1])
         # Respiration (overlay et fond en opposition de phase), cycle de teinte, phases de la composition : integres image par image.
         pul0 = state.get("pulse") or {}
         pul_ok, pul_period = pul0.get("state") in ("cale", "libre"), float(pul0.get("period_ms", 0.0)) / 1000.0
@@ -1695,7 +1646,7 @@ class Renderer:
         flash_dose, spark_dose = (0.0 if routing.is_muted(p, rid) else routing.route_of(p, rid)[1] for rid in ("bg_flash", "bg_sparkle"))
         if "bg_sparkle" in noisy:                                            # Noise ajoute (#405) : le grain le suit aussi, a sa propre force
             spark_dose = routing.route_of(p, "bg_sparkle")[1]
-            hat = max(hat, nz / spark_dose)
+            hat = max(hat, nz[noisy["bg_sparkle"]][0] / spark_dose)
         if routing.route_of(p, "bg_sparkle")[0] != routing.INHERIT:
             hat = float(bg_sp[1]) / max(spark_dose, 1e-6)                    # scintillement route a la main : le grain suit sa source
         self._set(sp, "u_bg_hit", (react * float(bg_fl[2]), react * snare * flash_dose, react * hat * spark_dose, float(int(state.get("hits", 0)) % 997)))
@@ -1938,11 +1889,9 @@ class Renderer:
         trail = _unit(p["comp_trail"], 0.0, 0.97)
         self._set(pp, "u_trail", trail)
         self._set(pp, "u_prev", 3)
-        self._set(pp, "u_nz", float(nz))
-        self._set(pp, "u_nz_beat", float(nzb))
-        self._set(pp, "u_nz_since", float(self.noise.since))
-        self._set(pp, "u_nz_amount", float(n_amount))
-        self._set(pp, "u_nz_bg", nz_fx["bg"])                                 # effets de chaque couche qui recoivent le Noise (#405)
+        self._set(pp, "u_nz_a", nz_vec["a"])
+        self._set(pp, "u_nz_b", nz_vec["b"])
+        self._set(pp, "u_nz_bg", nz_fx["bg"])                                 # source de Noise de chaque effet de la couche (#405) : 0 aucune, 1 A, 2 B
         self._set(pp, "u_nz_logo", nz_fx["logo"])
         self._set(pp, "u_since_beat", float(state["since_beat"]))
         self._set(pp, "u_holo", (1.0 + h_react * float(lg_beat) * 1.5) * ov if holo_on else 0.0)

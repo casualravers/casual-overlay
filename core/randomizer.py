@@ -35,7 +35,7 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import halo_types, params_schema, routing, sto_fields
+from core import halo_types, noise_drive, params_schema, routing, sto_fields
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXT = (".gif", ".webm", ".mp4", ".mov", ".mkv", ".avi", ".webp", ".apng")
@@ -333,10 +333,12 @@ def random_effects(rng: random.Random) -> dict:
                        cell_scale=round(rng.uniform(0.8, 1.5), 2), cell_speed=round(rng.uniform(0.15, 0.5), 2),
                        cell_flat=round(rng.uniform(0.6, 0.95), 2))
     fx_on = [1 if rng.random() < 0.7 else 0 for _ in range(5)]
-    out.update(fx_on=fx_on, fx_int=[round(rng.uniform(0.5, 1.3), 2) for _ in range(5)],
-               noise_amount=round(rng.uniform(0.4, 0.9), 2),
-               **routing.noise_table([rng.random() < 0.35 for _ in range(5)]),
-               logo_glow_color=rng.choice(GLOW_COLORS), logo_glow=round(rng.uniform(0.5, 1.5), 2))
+    fx_int = [round(rng.uniform(0.5, 1.3), 2) for _ in range(5)]
+    amount, flags = round(rng.uniform(0.4, 0.9), 2), [rng.random() < 0.35 for _ in range(5)]
+    out.update(fx_on=fx_on, fx_int=fx_int, logo_glow_color=rng.choice(GLOW_COLORS), logo_glow=round(rng.uniform(0.5, 1.5), 2))
+    src = rng.choice(noise_drive.SOURCES)                                # Noise A ou B (#518), son type et sa vitesse
+    out.update(routing.noise_table(flags, src))
+    out.update({noise_drive.amount_key(src): amount, noise_drive.key(src, "type"): rng.choice(noise_drive.TYPES), noise_drive.key(src, "speed"): round(rng.uniform(1.0, 6.0), 1)})
     return out
 
 

@@ -23,7 +23,7 @@ ROUTE_SOURCES = (INHERIT, *al.SOURCES)
 ZONES = ("fond", "logo", "global")
 DOSE_MIN, DOSE_MAX = 0.0, 2.0
 
-NOISES = ("none", "a")     # ajout de Noise d'une ligne (#405) ; jamais "" : un menu Tk remplace une valeur vide par le texte de l'entree
+NOISES = ("none", "a", "b")     # ajout de Noise d'une ligne (#405) : aucun, source A ou source B (#518, core/noise_drive.py) ; jamais "" : un menu Tk remplace une valeur vide par le texte de l'entree
 NONE = "rien"            # source « Rien » : aucune reaction (defaut des lignes du halo, #259)
 
 # kind : fx (vecteur shader), vec (vecteur de couche), info (lecture seule) ; default : source par defaut de la ligne (herite, sauf le halo : Rien)
@@ -57,7 +57,8 @@ ROUTES: tuple[Route, ...] = (
     Route("hue", "global", None, "Spectral hue", "vec"),
     Route("strobe", "global", None, "Strobe", "info"),
     Route("foudre", "global", None, ui_name("fx.lightning"), "info"),
-    Route("noise", "global", None, "Noise", "info"),
+    Route("noise", "global", None, "Noise A", "info"),
+    Route("noise_b", "global", None, "Noise B", "info"),
 )
 BY_ID = {r.id: r for r in ROUTES}
 
@@ -138,7 +139,7 @@ def route_specs() -> list[tuple]:
                     f"Routage : source audio de « {r.label} » {where} (herite = comme la couche"
                     + (", rien = aucune reaction : le defaut de cette ligne)." if r.default == NONE else ").")))
         out.append((dose_key(r.id), 1.0, DOSE_MIN, DOSE_MAX, None, f"Routage : dosage de « {r.label} » {where} (1 = tel quel)."))
-        out.append((noise_key(r.id), NOISES[0], None, None, NOISES, f"Routage : Noise ajoute a « {r.label} » {where}, en plus de sa source (none = aucun, #405)."))
+        out.append((noise_key(r.id), NOISES[0], None, None, NOISES, f"Routage : Noise ajoute a « {r.label} » {where}, en plus de sa source (none = aucun, a ou b = la source de Noise, #405, #518)."))
     return out
 
 
@@ -285,14 +286,14 @@ def menu_label(src: str) -> str:
 
 
 def pill_text(src: str, dose: float, layer: str | None, noise: str = "none") -> str:
-    """« Bass 80 % », « Like background », « Kick + N » (Noise ajoute, #405) ; le dosage n'est ecrit que s'il n'est pas de 100 %."""
+    """« Bass 80 % », « Like background », « Kick + A » (Noise A ajoute, #405) ; le dosage n'est ecrit que s'il n'est pas de 100 %."""
     if src == INHERIT:
         name = f"Like {LAYER_NAMES[layer]}" if layer in LAYER_NAMES else "All sound"      # ligne globale : le son entier, comme avant
     else:
         name = source_label(src)
     pct = int(round(float(dose) * 100))
     text = name if pct == 100 else f"{name} {pct} %"
-    return text + (" + N" if noise in NOISES[1:] else "")
+    return text + (f" + {noise.upper()}" if noise in NOISES[1:] else "")
 
 
 PILL_CHARS = max(len(pill_text(s, 1.55, layer, "a")) for s in ROUTE_SOURCES for layer in (*LAYER_NAMES, None))     # largeur fixe (en caracteres)
@@ -369,15 +370,20 @@ def is_muted(params: dict, rid: str) -> bool:
     return src == NONE or dose <= 0.0
 
 
+def noise_of(params: dict, rid: str) -> str:
+    """La source de Noise que la ligne recoit (#405) : « a », « b » ou « none » (aucune, valeur inconnue, ou dosage a 0). Source « Rien » + Noise = le Noise seul. Le
+    dosage regle le son, pas le Noise (sa force est l'Amount de la source), mais a 0 % l'effet est coupe, Noise compris (#440)."""
+    noise = params.get(noise_key(rid))
+    return noise if noise in NOISES[1:] and route_of(params, rid)[1] > 0.0 else NOISES[0]
+
+
 def noise_on(params: dict, rid: str) -> bool:
-    """Vrai si la ligne recoit le Noise (#405) : ajout choisi et dosage au-dessus de 0. Source « Rien » + Noise = le Noise seul. Le dosage regle le son, pas le
-    Noise (sa force est `noise_amount`), mais a 0 % l'effet est coupe, Noise compris (#440)."""
-    return params.get(noise_key(rid)) in NOISES[1:] and route_of(params, rid)[1] > 0.0
+    return noise_of(params, rid) != NOISES[0]
 
 
 def noise_lines(params: dict, linked: bool) -> dict:
-    """Pour chaque couche, un 0 / 1 par effet du shader dans l'ordre de `NOISE_FX_ORDER` : 1 si sa ligne recoit le Noise. Lies, le logo suit la ligne du fond."""
-    return {layer: tuple(float(noise_on(params, fx_route_id(prefix + fx, linked))) for fx in NOISE_FX_ORDER) for layer, prefix in (("bg", "bg_"), ("logo", "lg_"))}
+    """Pour chaque couche, un nombre par effet du shader dans l'ordre de `NOISE_FX_ORDER` : 0 sans Noise, 1 pour A, 2 pour B. Lies, le logo suit la ligne du fond."""
+    return {layer: tuple(float(NOISES.index(noise_of(params, fx_route_id(prefix + fx, linked)))) for fx in NOISE_FX_ORDER) for layer, prefix in (("bg", "bg_"), ("logo", "lg_"))}
 
 
 def add_noise(rid: str, vec: tuple, swell: float, hit: float) -> tuple:
@@ -392,10 +398,10 @@ def add_noise(rid: str, vec: tuple, swell: float, hit: float) -> tuple:
 LOGO_REACTION = ("lg_pulse", "lg_jitter", "lg_glow")          # l'ancienne case « logo » du Noise
 
 
-def noise_table(flags) -> dict[str, str]:
-    """Les ajouts `rn_<id>` qui font la meme chose que les cinq anciennes cases (ondulation, onde, aberration, glitch : fond et logo ; reaction du logo)."""
+def noise_table(flags, noise: str = NOISES[1]) -> dict[str, str]:
+    """Les ajouts `rn_<id>` qui font la meme chose que les cinq anciennes cases (ondulation, onde, aberration, glitch : fond et logo ; reaction du logo), avec la source `noise`."""
     lines = [(prefix + fx, flags[i]) for i, fx in enumerate(NOISE_FX_ORDER) for prefix in ("bg_", "lg_")] + [(rid, flags[4]) for rid in LOGO_REACTION]
-    return {noise_key(rid): NOISES[1] if flag else NOISES[0] for rid, flag in lines}
+    return {noise_key(rid): noise if flag else NOISES[0] for rid, flag in lines}
 
 
 def migrate_noise_fx(values: dict, base: dict) -> dict:

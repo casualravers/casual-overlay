@@ -31,7 +31,7 @@ SYM_SEG_MORE = 12                     # sur une scene qui a deja une symetrie : 
 TIGHT_REACT = 0.5
 LEVELS = ("bass", "mid", "high", "rms", "beat", "beat_bg", "beat_logo", "hit", "snare", "hat")       # niveaux et retombees des attaques : plus serre = plus bref
 # Chaos : cle -> amplitude a 100 % (dans l'unite du reglage) ; chaque valeur voyage autour de celle de la scene
-CHAOS = {"hue_master": 180.0, "comp_rot": 40.0, "comp_warp": 0.45, "comp_trail": 0.35, "bg_hue": 0.5, "bg_angle": 120.0, "logo_glow": 0.8, "bg_react": 0.8, "noise_amount": 0.4}
+CHAOS = {"hue_master": 180.0, "comp_rot": 40.0, "comp_warp": 0.45, "comp_trail": 0.35, "bg_hue": 0.5, "bg_angle": 120.0, "logo_glow": 0.8, "bg_react": 0.8, "noise_amount": 0.4, "noise_b_amount": 0.4}
 CHAOS_WRAP = {"hue_master": 360.0, "bg_hue": 1.0, "bg_angle": 360.0}      # valeurs qui bouclent : jamais bloquees au bord
 CHAOS_LISTS = {"fx_int": 0.9, "fxl_int": 0.7}
 CHAOS_FX = (0, 2, 3)                  # effets que le chaos peut allumer (ondulation, aberration, glitch) : peu couteux, et le logo reste lisible

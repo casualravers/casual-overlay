@@ -22,7 +22,10 @@ SPEC_W, SPEC_H = 300, 40                                      # mini-spectre
 REFRESH_MS = 250
 INFO_TEXT = {"strobe": "decide seul (phases, grille) : onglet Live",
              "foudre": "decide seule (phases, grille) : onglet Live"}
-NOISE_LABELS = (("none", "+ No noise"), ("a", "+ Noise"))      # bas du menu de source (#405)
+NOISE_LABELS = (("none", "+ No noise"), ("a", "+ Noise A"), ("b", "+ Noise B"))      # bas du menu de source (#405, #518)
+
+
+NOISE_ROWS = {"noise": "a", "noise_b": "b"}                     # lignes d'information -> source de Noise
 
 
 def _get(var: tk.Variable, default):
@@ -179,7 +182,7 @@ class Routing:
                 text += " Logo lie au fond (« Memes effets que le fond ») : ces effets suivent la ligne du fond."
             if rid == "hue":
                 text += " La teinte vient du rapport aigus / graves de la source ; le dosage regle l'ampleur de la rotation."
-            text += " « + Noise », en bas du menu, ajoute le hasard de l'onglet Noise a la source choisie (avec None : le hasard seul)."
+            text += " « + Noise A » ou « + Noise B », en bas du menu, ajoute un hasard de l'onglet Noise a la source choisie (avec None : le hasard seul)."
             tip(mb, text)
         mb.bind("<Enter>", lambda _e, r=rid: self.set_hover(r), add="+")
         self.paint(rid)
@@ -236,7 +239,7 @@ class Routing:
 
     # --- onglet ---------------------------------------------------------------------------------------------------------------------
     def build_tab(self, tab: tk.Frame, zone, add_separator, compact_scale, row_padx: int = 6, row_pady: int = 2) -> None:
-        intro = tk.Label(tab, text="Chaque ligne choisit la partie du son qui la pilote. « Comme la couche » = comme avant. « + Noise » (bas du menu) y ajoute du hasard.",
+        intro = tk.Label(tab, text="Chaque ligne choisit la partie du son qui la pilote. « Comme la couche » = comme avant. « + Noise A / B » (bas du menu) y ajoute du hasard.",
                          fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=SPEC_W + 120)
         intro.grid(row=zone.next_row(), column=0, columnspan=5, sticky="w", padx=row_padx)
         self.spectrum = tk.Canvas(tab, width=SPEC_W, height=SPEC_H, bg=T.PANEL, highlightthickness=0)
@@ -273,7 +276,7 @@ class Routing:
         label = tk.Label(tab, text=r.label, anchor="w")
         label.grid(row=row, column=0, sticky="w", padx=padx, pady=pady)
         cells = {"label": label}
-        if r.id == "noise":                                    # ce que le Noise envoie aux lignes qui le recoivent : houle et coups, en direct
+        if r.id in NOISE_ROWS:                                    # ce que le Noise envoie aux lignes qui le recoivent : houle et coups, en direct
             box = tk.Frame(tab)
             box.grid(row=row, column=1, columnspan=4, sticky="w", padx=padx, pady=pady)
             for name in ("swell", "hit"):
@@ -371,13 +374,15 @@ class Routing:
                     cells["level"].coords(bar, 0, 0, LEVEL_W * min(max(level, 0.0), 1.0), LEVEL_H)
                 except tk.TclError:
                     continue
-        for name, level in zip(("swell", "hit"), status.get("noise") or (0.0, 0.0)):
-            cv, bar = (self.rows.get("noise") or {}).get(name, (None, None))
-            if cv is not None:
-                try:
-                    cv.coords(bar, 0, 0, LEVEL_W * min(max(float(level), 0.0), 1.0), LEVEL_H)
-                except tk.TclError:
-                    break
+        noise = status.get("noise") or {}
+        for rid, source in NOISE_ROWS.items():
+            for name, level in zip(("swell", "hit"), noise.get(source, (0.0, 0.0))):
+                cv, bar = (self.rows.get(rid) or {}).get(name, (None, None))
+                if cv is not None:
+                    try:
+                        cv.coords(bar, 0, 0, LEVEL_W * min(max(float(level), 0.0), 1.0), LEVEL_H)
+                    except tk.TclError:
+                        break
         for rid in list(self.pills):
             self.paint(rid)
 

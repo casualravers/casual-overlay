@@ -1218,6 +1218,26 @@ def check_gui() -> None:
             op["load"]("default")
             out["n_default"] = ([v for k, v in params.items() if k.startswith("rn_") and v != "none"], [v.get() for v in nfv])
             obook.delete("noisy")
+            # Noise A et B (#518) : deux sections, listes de largeur fixe, Speed grise en synchro
+            nui = c["noise"]
+            sa, sb = nui.sources["a"], nui.sources["b"]
+            w0_ = [m_.winfo_reqwidth() for m_ in (sa.type_menu, sa.sync_menu)]
+            sa.type_var.set("bursts")
+            sa.sync_var.set("1/2")
+            root.update_idletasks()
+            grey = [str(x_.cget("state")) for w_ in sa.speed_row for x_ in gl_gui.gui_gates.leaves(w_) if x_.winfo_class() == "Scale"]
+            out["nz_write"] = (params["noise_a_type"], params["noise_a_sync"], params["noise_b_type"], sa.type_menu.cget("text").split()[0], [m_.winfo_reqwidth() for m_ in (sa.type_menu, sa.sync_menu)] == w0_)
+            sa.sync_var.set("free")
+            root.update_idletasks()
+            out["nz_grey"] = (set(grey), {str(x_.cget("state")) for w_ in sa.speed_row for x_ in gl_gui.gui_gates.leaves(w_) if x_.winfo_class() == "Scale"})
+            sa.type_var.set("smooth")
+            sb.toggle()
+            closed = sb.box.winfo_manager()
+            sb.toggle()
+            nui.update({"a": (0.5, 0.0), "b": (0.0, 1.0)})
+            px = [round(s_.meter.coords(b_)[2] - s_.meter.coords(b_)[0]) for s_ in (sa, sb) for b_ in s_.bars]
+            out["nz_fold"] = (closed, sb.box.winfo_manager(), px)
+            out["nz_auto"] = [k for k in ("noise_amount", "noise_b_amount", *(f"noise_{x_}_{y_}" for x_ in "ab" for y_ in ("speed", "smooth", "hits"))) if k not in c["automation"].state]
             # scenes : barre en haut, capture / application, F1..F9, etat d'audio2wave range dans la scene
             from core import scenes as scn
             sc, sbook = c["scenes"], c["scene_book"]
@@ -1580,6 +1600,10 @@ def check_gui() -> None:
     check("taille du rendu" in (texts[-1] or ""), "garde-fou: sans effet couteux allume, conseille de baisser le rendu")
     check(out.get("n_bind") == ("a", "a", "none"), "noise (GUI): le menu de source branche le Noise sur la ligne choisie", str(out.get("n_bind")))
     check(out.get("n_preset") == ("a", "a"), "noise: le preset overlay garde les lignes branchees, les menus suivent", str(out.get("n_preset")))
+    check(out.get("nz_write") == ("bursts", "1/2", "smooth", "bursts", True), "Noise A / B (GUI): les listes ecrivent les reglages sans changer de largeur", str(out.get("nz_write")))
+    check(out.get("nz_grey") == ({"disabled"}, {"normal"}), "Noise A / B (GUI): Speed est grise quand la source est synchronisee", str(out.get("nz_grey")))
+    check(out.get("nz_fold") == ("", "grid", [100, 0, 0, 200]), "Noise A / B (GUI): sections repliables, un indicateur par source", str(out.get("nz_fold")))
+    check(out.get("nz_auto") == [], "Noise A / B (GUI): une automation par curseur", str(out.get("nz_auto")))
     check(out.get("n_default") == ([], ["none", "none"]), "noise: 'default' = rien de branche", str(out.get("n_default")))
     check(out.get("sc_a") == ("pattern", None, None, 0.42, 1.3, False),
           "scenes (GUI): capture a fond genere = motif + overlay, sans etat audio2wave", str(out.get("sc_a")))
@@ -9592,20 +9616,150 @@ def check_noise_routage_pure() -> None:
           and coerce_params({"noise_fx": "x"}) == coerce_params({"noise_fx": [1]}) == coerce_params({}), "migration: rejouable, un reglage neuf prime, une liste illisible est ignoree")
     based = coerce_params({"noise_fx": [1, 0, 0, 0, 0]}, dict(DEFAULT_PARAMS, rt_bg_wobble="rien", rn_bg_glitch="a"))
     check(based["rn_bg_wobble"] == "none" and based["rn_bg_glitch"] == "none", "migration: par-dessus d'autres reglages, la source en place compte et les cases decochees coupent")
-    check(rt.pill_text("kick", 1.0, "bg", "a") == "Kick + N" and rt.pill_text("herite", 0.8, "bg", "a") == "Like background 80 % + N" and rt.pill_text("kick", 1.0, "bg") == "Kick"
-          and rt.PILL_CHARS >= max(len(rt.pill_text(x, 1.55, "bg", "a")) for x in rt.ROUTE_SOURCES), "noise: la pastille dit « Kick + N », sa largeur fixe tient le plus long")
+    check(rt.pill_text("kick", 1.0, "bg", "a") == "Kick + A" and rt.pill_text("herite", 0.8, "bg", "a") == "Like background 80 % + A" and rt.pill_text("kick", 1.0, "bg") == "Kick"
+          and rt.PILL_CHARS >= max(len(rt.pill_text(x, 1.55, "bg", "a")) for x in rt.ROUTE_SOURCES), "noise: la pastille dit « Kick + A », sa largeur fixe tient le plus long")
     p = dict(DEFAULT_PARAMS, rn_bg_wobble="a", rn_lg_melt="a")
     changed = ct.panic(p)
     check(not any(p[rt.noise_key(i)] != "none" for i in ids) and "rn_lg_melt" in changed, "PANIQUE: le Noise est debranche partout")
     check(not any(k.startswith("rn_") for k in rt.automap(7)), "Auto map: ne touche pas au Noise")
     from core import randomizer as rz
     fx = [rz.random_effects(random.Random(i)) for i in range(400)]
-    share = sum(f["rn_bg_wobble"] == "a" for f in fx) / len(fx)
+    share = sum(f["rn_bg_wobble"] != "none" for f in fx) / len(fx)
     check(0.27 < share < 0.43 and all(f["rn_bg_glitch"] == f["rn_lg_glitch"] and f["rn_lg_pulse"] == f["rn_lg_glow"] and "noise_fx" not in f for f in fx),
           "Full Randomizer: tire le Noise comme avant (35 %, fond et logo ensemble)", f"{share:.2f}")
 
+def check_noise_drive_pure() -> None:
+    """Les deux sources de Noise (#518, core/noise_drive.py) : types, reglages, synchro sur le tempo."""
+    print("Noise A et B : types, reglages, synchro (core/noise_drive.py, #518)")
+    import math as m
+    import random
+    from core import automation as au, macros, noise_drive as nd, params_schema as ps, randomizer as rz, routing as rt
+    from core.params import DEFAULT_PARAMS, coerce_params
+    d = DEFAULT_PARAMS
+    check(nd.TYPES == ("smooth", "steps", "bursts", "drift", "pulses", "chaos") and d["noise_amount"] == d["noise_b_amount"] == 0.6
+          and all((d[f"noise_{s}_type"], d[f"noise_{s}_speed"], d[f"noise_{s}_smooth"], d[f"noise_{s}_hits"], d[f"noise_{s}_seed"], d[f"noise_{s}_sync"])
+                  == ("smooth", 3.0, 0.8, 0.5, 0, "free") for s in nd.SOURCES), "noise A / B: six types, memes reglages de depart")
+    check(coerce_params({"noise_a_type": "zz", "noise_b_sync": "zz", "noise_a_speed": 99.0, "noise_b_hits": -1.0})["noise_a_type"] == "smooth"
+          and nd.config({"noise_a_type": "zz", "noise_a_sync": "zz"}, "a")[0] == "smooth" and nd.config({"noise_a_sync": "zz"}, "a").beats == 0.0
+          and nd.config({"noise_a_speed": 99.0}, "a").speed == 12.0, "noise A / B: type inconnu = smooth, synchro inconnue = Free, vitesse bornee")
+
+    # la source A par defaut EST l'ancienne : meme recurrence, memes nombres (copie de l'ancien code)
+    ph, since, armed, ok = 11.0, 9.0, True, True
+    a = nd.NoiseDrive("a")
+    rng = random.Random(3)
+    for _ in range(6000):
+        dt = rng.uniform(0.0, 0.05)
+        ph += dt * 3.0
+        n = nd.noise_value(ph, 0, 0.8)
+        since += dt
+        armed = armed or n < -0.10
+        if armed and n > 0.30 and since > 0.45:
+            since, armed = 0.0, False
+        x = min(max((n * 0.5 + 0.5 - 0.35) / 0.6, 0.0), 1.0)
+        a.step(dt, nd.config(d, "a"), bar=None, raw_dt=dt)
+        ok = ok and (a.n, a.since, a.swell(), a.beat()) == (n, since, x * x * (3.0 - 2.0 * x), m.exp(-since / 0.2))
+    check(ok, "noise A par defaut: exactement les nombres d'avant, image par image")
+
+    def run(src, seconds=300.0, fps=60, bar=None, **kw):
+        """(houles, instants des coups) ; `bar(t)` : position de la grille en temps, ou None."""
+        drive, cfg = nd.NoiseDrive(src), nd.config({**d, **{f"noise_{src}_{k}": v for k, v in kw.items()}}, src)
+        sw, hits = [], []
+        for k in range(int(seconds * fps)):
+            drive.step(1 / fps, cfg, bar=None if bar is None else bar((k + 1) / fps), raw_dt=1 / fps)
+            sw.append(drive.swell())
+            if drive.since == 0.0:
+                hits.append((k + 1) / fps)
+        return sw, hits
+    waves = {}
+    for kind in nd.TYPES:
+        sw, hits = run("a", type=kind)
+        again = run("a", type=kind)
+        rate, gap = len(hits) / 300.0, min((y - x for x, y in zip(hits, hits[1:])), default=99.0)
+        waves[kind] = sw
+        check((sw, hits) == again and 0.0 <= min(sw) and max(sw) <= 1.0 and max(sw) - min(sw) > 0.5 and 0.02 < rate < 4.0 and gap >= nd.REFRACTORY[kind] - 1e-6,
+              f"noise {kind}: rejouable, houle dans 0..1 qui bouge, coups espaces", f"{min(sw):.2f}..{max(sw):.2f}, {rate:.2f} coup/s, ecart mini {gap:.2f} s")
+        other = run("b", type=kind)
+        check(other[0] != sw and other[1] != hits and run("a", type=kind, seed=5)[0] != sw, f"noise {kind}: B n'a pas le hasard de A pour la meme graine, une autre graine change tout")
+        few, many = len(run("a", type=kind, hits=0.0)[1]), len(run("a", type=kind, hits=1.0)[1])
+        check(few == 0 and many > len(hits), f"noise {kind}: Hits a 0 = aucun coup, a 1 = plus de coups", f"{few} {len(hits)} {many}")
+    move = {k: sum(abs(y - x) for x, y in zip(v, v[1:])) for k, v in waves.items()}
+    check(move["drift"] < 0.4 * move["smooth"] < move["smooth"] < move["chaos"], "noise: drift derive lentement, chaos est nerveux", str({k: round(v) for k, v in move.items()}))
+    check(len({tuple(v) for v in waves.values()}) == len(nd.TYPES), "noise: chaque type a sa propre houle")
+    still = sum(x == y for x, y in zip(waves["steps"], waves["steps"][1:])) / len(waves["steps"])
+    check(still > 0.5, "noise steps: des paliers tenus", f"{still:.2f}")
+    fast, slow = (run("a", speed=v)[0] for v in (12.0, 0.2))
+    check(sum(abs(y - x) for x, y in zip(fast, fast[1:])) > 10 * sum(abs(y - x) for x, y in zip(slow, slow[1:])), "noise: Speed change la cadence")
+
+    # synchro : une valeur par division de temps, meme quand la grille se perd, revient ou recule
+    bps = 174.0 / 60.0
+    steps = nd.config({**d, "noise_a_type": "steps", "noise_a_sync": "1", "noise_a_smooth": 0.0}, "a")
+    for sync, beats in (("2", 2.0), ("1", 1.0), ("1/2", 0.5), ("1/4", 0.25)):
+        drive, cfg = nd.NoiseDrive("a"), nd.config({**d, "noise_a_type": "steps", "noise_a_smooth": 0.0, "noise_a_sync": sync}, "a")
+        off, n_changes, last = [], 0, None
+        for k in range(60 * 40):
+            t = (k + 1) / 60
+            pos = 3.37 + t * bps
+            drive.step(1 / 60, cfg, bar=pos, raw_dt=1 / 60)
+            if last is not None and drive.n != last and t > 5.0:
+                n_changes += 1
+                off.append((pos / beats) % 1.0)
+            last = drive.n
+        want = 35.0 * bps / beats
+        check(abs(n_changes - want) <= 2 and max(off) <= bps / beats / 60 + 1e-6, f"noise synchro {sync}: la valeur change sur les temps", f"{n_changes} pour {want:.0f}, retard maxi {max(off):.2f}")
+
+    def path(t):                                     # la grille se perd (10-14 s), revient decalee, recule (20 s), saute (30 s)
+        if 10.0 <= t < 14.0:
+            return None
+        return t * bps + (0.4 if t >= 14.0 else 0.0) - (5.3 if t >= 20.0 else 0.0) + (7.6 if t >= 30.0 else 0.0)
+    drive, jump, back, prev, phase = nd.NoiseDrive("a"), 0.0, False, None, None
+    cfg = nd.config({**d, "noise_a_sync": "1", "noise_a_smooth": 1.0}, "a")
+    aligned = {}
+    for k in range(60 * 40):
+        t = (k + 1) / 60
+        drive.step(1 / 60, cfg, bar=path(t), raw_dt=1 / 60)
+        if prev is not None:
+            jump = max(jump, abs(drive.n - prev))
+            back = back or drive.phase < phase
+        prev, phase = drive.n, drive.phase
+        if path(t) is not None:
+            aligned[round(t, 3)] = abs((drive.phase - path(t) + 0.5) % 1.0 - 0.5)
+    check(jump < 0.25 and not back, "noise synchro: grille perdue, revenue, reculee : aucun saut, jamais en arriere", f"saut maxi {jump:.3f}")
+    check(max(v for t, v in aligned.items() if any(a0 <= t < b0 for a0, b0 in ((3, 10), (17, 20), (23, 30), (33, 40)))) < 0.02, "noise synchro: elle se recale en moins de 3 s")
+    lost = nd.NoiseDrive("a")
+    for _ in range(600):
+        lost.step(1 / 60, nd.config({**d, "noise_a_sync": "1"}, "a"), bar=None, raw_dt=1 / 60)
+    free = nd.NoiseDrive("a")
+    for _ in range(600):
+        free.step(1 / 60, nd.config(d, "a"), bar=None, raw_dt=1 / 60)
+    check(lost.phase == free.phase, "noise synchro: sans BPM, la source tourne comme en Free")
+    half = nd.NoiseDrive("a")
+    half.step(0.05, steps, bar=1.0, raw_dt=0.05)
+    p0 = half.phase
+    half.step(0.0, steps, bar=1.0, raw_dt=0.0)
+    check(half.phase == p0, "noise synchro: dt = 0, rien ne bouge")
+
+    # routage : A, B ou rien
+    check(rt.NOISES == ("none", "a", "b") and rt.noise_of({"rn_bg_wobble": "b"}, "bg_wobble") == "b" and rt.noise_of({"rn_bg_wobble": "b", "rg_bg_wobble": 0.0}, "bg_wobble") == "none"
+          and rt.noise_of({"rn_bg_wobble": "zz"}, "bg_wobble") == "none", "noise: chaque ligne recoit A, B ou rien")
+    lines = rt.noise_lines({"rn_bg_wobble": "a", "rn_bg_glitch": "b"}, True)
+    check(lines == {"bg": (1.0, 0.0, 0.0, 2.0), "logo": (1.0, 0.0, 0.0, 2.0)}, "noise: numero de la source de chaque effet pour le shader (0 aucune, 1 A, 2 B)", str(lines))
+    check(rt.pill_text("kick", 1.0, "bg", "a") == "Kick + A" and rt.pill_text("kick", 1.0, "bg", "b") == "Kick + B", "noise: la pastille dit laquelle")
+    # automations, macro Chaos, hasard
+    keys = [f"noise_{s}_{k}" for s in nd.SOURCES for k in ("speed", "smooth", "hits")] + ["noise_b_amount"]
+    check(all(k in au.AUTOMATION_SPECS and not au.AUTOMATION_SPECS[k][5] and k in au.DEFAULT_RANGES for k in keys) and "noise_amount" in au.AUTOMATION_SPECS,
+          "noise: une courbe par curseur, coupee par defaut")
+    check("noise_amount" in macros.CHAOS and "noise_b_amount" in macros.CHAOS and list(macros.CHAOS)[-1] == "noise_b_amount", "noise: la macro Chaos pousse les deux forces, les autres reglages gardent leur promenade")
+    draws = [rz.random_effects(random.Random(i)) for i in range(400)]
+    used = [{v for k, v in f.items() if k.startswith("rn_") and v != "none"} for f in draws]
+    seen_b = sum(u == {"b"} for u in used) / max(sum(bool(u) for u in used), 1)
+    types = {f.get(f"noise_{s}_type") for f in draws for s in nd.SOURCES} - {None}
+    check(all(len(u) <= 1 for u in used) and 0.35 < seen_b < 0.65 and types == set(nd.TYPES) and all(coerce_params(f)[k] == v for f in draws[:50] for k, v in f.items()),
+          "Full Randomizer: A ou B, un type et une vitesse, valeurs valides", f"B {seen_b:.2f} {sorted(types)}")
+    check(all(ps.BY_KEY[k].scope == "look" for k in ps.BY_KEY if k.startswith("noise_")), "noise: garde par les presets et les scenes")
+
+
 def check_noise() -> None:
-    print("Noise (un seul hasard, prereglé)")
+    print("Noise (rendu, source A par defaut)")
     d = gl.DEFAULT_PARAMS
     check(all(v == "none" for k, v in d.items() if k.startswith("rn_")) and 0.0 < d["noise_amount"] <= 1.0, "par defaut: rien n'est branche (le rendu ne change pas)")
     vals = [gl.noise_value(0.01 * k, 0, gl.NOISE_SMOOTH) for k in range(20000)]
@@ -9674,6 +9828,15 @@ def check_noise() -> None:
         check(not same(img) and int((np.abs(img - base).max(axis=2) > 8).sum()) > 20,
               f"rendu: {name} coche, bouge sans aucun son", str(int((np.abs(img - base).max(axis=2) > 8).sum())))
     check(same(render(noise_fx=[0, 0, 0, 0, 0], since=0.0)), "rendu: un coup du noise ne change rien si rien n'est coche")
+    # #518 : deux sources. La B seule fait bouger les memes effets, et chaque effet suit la sienne
+    def render_b(since_a=0.05, since_b=0.05, **kw):
+        r.noises["b"].phase, r.noises["b"].since, r.noises["b"].armed = hot, since_b, False
+        return render(since=since_a, **kw)
+    on_a, on_b = (render_b(**{rt.noise_key(i): s for i in ("bg_wobble", "bg_ripple", "bg_chroma", "bg_glitch")}) for s in ("a", "b"))
+    check(not same(on_a) and not same(on_b), "rendu: la source B fait bouger les effets, seule")
+    chroma_b = {rt.noise_key("bg_chroma"): "b"}
+    check(same(render_b(noise_b_amount=0.0, **chroma_b)) and not same(render_b(noise_amount=0.0, **chroma_b)) and same(render_b(since_a=0.0, since_b=9.0, **chroma_b)),
+          "rendu: une ligne branchee sur B ne suit que B (force et coups de A sans effet)")
     # #405 : les lignes hors shader recoivent aussi le Noise, chacune seule, sans aucun son. On compare les valeurs envoyees aux shaders (le contour lumineux n'est
     # pas reproductible au pixel d'un rendu a l'autre).
     looks = {"bg_flash": dict(bg_mode="pattern", bg_palette="stochastique"), "bg_scroll": dict(bg_mode="pattern", bg_palette="stochastique"),
@@ -14021,7 +14184,7 @@ def check_onsets() -> None:
 ROUTE_IDS = ("bg_wobble", "bg_ripple", "bg_glitch", "bg_chroma", "bg_flash", "bg_scroll", "bg_sparkle",
              "lg_wobble", "lg_ripple", "lg_glitch", "lg_chroma", "lg_pulse", "lg_jitter", "lg_glow", "lg_holo",
              "lg_holo_intensity", "lg_holo_reach", "lg_holo_warp", "lg_holo_dust", "lg_holo_speed", "lg_holo_wobble", "lg_melt", "lg_cells",
-             "breath", "hue", "strobe", "foudre", "noise")
+             "breath", "hue", "strobe", "foudre", "noise", "noise_b")
 
 
 def check_routage() -> None:
@@ -14040,7 +14203,7 @@ def check_routage() -> None:
           "routage: FX_LINES = (couche, indice dans EFFECTS)")
     from core.params import coerce_params as _cp
     check(_cp({"rt_bg_ripple": "kick"}).get("rt_bg_ripple") == "kick", "routage: la route de l'onde de choc (scene, preset) est gardee au chargement")
-    check([r.id for r in rt.ROUTES if r.kind == "info"] == ["strobe", "foudre", "noise"], "routage: strobe, foudre, noise en lecture seule")
+    check([r.id for r in rt.ROUTES if r.kind == "info"] == ["strobe", "foudre", "noise", "noise_b"], "routage: strobe, foudre, Noise A et B en lecture seule")
     check(rt.ROUTE_SOURCES[0] == "herite" and set(rt.ROUTE_SOURCES[1:]) == set(al.SOURCES) and len(rt.ROUTE_SOURCES) == len(al.SOURCES) + 1,
           "routage: sources = herite + toutes celles des couches")
     fam = [s for _, srcs in rt.SOURCE_FAMILIES for s in srcs]
@@ -14331,19 +14494,19 @@ def check_routage_gui() -> None:
         check(pill.cget("text") == "Snare 150 %" and tab_pill.cget("text") == "Snare 150 %", "routage gui: une scene appliquee met a jour pastille et onglet")
         check((pill.winfo_reqwidth(), tab_pill.winfo_reqwidth()) == w0, "routage gui: la pastille garde sa largeur quand son texte change (rien ne bouge)", str((w0, pill.winfo_reqwidth())))
         # #405 : le Noise s'ajoute a la source, en bas du meme menu
-        last = [menu.entrycget(i, "label") for i in range(menu.index("end") - 1, menu.index("end") + 1)]
-        menu.invoke(menu.index("end"))
+        last = [menu.entrycget(i, "label") for i in range(menu.index("end") - 2, menu.index("end") + 1)]
+        menu.invoke(menu.index("end") - 1)
         root.update_idletasks()
-        check(last == ["+ No noise", "+ Noise"] and params["rn_bg_wobble"] == "a" and params["rt_bg_wobble"] == "snare" and pill.cget("text") == tab_pill.cget("text") == "Snare 150 % + N"
-              and pill.winfo_reqwidth() == w0[0], "routage gui (#405): « + Noise » garde la source, la pastille le dit sans changer de largeur", pill.cget("text"))
+        check(last == ["+ No noise", "+ Noise A", "+ Noise B"] and params["rn_bg_wobble"] == "a" and params["rt_bg_wobble"] == "snare" and pill.cget("text") == tab_pill.cget("text") == "Snare 150 % + A"
+              and pill.winfo_reqwidth() == w0[0], "routage gui (#405): « + Noise A » garde la source, la pastille le dit sans changer de largeur", pill.cget("text"))
         ui.reset(["bg_wobble"])
         check(params["rn_bg_wobble"] == "none", "routage gui (#405): remettre la ligne retire aussi son Noise")
         ui.noise_var("bg_flash").set("a")                          # une ligne qui n'a que le Noise se voit ; « Reset all » (plus bas) la remet aussi
-        check(ui.rows["bg_flash"]["pill"].cget("text") == "Like background + N", "routage gui (#405): Noise seul sur une ligne par defaut")
-        status["noise"] = (0.5, 0.25)
+        check(ui.rows["bg_flash"]["pill"].cget("text") == "Like background + A", "routage gui (#405): Noise seul sur une ligne par defaut")
+        status["noise"] = {"a": (0.5, 0.25), "b": (0.0, 1.0)}
         ui.refresh()
-        bars = [cv.coords(bar)[2] for cv, bar in (ui.rows["noise"]["swell"], ui.rows["noise"]["hit"])]
-        check(abs(bars[0] - gui_routing.LEVEL_W * 0.5) < 1.0 and abs(bars[1] - gui_routing.LEVEL_W * 0.25) < 1.0, "routage gui (#405): la ligne Noise montre la houle et les coups", str(bars))
+        bars = [cv.coords(bar)[2] for cv, bar in (ui.rows["noise"]["swell"], ui.rows["noise"]["hit"], ui.rows["noise_b"]["hit"])]
+        check(abs(bars[0] - gui_routing.LEVEL_W * 0.5) < 1.0 and abs(bars[1] - gui_routing.LEVEL_W * 0.25) < 1.0 and abs(bars[2] - gui_routing.LEVEL_W) < 1.0, "routage gui (#405): les lignes Noise A et B montrent la houle et les coups", str(bars))
         c.synced["rt_bg_wobble"].set("snare")
         c.synced["rg_bg_wobble"].set(1.5)
         root.update_idletasks()
@@ -15621,7 +15784,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 156, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 163, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -16190,6 +16353,11 @@ def check_automation_plage() -> None:
             if _k.kind != "choice":
                 sliders.setdefault(_k.key, (float(_k.lo), float(_k.hi)))
     sliders.setdefault(_xf.REACT_KEY, (0.0, 1.0))
+    import gui_noise as _gn                                         # Noise A et B (#518) : curseurs generes depuis `gui_noise.SLIDERS`
+    from core import noise_drive as _nd
+    for _s in _nd.SOURCES:
+        for _lab, _name, _lo, _hi, _st, _tip in _gn.SLIDERS:
+            sliders.setdefault(_nd.key(_s, _name), (float(_lo), float(_hi)))
     from core import macros as _mc
     for _k in _mc.KEYS:                                             # macros (#86) : curseurs generes depuis la table, de 0 a 100 %
         sliders.setdefault(_k, (0.0, 1.0))
@@ -24585,7 +24753,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -24600,7 +24768,7 @@ SUITE = (
     "check_native_modes", "check_live_mode", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python

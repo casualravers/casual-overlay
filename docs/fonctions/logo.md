@@ -210,28 +210,33 @@ Deux effets de la source **Texte** seulement (jamais le logo image ni video, jam
 - **Verifications** : `check_textfx` (pur : calendrier de la vague de colonisation `fill_tau` / `fill_reveal` / `fill_total`, duree par lettre bornee a 3 s, tranches de preparation de la tuile, cle du cache, reglages, presets, scenes, panique, securite), `check_text_rank` (rang et portee du front de chaque lettre), `check_text_border` (bordure noire : anneau exterieur, epaisseur reglable, s'eteint avec la vague de lettres, jamais sur un logo image), `check_text_ola` (lettres eteintes puis rallumees dans l'ordre sur le vrai shader, cumul fonte, logo image intact), `check_text_fill` (rendu : texte comme avant tant que la tuile n'est pas prete, preparation par tranches, cache disque, lettres transparentes sauf le bord au depart, bas avant haut, premiere lettre avant la derniere, fin figee, lettres pleines, remises a zero, cumul vague, cache recharge sans calcul / ignore si la cle change ou s'il est illisible, logo image intact), `check_gui` (grisage).
 - **Non verifie** (materiel) : rendu et lisibilite au projecteur dans le noir, rythme 3 s / 20 s a l'echelle d'une soiree, cout sur le PC de soiree, videos verticales enregistrees regardees a l'oeil.
 
-### Noise : un hasard unique et prereglé (`noise_amount`, `rn_<id>`)
+### Noise A et Noise B : deux sources de hasard (`noise_*`, `rn_<id>`)
 
-**Un seul noise, non parametrable** (`NoiseDrive`, audio2wave_gl.py) : une valeur continue au hasard (`noise_value`, noise de
-valeur 1D a hachage entier, deterministe ; `NOISE_SPEED` 3 valeurs/s, `NOISE_SMOOTH` 0,8, constantes en dur) dont on tire,
-comme d'une **musique imaginaire**, une **houle** douce 0..1 (`swell()`, comme les basses) et des **coups** au hasard
-(`beat()` = enveloppe 1 -> 0, `since` = secondes depuis le dernier ; un coup part quand le noise remonte franchement :
-hysterese + delai minimum 0,45 s, environ un coup toutes les 1,7 s). Phase integree image par image.
-- **Force** : `noise_amount` (0..1, defaut 0,6 ; 0 = aucun effet), onglet Noise. **Ce qu'il fait bouger** (#405) : chaque ligne du Routage a un ajout `rn_<id>` (`none` / `a`), en bas de
-  son menu de source (« + Noise », pastille « Kick + N »). Il s'ajoute a la source, il ne la remplace pas ; None + Noise = le Noise seul ; a 0 % l'effet est coupe, Noise compris ; au-dessus,
-  le dosage regle le son et pas le Noise. **Rien n'est branche par defaut.** Les cinq anciennes cases (`noise_fx`) sont converties a la lecture (`routing.migrate_noise_fx`), a image identique.
+**Deux sources independantes** (#518, `core/noise_drive.py`, pur ; `Renderer.noises`) : chacune tire des valeurs au hasard (`noise_value`, hachage entier, deterministe) dont on fait, comme
+d'une **musique imaginaire**, une **houle** 0..1 (`swell()`, comme les basses) et des **coups** (`beat()` = enveloppe 1 -> 0, `since` = secondes depuis le dernier). La source A aux reglages par
+defaut donne exactement les nombres du Noise unique d'avant : les scenes d'avant ont la meme image.
+- **Types** (`noise_a_type`, `noise_b_type`) : `smooth` (celui d'avant : un coup quand la valeur remonte franchement, hysterese + delai minimum 0,45 s, environ un toutes les 1,7 s), `steps`
+  (marches), `bursts` (rafales de coups, puis du calme), `drift` (derive tres lente), `pulses` (impulsions irregulieres), `chaos` (nerveux). Type inconnu = `smooth`. Chaque type a son delai
+  minimum entre deux coups (`REFRACTORY`).
+- **Reglages** par source : Speed (0,2 a 12 valeurs/s, defaut 3), Smooth (0,8), Amount (0,6 ; celui de A garde sa cle `noise_amount`), Hits (0,5 ; 0 = aucun coup), Seed (A et B different meme
+  a graine egale). Speed, Smooth, Amount et Hits ont leur automation, coupee par defaut. Le master des effets et la macro Chaos agissent sur les deux Amount.
+- **Sync** (Free, 2, 1, 1/2, 1/4 temps) : la valeur change sur les temps (`Renderer.bar_pos`, l'horloge des automations en mesures). **Piege** : la grille peut se recaler, sauter ou reculer ; la
+  phase ne suit que les deplacements plausibles et rattrape l'ecart en gagnant ou perdant au plus la moitie de sa vitesse : jamais de saut, jamais en arriere. Sans BPM, elle tourne a Speed.
+- **Ce qu'elles font bouger** (#405) : chaque ligne du Routage a un ajout `rn_<id>` (`none` / `a` / `b`), en bas de son menu de source (« + Noise A », pastille « Kick + A »). Il s'ajoute a la
+  source, il ne la remplace pas ; None + Noise = le Noise seul ; a 0 % l'effet est coupe, Noise compris ; au-dessus, le dosage regle le son et pas le Noise. **Rien n'est branche par defaut.**
+  Les cinq anciennes cases (`noise_fx`) sont converties a la lecture (`routing.migrate_noise_fx`), a image identique.
 - Il **s'ajoute a l'audio reel** (`max(reel, noise)`) pour les effets coches, donc il agit **meme sans aucun son** : une premiere
   version multipliait seulement l'intensite des effets (x `1 + dosage x bruit`), ce qui ne se voyait pas puisque tous les effets
   sont pilotes par l'audio (ondulation = basses, onde et aberration = kick, glitch = seuil) ; signale "je ne percois pas son effet".
-- Shader (`post.frag`, `layer_fx`, uniforms `u_nz`, `u_nz_beat`, `u_nz_since`, `u_nz_amount`, `u_nz_bg`, `u_nz_logo`) : wobble = `max(basses, houle)`, aberration = `max(kick, coup)`,
-  glitch declenche par un coup, onde de choc partant du dernier coup s'il est plus recent que la derniere attaque (force `u_nz_amount`). **Piege** : ce chemin reste a part du vecteur audio de
+- Shader (`post.frag`, `layer_fx`, uniforms `u_nz_a`, `u_nz_b` = houle, coup, secondes depuis le coup, force ; `u_nz_bg`, `u_nz_logo` = source de chaque effet, 0 / 1 / 2) : wobble = `max(basses, houle)`, aberration = `max(kick, coup)`,
+  glitch declenche par un coup, onde de choc partant du dernier coup s'il est plus recent que la derniere attaque (a la force de la source). **Piege** : ce chemin reste a part du vecteur audio de
   la ligne, qui ne sait pas porter la force de l'onde. Les autres lignes (logo, halo, fonte, cellules, motif, respiration, teinte) : `routing.add_noise`, cote CPU, sur ce que la ligne lit
   (`READS`). Seuls les effets **allumes** bougent.
 - Les cles sont dans `DEFAULT_PARAMS` (donc dans les presets overlay et la sauvegarde P, jamais dans les presets de fond).
-- GUI : onglet **Noise** : curseur Intensite, renvoi vers le Routage, et un indicateur (houle / coup, relu dans
-  `s.status["noise"]` que la boucle GL met a jour) qui montre ce que le noise envoie aux effets.
-- `check_gl.py` (`check_noise`) : plage, determinisme, cadence des coups et delai minimum, houle ni plate ni saturee, dt = 0,
-  rendu **sans aucun son** (chaque effet coche bouge ; rien de coche ou intensite 0 = image inchangee) et GUI (cases, preset).
+- GUI (`gui/gui_noise.py`) : onglet **Noise**, une section repliable par source (listes Type et Sync de largeur fixe, curseurs, Speed grise en synchro) et un indicateur houle / coup, relu dans
+  `s.status["noise"]` (`{"a": (houle, coup), "b": ...}`) que la boucle GL met a jour. L'onglet Routage montre aussi les deux.
+- `check_gl.py` : `check_noise_drive_pure` (nombres d'avant, types, cadences, synchro avec une grille perdue, revenue, reculee), `check_noise` (rendu **sans aucun son**, source B, rien de branche ou
+  Amount 0 = image inchangee), `check_noise_routage_pure`, et la fenetre dans `check_gui`. **Non verifie** : ressenti des types et de la synchro sur de la vraie musique.
 
 ### Effets par couche (fond / logo decorreles)
 
