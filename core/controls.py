@@ -128,10 +128,13 @@ def panic(params: dict) -> list[str]:
         if params.get(key) != value:
             changed.append(key)
         params[key] = value
-    for key, size in (("fx_on", 5), ("fxl_on", 4), ("noise_fx", 5)):
+    for key, size in (("fx_on", 5), ("fxl_on", 4)):
         if any(params.get(key, [])):
             changed.append(key)
         params[key] = [0] * size
+    for key in [k for k, v in params.items() if k.startswith("rn_") and v != "none"]:      # Noise debranche de toutes les lignes (#405)
+        changed.append(key)
+        params[key] = "none"
     bg = str(params.get("bg_video") or "")
     if params.get("bg_mode") == "video" and not (bg and Path(bg).is_file()):         # fond video sans fichier = ecran noir
         params["bg_mode"] = "live"

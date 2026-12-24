@@ -1,6 +1,6 @@
 """Routage audio par effet (#198) : pastille de source a cote de chaque effet et onglet « Routage » (tableau de toutes les lignes + mini-spectre).
 
-Une seule donnee : les reglages `rt_<id>` (source) et `rg_<id>` (dosage) de la table unique (core/routing.py). La pastille et le tableau
+Une seule donnee : les reglages `rt_<id>` (source), `rg_<id>` (dosage) et `rn_<id>` (Noise ajoute, #405) de la table unique (core/routing.py). La pastille et le tableau
 partagent les MEMES variables Tk (une par cle, enregistrees par `bind_param` dans `synced`) : modifier l'un met l'autre a jour, et
 appliquer une scene ou un preset (qui ecrit `synced`) met les deux a jour. Largeurs fixes : rien ne bouge quand un texte change.
 Fiche : docs/fonctions/gui.md (section Routage).
@@ -21,8 +21,8 @@ LEVEL_W, LEVEL_H = 54, 8                                      # temoin de niveau
 SPEC_W, SPEC_H = 300, 40                                      # mini-spectre
 REFRESH_MS = 250
 INFO_TEXT = {"strobe": "decide seul (phases, grille) : onglet Live",
-             "foudre": "decide seule (phases, grille) : onglet Live",
-             "noise": "ses propres cases : onglet Noise"}
+             "foudre": "decide seule (phases, grille) : onglet Live"}
+NOISE_LABELS = (("none", "+ No noise"), ("a", "+ Noise"))      # bas du menu de source (#405)
 
 
 def _get(var: tk.Variable, default):
@@ -60,6 +60,15 @@ class Routing:
             out.append(var)
         return out[0], out[1]
 
+    def noise_var(self, rid: str) -> tk.StringVar:
+        """Le Noise ajoute a la ligne (#405), partage par tous ses widgets."""
+        key = rt.noise_key(rid)
+        var = self.c.synced.get(key)
+        if var is None:
+            var = tk.StringVar(value=self.c.params.get(key, "none"))
+            self.c.bind_param(key, var, str)
+        return var
+
     def route(self, rid: str) -> tuple[str, float]:
         src, dose = self.vars(rid)
         return rt.route_of({rt.source_key(rid): _get(src, rt.BY_ID[rid].default), rt.dose_key(rid): _get(dose, 1.0)}, rid)
@@ -69,6 +78,7 @@ class Routing:
             src, dose = self.vars(rid)
             src.set(rt.BY_ID[rid].default)             # le defaut de la ligne : « Comme la couche », ou « Rien » pour le halo (#259)
             dose.set(1.0)
+            self.noise_var(rid).set("none")
 
     # --- Auto map (#387) ----------------------------------------------------------------------------------------------------------
     def _map_now(self) -> dict[str, str]:
@@ -139,6 +149,9 @@ class Routing:
             for d in DOSES:
                 sub.add_radiobutton(label=f"{int(round(d * 100))} %", value=d, variable=dose)
             menu.add_cascade(label="Dose", menu=sub)
+        menu.add_separator()
+        for value, text in NOISE_LABELS:                # le Noise s'ajoute a la source choisie au-dessus, il ne la remplace pas
+            menu.add_radiobutton(label=text, value=value, variable=self.noise_var(rid))
 
     def pill(self, parent: tk.Misc, rid: str, with_dose: bool = True) -> tk.Menubutton:
         """Pastille de source : grise « Comme le fond » par defaut, a l'accent « Basses 80 % » quand la ligne est reglee ; clic = menu."""
@@ -151,7 +164,7 @@ class Routing:
         self.pills.setdefault(rid, []).append(mb)
         if rid not in self._traced:                     # une trace par ligne (toutes ses pastilles se repeignent ensemble)
             self._traced.add(rid)
-            for var in self.vars(rid):
+            for var in (*self.vars(rid), self.noise_var(rid)):
                 var.trace_add("write", lambda *_a, r=rid: self.paint(r))
         tip = getattr(self.c, "Tooltip", None)
         if tip is not None:
@@ -166,6 +179,7 @@ class Routing:
                 text += " Logo lie au fond (« Memes effets que le fond ») : ces effets suivent la ligne du fond."
             if rid == "hue":
                 text += " La teinte vient du rapport aigus / graves de la source ; le dosage regle l'ampleur de la rotation."
+            text += " « + Noise », en bas du menu, ajoute le hasard de l'onglet Noise a la source choisie (avec None : le hasard seul)."
             tip(mb, text)
         mb.bind("<Enter>", lambda _e, r=rid: self.set_hover(r), add="+")
         self.paint(rid)
@@ -190,9 +204,10 @@ class Routing:
 
     def paint(self, rid: str) -> None:
         src, dose = self.route(rid)
-        default = (src, dose) == (rt.BY_ID[rid].default, 1.0)
+        noise = str(_get(self.noise_var(rid), "none"))
+        default = (src, dose) == (rt.BY_ID[rid].default, 1.0) and noise not in rt.NOISES[1:]
         enabled = rt.line_enabled(self.c.params, rid)
-        text = rt.pill_text(src, dose, rt.BY_ID[rid].layer)
+        text = rt.pill_text(src, dose, rt.BY_ID[rid].layer, noise)
         follows = rt.follows_bg(self.c.params, rid)
         if follows:
             text = "Follows background"                       # logo lie : ses effets suivent la ligne du fond (sa propre ligne est ignoree)
@@ -221,7 +236,7 @@ class Routing:
 
     # --- onglet ---------------------------------------------------------------------------------------------------------------------
     def build_tab(self, tab: tk.Frame, zone, add_separator, compact_scale, row_padx: int = 6, row_pady: int = 2) -> None:
-        intro = tk.Label(tab, text="Chaque ligne choisit la partie du son qui la pilote. « Comme la couche » = comme avant.",
+        intro = tk.Label(tab, text="Chaque ligne choisit la partie du son qui la pilote. « Comme la couche » = comme avant. « + Noise » (bas du menu) y ajoute du hasard.",
                          fg=T.MUTED, font=T.FONT_SMALL, anchor="w", justify="left", wraplength=SPEC_W + 120)
         intro.grid(row=zone.next_row(), column=0, columnspan=5, sticky="w", padx=row_padx)
         self.spectrum = tk.Canvas(tab, width=SPEC_W, height=SPEC_H, bg=T.PANEL, highlightthickness=0)
@@ -258,6 +273,16 @@ class Routing:
         label = tk.Label(tab, text=r.label, anchor="w")
         label.grid(row=row, column=0, sticky="w", padx=padx, pady=pady)
         cells = {"label": label}
+        if r.id == "noise":                                    # ce que le Noise envoie aux lignes qui le recoivent : houle et coups, en direct
+            box = tk.Frame(tab)
+            box.grid(row=row, column=1, columnspan=4, sticky="w", padx=padx, pady=pady)
+            for name in ("swell", "hit"):
+                tk.Label(box, text=name, fg=T.MUTED, font=T.FONT_SMALL, anchor="w").pack(side="left", padx=(0, 4))
+                cv = tk.Canvas(box, width=LEVEL_W, height=LEVEL_H, bg=T.TROUGH, highlightthickness=0)
+                cv.pack(side="left", padx=(0, 10))
+                cells[name] = (cv, cv.create_rectangle(0, 0, 0, LEVEL_H, fill=T.OVERLAY, width=0))
+            self.rows[r.id] = cells
+            return
         if r.kind == "info":
             tk.Label(tab, text=INFO_TEXT.get(r.id, ""), fg=T.MUTED, font=T.FONT_SMALL, anchor="w").grid(
                 row=row, column=1, columnspan=4, sticky="w", padx=padx, pady=pady)
@@ -346,6 +371,13 @@ class Routing:
                     cells["level"].coords(bar, 0, 0, LEVEL_W * min(max(level, 0.0), 1.0), LEVEL_H)
                 except tk.TclError:
                     continue
+        for name, level in zip(("swell", "hit"), status.get("noise") or (0.0, 0.0)):
+            cv, bar = (self.rows.get("noise") or {}).get(name, (None, None))
+            if cv is not None:
+                try:
+                    cv.coords(bar, 0, 0, LEVEL_W * min(max(float(level), 0.0), 1.0), LEVEL_H)
+                except tk.TclError:
+                    break
         for rid in list(self.pills):
             self.paint(rid)
 

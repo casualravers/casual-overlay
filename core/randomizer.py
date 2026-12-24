@@ -35,7 +35,7 @@ import random
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import halo_types, params_schema, sto_fields
+from core import halo_types, params_schema, routing, sto_fields
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXT = (".gif", ".webm", ".mp4", ".mov", ".mkv", ".avi", ".webp", ".apng")
@@ -335,7 +335,7 @@ def random_effects(rng: random.Random) -> dict:
     fx_on = [1 if rng.random() < 0.7 else 0 for _ in range(5)]
     out.update(fx_on=fx_on, fx_int=[round(rng.uniform(0.5, 1.3), 2) for _ in range(5)],
                noise_amount=round(rng.uniform(0.4, 0.9), 2),
-               noise_fx=[1 if rng.random() < 0.35 else 0 for _ in range(5)],
+               **routing.noise_table([rng.random() < 0.35 for _ in range(5)]),
                logo_glow_color=rng.choice(GLOW_COLORS), logo_glow=round(rng.uniform(0.5, 1.5), 2))
     return out
 

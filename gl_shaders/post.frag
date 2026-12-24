@@ -17,16 +17,15 @@ uniform float u_beat;         // enveloppe 1 -> 0 apres chaque kick
 uniform float u_since_beat;   // secondes depuis le dernier kick
 uniform vec4 u_au_bg[4];      // audio vu par la couche fond / logo, UN vecteur par effet (0 ondulation, 1 onde de choc, 2 glitch, 3 aberration) : basses, aigus, kick, secondes depuis le kick
 uniform vec4 u_au_logo[4];
-// Noise : une "musique imaginaire" au hasard, ajoutee a l'audio reel pour les effets coches (u_nz_fx = wobble, onde,
+// Noise : une "musique imaginaire" au hasard, ajoutee au son des effets choisis (u_nz_bg / u_nz_logo = wobble, onde,
 // aberration, glitch). u_nz = houle 0..1, u_nz_beat = enveloppe du dernier coup, u_nz_since = secondes depuis ce coup,
 // u_nz_amount = force (deja appliquee a u_nz / u_nz_beat).
 uniform float u_nz;
 uniform float u_nz_beat;
 uniform float u_nz_since;
 uniform float u_nz_amount;
-uniform vec4  u_nz_fx;
-uniform vec4  u_nz_gate_bg;    // #440 : 0 pour un effet dont la ligne de routage est coupee (None ou 0 %) : le Noise ne le contourne pas (ondulation, onde, aberration, glitch)
-uniform vec4  u_nz_gate_logo;
+uniform vec4  u_nz_bg;         // 1 pour un effet dont la ligne de routage recoit le Noise (#405) : ondulation, onde, aberration, glitch
+uniform vec4  u_nz_logo;
 uniform float u_csym;         // symetrie : 0 aucune, 1 miroir gauche, 2 miroir haut, 3 quatre quadrants, 4 kaleidoscope, 5 papillon, 6 rosace, 7 deux centres, 8 spirale, 9 nid d'abeille, 10 nuage de clones, 11-15 papier peint, 16 miroir glitch
 uniform float u_cseg;         // segments du kaleidoscope / de la rosace / des deux centres / de la spirale
 uniform float u_csym2;        // symetrie auto : type vers lequel on fond (u_cmix = avancement du fondu, 0 = aucun), ses segments, axe et cote du miroir glitch
@@ -141,7 +140,7 @@ const float RIPPLE_TRAIL   = 0.14;                     // longueur de la traine 
 // Aberration chromatique: chaque canal de couleur vient de son propre decalage; l'alpha est le plus
 // grand des trois, pour ne pas laisser de frange sombre sur les bords d'un logo.
 // `au[i]` (sauf le glitch, voir plus bas) = audio vu par l'effet i de cette couche (voir core/audio_layers.py) : x = basses, y = aigus, z = enveloppe du kick, w = secondes depuis le kick.
-vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 au[4], vec4 nzf) {      // nzf : couplage au Noise de CETTE couche (u_nz_fx x la coupure du routage)
+vec4 layer_fx(sampler2D tex, vec4 fx, vec2 center, float salt, vec2 disp, vec4 au[4], vec4 nzf) {      // nzf : effets de CETTE couche qui recoivent le Noise
     float aspect = u_res.x / u_res.y;
     vec2 uv = cuv;
 
@@ -856,11 +855,11 @@ void main() {
     }
     // Fond et logo deformes chacun avec leurs reglages, puis logo pose par-dessus (alpha premultiplie).
     if (u_foudre > 0.001 && u_foudre_new > 0.5 && u_foudre_spill > 0.001) disp += foudre_disp(cuv);       // foudre (#399) : le fond se deforme autour des branches
-    vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg, u_nz_fx * u_nz_gate_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
+    vec3 col = layer_fx(u_scene, u_fx_bg, vec2(0.5), 0.0, disp, u_au_bg, u_nz_bg).rgb * u_bg_level * (1.0 - halo_cov) + light;
     if (u_foudre > 0.001 && u_foudre_new > 0.5) col = foudre_new(col);                                       // foudre (#399) : derriere le logo
     if (u_layer_on > 0.5) {
         if (u_clogo > 0.5 && u_csym > 0.5) cuv = fx_uv(drop_uv(comp_uv(v_uv, false)));      // logo hors symetrie (#267) : le fond se plie, le logo reste intact
-        vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo, u_nz_fx * u_nz_gate_logo);
+        vec4 lg = layer_fx(u_logo, u_fx_logo, u_center_logo, u_salt_logo, vec2(0.0), u_au_logo, u_nz_logo);
         cuv = cuv_sym;
         col = lg.rgb + col * (1.0 - lg.a);
     }
