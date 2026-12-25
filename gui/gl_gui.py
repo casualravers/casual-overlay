@@ -1724,7 +1724,11 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                                       "Un preset = le look du logo et des effets (le fond a ses propres presets).")
     overlay_store, overlay_var, preset_msg = overlay_presets["book"], overlay_presets["var"], overlay_presets["msg"]
     overlay_menu, save_name_var = overlay_presets["menu"], overlay_presets["save_var"]
+    # Routage audio par effet (#198) : memes variables pour les pastilles (a cote des effets) et l'onglet Routage
+    routing_ui = gui_routing.install(types.SimpleNamespace(params=params, synced=synced, bind_param=bind_param, Tooltip=Tooltip, s=s,
+                                                           ui_every=ui_every))
     gui_fond_ctl = gui_fond.install(types.SimpleNamespace(
+        routing=routing_ui,
         add_switch_auto=add_switch_auto,
         ROW_PADX=ROW_PADX,
         ROW_PADY=ROW_PADY,
@@ -1767,9 +1771,6 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     fit()
 
     # ---- colonne A : EFFETS
-    # Routage audio par effet (#198) : memes variables pour les pastilles (a cote des effets) et l'onglet Routage
-    routing_ui = gui_routing.install(types.SimpleNamespace(params=params, synced=synced, bind_param=bind_param, Tooltip=Tooltip, s=s,
-                                                           ui_every=ui_every))
     gui_effects_ctl = gui_effects.install(types.SimpleNamespace(
         routing=routing_ui,
         add_label=add_label,
@@ -1935,6 +1936,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(sto_rows(ui_name("nf.front_curve")), lambda: sto_tex_var.get() == "tiling" and front_side())
     gates.add(sto_rows(ui_name("nf.front_roughness"), ui_name("nf.front_origin")), lambda: sto_tex_var.get() == "tiling" and sto_front_var.get() == "organic")
     gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: variant() != "test")
+    gates.add(pal_rows("Zoom", "Contrast"), lambda: variant() != "test")
+    gates.add(pal_rows("Edge light"), lambda: variant() == "labyrinthe")                               # lisere au bord des lignes de Coral (#499)
     gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: variant() in ("classic", "duo"))
     rd_sym_var = synced["bg_rd_sym"]
     # cherche dans rd_box : dans pattern_box, la ligne de Branches serait rd_box entier (tout le bloc grise, symetrie comprise)

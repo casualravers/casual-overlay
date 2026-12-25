@@ -144,8 +144,16 @@ def install(c):
     param_slider(pz, "Checker contrast", "bg_checker", 0.0, 1.0, 0.02)
     param_slider(pz, "Checker rate", "bg_flip", 0.0, 8.0, 0.25, "Nombre de bascules du damier par seconde.")
     param_slider(pz, "Reaction a l'audio", "bg_react", 0.0, 2.0, 0.1,
-                 "Flash et bascule du damier a chaque kick, defilement accelere par les basses. 0 = aucune. "
-                 "Stochastique : les basses ajoutent des points, le kick donne un coup de contraste, les aigus font scintiller.")
+                 "Reglage general de tout ce qui reagit au son dans ce fond, les trois curseurs du dessous compris. 0 = rien ne reagit. "
+                 "Flash et bascule du damier a chaque kick, defilement accelere par les basses ; Noise field : les basses ajoutent des points, le kick donne un coup de "
+                 "contraste, les aigus font scintiller.")
+    REACT_TIP = " 0 = coupe. Le bouton a cote choisit ce qui le declenche : kick, basses, snare, grille... (meme reglage que l'onglet Routing)."
+    param_slider(pz, "Zoom", "bg_zoom", 0.0, 2.0, 0.05, "L'image du fond zoome un instant." + REACT_TIP)
+    c.routing.pill_after(pz, "bg_zoom", padx=ROW_PADX, pady=ROW_PADY)
+    param_slider(pz, "Contrast", "bg_contrast", 0.0, 2.0, 0.05, "Le contraste du fond monte un instant." + REACT_TIP)
+    c.routing.pill_after(pz, "bg_contrast", padx=ROW_PADX, pady=ROW_PADY)
+    param_slider(pz, "Edge light", "bg_edge", 0.0, 2.0, 0.05, "Coral : un fin lisere clair s'allume au bord des lignes." + REACT_TIP)
+    c.routing.pill_after(pz, "bg_edge", padx=ROW_PADX, pady=ROW_PADY)
 
     # ---- palette STOCHASTIQUE : ses reglages ne s'affichent que pour elle
     sto_box = tk.Frame(pattern_box)

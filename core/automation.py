@@ -178,6 +178,9 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "cell_flat": ("Cells: flatness", 0.0, 1.0, "sinus", 509, False),
     "cell_react": ("Cells: audio reaction", 0.0, 2.0, "sinus", 521, False),
     "bg_react": ("Background: audio reaction", 0.0, 2.0, "sinus", 523, False),
+    "bg_zoom": ("Background: zoom", 0.0, 2.0, "sinus", 1049, False),
+    "bg_contrast": ("Background: contrast", 0.0, 2.0, "sinus", 1051, False),
+    "bg_edge": ("Coral: edge light", 0.0, 2.0, "sinus", 1061, False),
     "bg_rd_speed": (coral("coral.pattern_speed"), 0.25, 8.0, "sinus", 541, False),
     "bg_rd_smooth": (coral("coral.smoothness"), 0.0, 1.0, "sinus", 557, False),
     "bg_rd_spawn": (coral("coral.spawns"), 0.0, 1.0, "sinus", 563, False),
@@ -224,7 +227,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "holo_spread": (0.5, 1.0), "holo_fill": (0.0, 0.5), "holo_hue": (0.0, 0.5), "melt_depth": (0.5, 1.0),
     "melt_scale": (0.3, 2.15), "melt_edge": (0.5, 1.5), "melt_react": (0.0, 1.0), "cell_amount": (0.4, 0.9),
     "cell_scale": (0.325, 1.675), "cell_fusion": (0.7, 1.2), "cell_speed": (0.0, 1.0), "cell_flat": (0.5, 1.0),
-    "cell_react": (0.0, 1.0), "bg_react": (0.5, 1.5), "bg_rd_speed": (0.25, 4.125), 
+    "cell_react": (0.0, 1.0), "bg_react": (0.5, 1.5), "bg_zoom": (0.5, 1.5), "bg_contrast": (0.5, 1.5), "bg_edge": (0.0, 1.0), "bg_rd_speed": (0.25, 4.125), 
     "bg_rd_smooth": (0.25, 0.75), "bg_rd_spawn": (0.5, 1.0), 
     "react_master": (0.5, 1.5), "overlay_master": (0.5, 1.0), "bg_master": (0.5, 1.0), "hue_master": (0.0, 180.0), "fx_master": (0.5, 1.5),
     "macro_energy": (0.3, 0.8), "macro_chaos": (0.0, 0.5), "macro_warmth": (0.2, 0.8), "macro_symmetry": (0.0, 0.7), "macro_tightness": (0.4, 0.9), "macro_darkness": (0.0, 0.6),
@@ -259,7 +262,7 @@ for _key in ("build", "text_fade",):
     NON_AUTOMATABLE[_key] = "etat du moment, ecrit par un bouton ou par le moteur"
 for _key in ("master_w", "library_w", "live_extra_w", "rec_fps", "rec_delay_ms", "qr_size",):
     NON_AUTOMATABLE[_key] = "reglage de fenetre, de materiel ou d'enregistrement"
-for _key in ("rg_bg_wobble", "rg_bg_ripple", "rg_bg_glitch", "rg_bg_chroma", "rg_bg_flash", "rg_bg_scroll", "rg_bg_sparkle", "rg_lg_wobble", "rg_lg_ripple", "rg_lg_glitch", "rg_lg_chroma", "rg_lg_pulse", "rg_lg_jitter", "rg_lg_glow", "rg_lg_holo", "rg_lg_holo_intensity", "rg_lg_holo_reach", "rg_lg_holo_warp", "rg_lg_holo_dust", "rg_lg_holo_speed", "rg_lg_holo_wobble", "rg_lg_melt", "rg_lg_cells", "rg_breath", "rg_hue",):
+for _key in ("rg_bg_wobble", "rg_bg_ripple", "rg_bg_glitch", "rg_bg_chroma", "rg_bg_flash", "rg_bg_scroll", "rg_bg_sparkle", "rg_bg_zoom", "rg_bg_contrast", "rg_bg_edge", "rg_lg_wobble", "rg_lg_ripple", "rg_lg_glitch", "rg_lg_chroma", "rg_lg_pulse", "rg_lg_jitter", "rg_lg_glow", "rg_lg_holo", "rg_lg_holo_intensity", "rg_lg_holo_reach", "rg_lg_holo_warp", "rg_lg_holo_dust", "rg_lg_holo_speed", "rg_lg_holo_wobble", "rg_lg_melt", "rg_lg_cells", "rg_breath", "rg_hue",):
     NON_AUTOMATABLE[_key] = "dosage de routage : il se regle dans la table de routage, hors perimetre des automations"
 del _key
 # Cases a cocher de rendu automatisables (#398) : une courbe les allume (>= 50 %) et les eteint, le moteur n'ecrit jamais que 0.0 ou 1.0. Hors effets (leur

@@ -18,7 +18,7 @@ from core import sessionlog
 from core import symetrie
 from core import doodles
 from core import qrcode
-from core.audio_layers import (EFFECTS, HIT_SOURCES, DownbeatGate, EffectBank, GlitchTrigger, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, detail_levels, has_kick, kick_push, layer_levels,
+from core.audio_layers import (EFFECTS, HIT_SOURCES, DownbeatGate, EffectBank, GlitchTrigger, LayerFilter, SourceMixer, accent_vectors, auto_fx, auto_sources, has_kick, kick_push, layer_levels,
                                phrase_boost, ripple_on_downbeat, NO_KICK, RIPPLE_FX, SILENT)
 from core.pulse import cycle_seconds, swell as pulse_swell
 from core import strobe_auto as core_strobe
@@ -1449,9 +1449,13 @@ class Renderer:
         def sound_line(rid: str, base: tuple) -> tuple:
             """Le son d'une ligne hors shader : `base` tel quel si elle est par defaut (image d'avant)."""
             if not any_route or routing.is_default(p, rid):
-                if routing.BY_ID[rid].default == routing.INHERIT:
+                if routing.BY_ID[rid].default != routing.NONE:
                     self.levels_now[rid] = routing.level_of(base)             # ligne par defaut : elle lit le vecteur de sa couche, on montre son niveau (#376)
                 return base
+            if rid == "bg_contrast" and routing.route_of(p, rid)[0] == "snare":        # source de depart, dosage change : la meme lecture directe, dosee
+                v = (0.0, 0.0, base[2] * routing.route_of(p, rid)[1], NO_KICK)
+                self.levels_now[rid] = routing.level_of(v)
+                return v
             layer = routing.BY_ID[rid].layer
             if layer == "logo":
                 v = self._routes.vector(t, state, p, rid, base, table_logo, p["lag_" + lk], p["smooth_" + lk], lk)
@@ -1633,6 +1637,11 @@ class Renderer:
                                    float(state.get("beats", 0)) if kicks_on else 0.0, 0.0))
         lab_au = (bg_sc[0], bg_sp[1], bg_fl[2], bg_fl[3])                # labyrinthe : derive = defilement, pulsation = flash (par defaut = bg_au)
         self._labyrinth(sp, p, dt, t, react, lab_au, state, kicks_on, (width, height), raw_dt)
+        # Reactions du fond genere (#499) : force du curseur x source de la ligne ; `bg_react` les dose toutes. Contrast et Edge light ont leur propre source de depart, lue
+        # directement (ni retard ni lissage) ; la snare de Contrast se tait quand la phase met le fond au repos, comme avant.
+        snare = 0.0 if bg_auto and src_bg == "rien" else float(state.get("snare", 0.0))
+        self._set(sp, "u_bg_hit", (react * max(float(p["bg_zoom"]), 0.0) * float(line("bg_zoom", bg_au)[2]), react * max(float(p["bg_contrast"]), 0.0) * float(line("bg_contrast", (0.0, 0.0, snare, NO_KICK))[2]),
+                                   react * max(float(p["bg_edge"]), 0.0) * float(line("bg_edge", (0.0, 0.0, float(state.get("hat", 0.0)), NO_KICK))[2])))
         self._routes.prune(active)                                      # toutes les lignes de l'image sont calculees : oublier les autres
         self._set(sp, "u_bg_frame", float(int(self._bg_clock * 30.0)))
         self._set(sp, "u_bg_c1", hex_to_rgb(p["bg_color1"], DEFAULT_PARAMS["bg_color1"]))
@@ -1641,15 +1650,6 @@ class Renderer:
         self._set(sp, "u_bg_tile", float(p["bg_tile"]))
         self._set(sp, "u_bg_checker", float(p["bg_checker"]))
         self._set(sp, "u_bg_react", react)
-        # Details du morceau dans le fond (#499) : kick = impulsion de forme, snare = contraste, hat = grain. Une ligne coupee (flash / scintillement) les coupe.
-        snare, hat = detail_levels(state, src_bg, bg_auto)
-        flash_dose, spark_dose = (0.0 if routing.is_muted(p, rid) else routing.route_of(p, rid)[1] for rid in ("bg_flash", "bg_sparkle"))
-        if "bg_sparkle" in noisy:                                            # Noise ajoute (#405) : le grain le suit aussi, a sa propre force
-            spark_dose = routing.route_of(p, "bg_sparkle")[1]
-            hat = max(hat, nz[noisy["bg_sparkle"]][0] / spark_dose)
-        if routing.route_of(p, "bg_sparkle")[0] != routing.INHERIT:
-            hat = float(bg_sp[1]) / max(spark_dose, 1e-6)                    # scintillement route a la main : le grain suit sa source
-        self._set(sp, "u_bg_hit", (react * float(bg_fl[2]), react * snare * flash_dose, react * hat * spark_dose, float(int(state.get("hits", 0)) % 997)))
         self._set(sp, "u_bg_hue", float(p["bg_hue"]))
         self._set(sp, "u_bg_angle", float(p["bg_angle"]))
         if p["bg_mode"] == "pattern" and p["bg_palette"] == "stochastique":

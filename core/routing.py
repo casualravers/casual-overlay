@@ -37,6 +37,9 @@ ROUTES: tuple[Route, ...] = (
     Route("bg_flash", "fond", "bg", "Flash du motif", "vec"),
     Route("bg_scroll", "fond", "bg", "Defilement et damier", "vec"),
     Route("bg_sparkle", "fond", "bg", "Scintillement du motif", "vec"),
+    Route("bg_zoom", "fond", "bg", "Zoom", "vec"),                          # reactions du fond genere (#499) : chacune a son curseur (meme nom que la ligne) et sa source
+    Route("bg_contrast", "fond", "bg", "Contrast", "vec", "snare"),
+    Route("bg_edge", "fond", "bg", "Edge light", "vec", "hats"),
     Route("lg_wobble", "logo", "logo", ui_name("fx.wobble"), "fx"),
     Route("lg_ripple", "logo", "logo", ui_name("fx.ripple"), "fx"),
     Route("lg_glitch", "logo", "logo", "Glitch", "fx"),
@@ -68,7 +71,7 @@ FX_LINES = {r.id: (r.layer, al.EFFECTS.index(r.id[3:])) for r in ROUTES if r.kin
 # Composante(s) du vecteur (0 basses, 1 aigus, 2 kick) que LIT chaque ligne (shader post.frag et engine/render.py). La teinte n'y est pas :
 # elle lit le rapport aigus / graves. L'onde de choc ne lit aucun niveau (amplitude fixe) : seulement l'instant de la derniere attaque
 # (4e composante), qu'une source continue (mediums, aigus...) ne donne pas ; rien a completer (`()`). Voir `_fit`.
-READS = {"bg_wobble": (0,), "bg_ripple": (), "lg_ripple": (), "bg_glitch": (2,), "bg_chroma": (2,), "bg_flash": (2,), "bg_scroll": (0,), "bg_sparkle": (1,),
+READS = {"bg_wobble": (0,), "bg_ripple": (), "lg_ripple": (), "bg_glitch": (2,), "bg_chroma": (2,), "bg_flash": (2,), "bg_scroll": (0,), "bg_sparkle": (1,), "bg_zoom": (2,), "bg_contrast": (2,), "bg_edge": (2,),
          "lg_wobble": (0,), "lg_glitch": (2,), "lg_chroma": (2,), "lg_pulse": (2,), "lg_jitter": (1,), "lg_glow": (0,),
          "lg_holo": (0,), "lg_melt": (0,), "lg_cells": (0,), "breath": (0,),
          **{f"lg_holo_{n}": (0,) for n in ("intensity", "reach", "warp", "dust", "speed", "wobble")}}
@@ -84,6 +87,9 @@ def provides(source: str) -> frozenset:
         vec = al.layer_levels(_PROBE, source)
         got = _PROVIDES[source] = frozenset(c for c in range(3) if vec[c] > 0.0)
     return got
+
+
+LEVEL_LINES = ("bg_zoom", "bg_contrast", "bg_edge")      # lignes pour qui « Bass » choisi a la main = le NIVEAU des basses (son vecteur porte aussi le kick, qui a sa propre source)
 
 
 def _fit(rid: str, source: str, vec: tuple) -> tuple:
@@ -257,6 +263,22 @@ def migrate_halo_reactions(values: dict) -> dict:
     return values
 
 
+def migrate_bg_reactions(values: dict) -> dict:
+    """Copie de `values` ou une scene d'avant les curseurs Zoom et Contrast (#499) garde son image. Le zoom suivait la ligne « Flash du motif » : il en reprend la source, le
+    dosage et le Noise. Le contraste suivait la snare, au dosage du flash, et seulement si le fond ecoutait tout, auto, la snare ou les frappes : sinon sa ligne vaut « Rien ».
+    Une cle neuve deja presente prime (rejouable)."""
+    out = dict(values)
+    for key_of in (source_key, dose_key, noise_key):
+        if key_of("bg_flash") in values:
+            old = values[key_of("bg_flash")]
+            out.setdefault(key_of("bg_zoom"), "kick" if key_of is source_key and old == "basses" else old)      # le flash sur « Bass » suivait le kick (LEVEL_LINES)
+    if dose_key("bg_flash") in values:
+        out.setdefault(dose_key("bg_contrast"), values[dose_key("bg_flash")])
+    if values.get(source_key("bg_flash")) == NONE or values.get("src_bg", "auto") not in ("auto", "tout", "snare", "frappes"):
+        out.setdefault(source_key("bg_contrast"), NONE)
+    return out
+
+
 def routed_ids(params: dict) -> list[str]:
     """Les lignes modifiees, dans l'ordre de la table."""
     return [r.id for r in routable() if not is_default(params, r.id)]
@@ -324,10 +346,24 @@ def _pos(params: dict, *keys: str) -> bool:
 
 
 FX_ON_INDEX = {"wobble": 0, "ripple": 1, "chroma": 2, "glitch": 3}      # ordre des interrupteurs fx_on / fxl_on (different de EFFECTS)
-VEC_GATES = {"bg_flash": ("bg_react",), "bg_scroll": ("bg_react",), "bg_sparkle": ("bg_react",), "lg_jitter": ("logo_jitter",),
+VEC_GATES = {"bg_flash": ("bg_react",), "bg_scroll": ("bg_react",), "bg_sparkle": ("bg_react",), "bg_zoom": ("bg_react", "bg_zoom"),
+             "bg_contrast": ("bg_react", "bg_contrast"), "bg_edge": ("bg_react", "bg_edge"), "lg_jitter": ("logo_jitter",),
              "lg_glow": ("logo_glow",), "lg_holo": ("holo_on", "holo_react"), "lg_melt": ("melt_on", "melt_react"),
              "lg_cells": ("cell_on", "cell_react"), "breath": ("breath_pulse",), "hue": ("hue_spectrum",),
              **{f"lg_holo_{n}": ("holo_on", f"holo_{n}") for n in ("intensity", "reach", "warp", "dust", "speed", "wobble")}}     # grisee si son reglage vaut 0 (#259)
+
+
+def bg_reaction_applies(params: dict, rid: str) -> bool:
+    """Le fond genere choisi a-t-il cette reaction (#499) ? Edge light : Coral seulement. Scintillement : les points du Noise field. Zoom et Contrast : tous, sauf la mire
+    « Fixed checker » (copie exacte du banc de test)."""
+    palette = params.get("bg_palette")
+    if rid == "bg_edge":
+        return palette == "labyrinthe"
+    if rid == "bg_sparkle":
+        return palette == "stochastique"
+    if rid in ("bg_zoom", "bg_contrast"):
+        return not (palette == "test" or (palette == "damier" and params.get("bg_checker_style") == "fixed"))
+    return True
 
 
 def line_enabled(params: dict, rid: str) -> bool:
@@ -346,7 +382,7 @@ def line_enabled(params: dict, rid: str) -> bool:
     if rid in ("lg_jitter", "lg_glow"):
         return _on(params, "fx_on", 4) and _pos(params, *VEC_GATES[rid])
     if r.zone == "fond":                                    # flash, defilement, scintillement : seulement avec le motif genere (pas la video)
-        return params.get("bg_mode") == "pattern" and _pos(params, *VEC_GATES[rid])
+        return params.get("bg_mode") == "pattern" and _pos(params, *VEC_GATES[rid]) and bg_reaction_applies(params, rid)
     return _pos(params, *VEC_GATES[rid])
 
 
@@ -471,7 +507,10 @@ class RouteBank:
         mixer = self._mix.setdefault(rid, al.SourceMixer())
         filt = self._filt.setdefault(rid, al.LayerFilter())
         raw = mixer.levels(now, state, resolved, layer, src == "auto")
-        out = _scaled(_fit(rid, resolved, filt.step(now, raw, lag, smooth)), dose)
+        fitted = _fit(rid, resolved, filt.step(now, raw, lag, smooth))
+        if rid in LEVEL_LINES and src == "basses":
+            fitted = (fitted[0], fitted[1], fitted[0], fitted[3])
+        out = _scaled(fitted, dose)
         self._info[rid] = (resolved, max(out[0], out[1], out[2]))
         return out
 

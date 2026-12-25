@@ -231,17 +231,6 @@ def kick_push(vec: tuple) -> tuple:
     return vec if vec[2] <= 0.0 else (min(vec[0] + KICK_PUSH * vec[2], 1.5), *vec[1:])
 
 
-def detail_levels(state: dict, source: str, auto: bool) -> tuple[float, float]:
-    """(snare, hat) que voit le fond genere (#499) : accent de contraste et grain fin. Le fond en « auto » ou sur « tout » voit les deux (sauf quand la
-    phase le met au repos : « rien »), un fond regle sur un instrument ne voit que lui."""
-    if source == "rien":
-        return 0.0, 0.0
-    whole = auto or source in ("tout", "auto")
-    snare = float(state.get("snare", 0.0)) if whole or source in ("snare", "frappes") else 0.0
-    hat = float(state.get("hat", 0.0)) if whole or source in ("hats", "frappes", "aigus", "air", "presence") else 0.0
-    return snare, hat
-
-
 class GlitchTrigger:
     """Vecteur du glitch : (0, 0, force, tirage). Le glitch part a chaque attaque de sa source, avec sa force, et ses bandes sont retirees A
     L'ATTAQUE (avant : une horloge fixe de 14 Hz et un seuil de 0,85 que la musique n'atteignait presque jamais). Une source continue (aigus, air) n'a pas
