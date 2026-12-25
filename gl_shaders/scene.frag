@@ -31,7 +31,7 @@ uniform vec2  u_bg_phase;      // x = defilement cumule, y = nombre de bascules 
 uniform float u_bg_tile;       // cote d'un carreau en pixels pour 720 px de haut
 uniform float u_bg_checker;    // contraste du damier
 uniform float u_bg_react;      // reaction au kick (flash)
-uniform vec4  u_bg_hit;        // details du morceau (#499, deja multiplies par la reaction) : x = kick (impulsion de forme), y = snare (contraste), z = hat (grain), w = tirage du grain
+uniform vec3  u_bg_hit;        // reactions du fond genere (#499, curseur x source x reaction generale) : x = zoom, y = contraste, z = lisere clair (Coral)
 uniform float u_bg_hue;        // rotation de teinte, 0..1
 uniform float u_bg_angle;      // direction du degrade duo, en degres
 uniform float u_beat;          // enveloppe du kick 1 -> 0
@@ -284,10 +284,13 @@ vec3 stochastic_pattern(vec2 p) {
     return clamp(hue_rotate(clamp(col, 0.0, 1.0), u_bg_hue), 0.0, 1.0);
 }
 
-float rd_layer(vec2 p, float angle, float thr) {
+float rd_value(vec2 p, float angle) {
     float ar = u_res.x / max(u_res.y, 1.0);
     vec2 q = p + u_rd.x * vec2(cos(angle) / ar, sin(angle));     // decalage isotrope a l'ecran
-    float v = texture(u_rd_tex, u_rd_crop.xy + vec2(q.x, 1.0 - q.y) * u_rd_crop.zw).g;     // la grille est 16:9 : un autre cadre la lit rognee (cellules rondes, pas etirees)
+    return texture(u_rd_tex, u_rd_crop.xy + vec2(q.x, 1.0 - q.y) * u_rd_crop.zw).g;     // la grille est 16:9 : un autre cadre la lit rognee (cellules rondes, pas etirees)
+}
+
+float rd_cover(float v, float thr) {
     // bord net sans crenelage (V varie vite pres du seuil) ; jamais plus fin qu'un pixel d'ecran (fwidth : grille fine sur grand ecran)
     float w = max(max(u_rd.y * 4.0, 0.02), 0.7 * fwidth(v));
     return smoothstep(thr - w, thr + w, v);
@@ -297,9 +300,12 @@ vec3 labyrinth_pattern(vec2 p) {
     // u_rd.z = ecart des seuils (bg_rd_layers) : couche 1 (dessous) epaisse, couche 3 (dessus) fine = liseres emboites visibles meme
     // sans ecart ; a 0 les trois seuils valent 0,25 (rendu d'origine).
     vec3 col = u_rd_ground;
-    col = mix(col, u_rd_c1, rd_layer(p, 1.5707963, max(0.25 - u_rd.z, 0.05)));
-    col = mix(col, u_rd_c2, rd_layer(p, 3.6651914, 0.25));
-    col = mix(col, u_rd_c3, rd_layer(p, 5.7595865, 0.25 + u_rd.z));
+    float top = rd_value(p, 5.7595865), thr = 0.25 + u_rd.z;
+    col = mix(col, u_rd_c1, rd_cover(rd_value(p, 1.5707963), max(0.25 - u_rd.z, 0.05)));
+    col = mix(col, u_rd_c2, rd_cover(rd_value(p, 3.6651914), 0.25));
+    col = mix(col, u_rd_c3, rd_cover(top, thr));
+    // Edge light (#499) : lisere clair au bord interieur de la couche du dessus ; le fond et l'interieur des lignes ne changent pas
+    if (u_bg_hit.z > 0.001) col = mix(col, vec3(1.0), clamp(1.6 * u_bg_hit.z * rd_cover(top, thr) * (1.0 - smoothstep(thr, thr + 0.06, top)), 0.0, 0.9));
     return clamp(hue_rotate(clamp(col, 0.0, 1.0), u_bg_hue), 0.0, 1.0);
 }
 
@@ -334,18 +340,13 @@ vec3 background_base(vec2 p) {
     return clamp(base, 0.0, 1.0);
 }
 
-// Details du morceau (#499), sur toutes les palettes sauf "test" (copie exacte du banc). Le grain est de moyenne nulle : la luminosite de
-// l'ecran ne bouge pas a chaque hat (photosensibilite, #91).
+// Reactions du fond genere (#499) : zoom et contraste, sur toutes les palettes sauf "test" (copie exacte du banc). Jamais de grain : il pixelisait les fonds unis.
 vec3 background_pattern(vec2 p) {
     if (u_bg_palette > 1.5 && u_bg_palette < 2.5) {
         return background_base(p);
     }
     vec3 col = background_base(0.5 + (p - 0.5) * (1.0 - 0.035 * min(u_bg_hit.x, 2.0)));
     col = clamp(col + (col - 0.5) * 0.6 * min(u_bg_hit.y, 2.0), 0.0, 1.0);
-    if (u_bg_hit.z > 0.01) {
-        vec2 g = floor(p * u_res * 240.0 / u_res.y);              // grains de 3 px pour 720 px de haut
-        col = clamp(col + (sto_hash(g + u_bg_hit.w * 3.7) - 0.5) * 0.24 * min(u_bg_hit.z, 1.5), 0.0, 1.0);
-    }
     return col;
 }
 

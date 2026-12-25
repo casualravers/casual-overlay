@@ -856,7 +856,8 @@ def check_gui() -> None:
                                   all(str(root.nametowidget(p.cget("menu")).entrycget(0, "variable")) == str(ru.vars(rid)[0])
                                       for rid in fx_ids for p in ru.pills[rid]),
                                   all(len(ru.pills.get(rid, [])) == 2 for rid in ("lg_pulse", "lg_jitter", "lg_glow", "lg_holo", "lg_melt", "lg_cells"))
-                                  and all(len(ru.pills.get(rid, [])) == 1 for rid in ("bg_flash", "bg_scroll", "bg_sparkle", "breath", "hue")))
+                                  and all(len(ru.pills.get(rid, [])) == 1 for rid in ("bg_flash", "bg_scroll", "bg_sparkle", "breath", "hue"))
+                                  and all(len(ru.pills.get(rid, [])) == 2 for rid in ("bg_zoom", "bg_contrast", "bg_edge")))
             # #343 : « EFFETS SUR LE FOND » et « EFFETS SUR LE LOGO » : deux titres, deux couleurs de repere differentes
             import theme as _th343
             def _all343(w):
@@ -5976,13 +5977,41 @@ def check_effets_nets() -> None:
     check(use.get("hats") == {"glitch"} and use.get("snare") == {"chroma"} and use.get("kick") == {"ripple"}, "auto: en groove, kick, snare et hat pilotent chacun un effet different", str(use))
 
 
+def check_fond_reactions_pure() -> None:
+    """Reactions du fond genere (#499) : Zoom, Contrast, Edge light ; un curseur et une ligne de routage chacune ; conversion des reglages d'avant."""
+    print("Reactions du fond genere : curseurs, routage, conversion (#499)")
+    from core import automation as au, params_schema as ps, routing as rt
+    from core.params import DEFAULT_PARAMS as d, coerce_params
+    keys = ("bg_zoom", "bg_contrast", "bg_edge")
+    check([d[k] for k in keys] == [1.0, 1.0, 0.0] and all(ps.BY_KEY[k].scope == "bg" and (ps.BY_KEY[k].lo, ps.BY_KEY[k].hi) == (0.0, 2.0) for k in keys),
+          "fond: Zoom et Contrast gardent le rendu d'avant, Edge light est coupe ; reglages du fond, 0 a 2")
+    check([rt.BY_ID[k].default for k in keys] == ["herite", "snare", "hats"] and all(rt.READS[k] == (2,) and rt.BY_ID[k].kind == "vec" and rt.BY_ID[k].zone == "fond" for k in keys),
+          "fond: chaque reaction a sa ligne de routage")
+    check(all(k in au.AUTOMATION_SPECS and not au.AUTOMATION_SPECS[k][5] for k in keys), "fond: une automation par reaction, coupee par defaut")
+    pat = dict(d, bg_mode="pattern", bg_edge=1.0)
+    lab, dots, fixed = dict(pat, bg_palette="labyrinthe"), dict(pat, bg_palette="stochastique"), dict(pat, bg_palette="damier", bg_checker_style="fixed")
+    on = lambda p: [rt.line_enabled(p, k) for k in (*keys, "bg_sparkle")]
+    check(on(lab) == [True, True, True, False] and on(dots) == [True, True, False, True] and on(fixed) == [False] * 4 and on(dict(pat, bg_palette="damier", bg_checker_style="duo")) == [True, True, False, False]
+          and on(dict(lab, bg_mode="live")) == [False] * 4 and on(dict(lab, bg_zoom=0.0, bg_edge=0.0)) == [False, True, False, False] and on(dict(lab, bg_react=0.0)) == [False] * 4,
+          "fond: une ligne sans effet est grisee (lisere : Coral seulement ; scintillement : points du Noise field)", f"{on(lab)} {on(dots)} {on(fixed)}")
+    # conversion : meme image qu'avant pour une scene sans les nouvelles cles
+    old = {"src_bg": "auto", "rt_bg_flash": "basses", "rg_bg_flash": 1.5, "rn_bg_flash": "b"}
+    keep = dict(old)
+    got = coerce_params(old)
+    check([got[k + "bg_zoom"] for k in ("rt_", "rg_", "rn_")] == ["kick", 1.5, "b"] and coerce_params({"rt_bg_flash": "pouls"})["rt_bg_zoom"] == "pouls" and [got[k + "bg_contrast"] for k in ("rt_", "rg_", "rn_")] == ["snare", 1.5, "none"] and old == keep,
+          "conversion: Zoom reprend la ligne du flash, Contrast son dosage ; l'appelant n'est pas modifie")
+    src = {s: coerce_params({"src_bg": s})["rt_bg_contrast"] for s in ("auto", "tout", "snare", "frappes", "kick", "hats", "basses", "rien")}
+    check([s for s, v in src.items() if v == "snare"] == ["auto", "tout", "snare", "frappes"] and set(src.values()) == {"snare", "rien"},
+          "conversion: Contrast reste coupe la ou la snare n'agissait pas (fond regle sur un autre instrument)", str(src))
+    check(coerce_params({"rt_bg_flash": "rien"})["rt_bg_contrast"] == "rien" and coerce_params({"rt_bg_flash": "rien"})["rt_bg_zoom"] == "rien" and coerce_params({"rg_bg_flash": 0.0})["rg_bg_contrast"] == 0.0,
+          "conversion: un flash coupe coupait aussi le contraste")
+    check(coerce_params(got) == got and coerce_params({**old, "rt_bg_zoom": "kick", "rg_bg_contrast": 0.5})["rt_bg_zoom"] == "kick"
+          and coerce_params({**got, "src_bg": "kick"})["rt_bg_contrast"] == "snare" and coerce_params({}) == coerce_params(d), "conversion: rejouable, une cle neuve prime")
+
+
 def check_fond_details() -> None:
-    """#499 : sur chaque palette du fond genere, le kick, la snare et le hat changent l'image chacun a sa facon, puis elle revient."""
-    print("Details du morceau dans le fond genere")
-    from core import audio_layers as al
-    st = {"snare": 0.6, "hat": 0.4}
-    check(al.detail_levels(st, "tout", False) == (0.6, 0.4) and al.detail_levels(st, "basses", True) == (0.6, 0.4) and al.detail_levels(st, "rien", True) == (0.0, 0.0)
-          and al.detail_levels(st, "kick", False) == (0.0, 0.0) and al.detail_levels(st, "hats", False) == (0.0, 0.4), "fond: il voit la snare et les hats selon sa source")
+    """#499 : sur chaque fond genere, Zoom, Contrast et Edge light changent l'image avec la source choisie, se coupent, et n'ajoutent aucun grain."""
+    print("Reactions du fond genere (rendu, #499)")
     try:
         ctx = gl.moderngl.create_standalone_context()
     except Exception as exc:
@@ -5990,28 +6019,53 @@ def check_fond_details() -> None:
         return
     size = (320, 180)
     fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
-    calm = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
-    for name, extra in (("classic", dict(bg_palette="classic")), ("duo", dict(bg_palette="duo")), ("stochastique", dict(bg_palette="stochastique")), ("labyrinthe", dict(bg_palette="labyrinthe"))):
+    calm = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0, "snare": 0.0, "hat": 0.0, "hit": 0.0,
+            "since_snare": 9.0, "since_hat": 9.0, "since_hit": 9.0, "hits": 0}
+    snare, hat = dict(snare=1.0, hit=1.0, since_snare=0.0, since_hit=0.0, hits=1), dict(hat=1.0, hit=1.0, since_hat=0.0, since_hit=0.0, hits=1)
+    kick = dict(beat=1.0, since_beat=0.0)
+    for name, extra in (("classic", dict(bg_palette="classic")), ("duo", dict(bg_palette="duo")), ("stochastique", dict(bg_palette="stochastique")),
+                        ("labyrinthe", dict(bg_palette="labyrinthe", bg_rd_ground="#000000"))):
         r = gl.Renderer(ctx, size, None)
-        p = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", fx_on=[0, 0, 0, 0, 0], bg_react=1.0, bg_speed=0.0, bg_flip=0.0, holo_on=0.0, tempo_master=0.0, **extra)
+        p = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", fx_on=[0, 0, 0, 0, 0], bg_react=1.0, bg_speed=0.0, bg_flip=0.0, holo_on=0.0, tempo_master=0.0, src_bg="tout",
+                 rt_bg_sparkle="rien", rt_bg_flash="rien", rt_bg_scroll="rien", **extra)
 
-        def shot(**kw):
-            r.draw(fbo, size, dict(calm, **kw), p, 1.0)
+        def shot(sound=None, t=1.0, **kw):
+            r.draw(fbo, size, dict(calm, **(sound or {})), dict(p, **kw), t)
             return read_target(ctx, fbo, size).astype(int)[:, :, :3]
-        shot()
-        ref = shot()
-        img = {k: shot(**v) for k, v in (("kick", dict(beat=1.0, since_beat=0.0)), ("snare", dict(snare=1.0)), ("hat", dict(hat=1.0, hits=1)))}
-        for _ in range(40 if name == "labyrinthe" else 1):
-            back = shot()
-        moved = {k: float(np.abs(v - ref).mean()) for k, v in img.items()}
-        check(min(moved.values()) > 0.5 and float(np.abs(back - ref).mean()) < 0.3, f"fond {name}: kick, snare et hat changent l'image, puis elle revient",
-              f"{ {k: round(v, 2) for k, v in moved.items()} } retour {float(np.abs(back - ref).mean()):.2f}")
-        check(abs(float(img["hat"].mean() - ref.mean())) < 6.0, f"fond {name}: le grain d'un hat ne fait pas clignoter l'ecran", f"{float(img['hat'].mean() - ref.mean()):.2f}")
-        p["bg_react"] = 0.0
-        zero = shot()
-        loud, again = shot(beat=1.0, since_beat=0.0, snare=1.0, hat=1.0, hits=2), shot()
-        by_sound, alone = int(np.abs(loud - zero).max()), int(np.abs(again - zero).max())      # temoin sans son : le rendu logiciel de la CI peut varier seul
-        check(by_sound <= min(alone, 3), f"fond {name}: reaction a 0, le son ne change rien", f"ecart max avec son {by_sound}, temoin sans son {alone}")
+        for _ in range(3):
+            shot()
+        ref, again = shot(), shot()
+        gap = lambda a: float(np.abs(a - ref).mean())
+        moved = {"zoom au kick": gap(shot(kick)), "contraste a la snare": gap(shot(snare))}
+        check(min(moved.values()) > 0.5 and gap(shot()) < 0.3, f"fond {name}: Zoom et Contrast changent l'image, puis elle revient", str({k: round(v, 2) for k, v in moved.items()}))
+        free = {"zoom": gap(shot(snare, rt_bg_zoom="snare", bg_contrast=0.0)), "contraste": gap(shot(kick, rt_bg_contrast="kick", bg_zoom=0.0)),
+                "contraste aux basses": gap(shot(dict(bass=1.0), rt_bg_contrast="basses", bg_zoom=0.0)), }
+        r.noise.since = 0.02                                                 # un coup de Noise A vient de partir
+        free["noise"] = gap(shot(rn_bg_contrast="a", noise_amount=1.0, bg_zoom=0.0))
+        check(min(free.values()) > 0.5, f"fond {name}: chaque reaction suit la source choisie, pas un instrument fixe", str({k: round(v, 2) for k, v in free.items()}))
+        noisy = max(int(np.abs(again - ref).max()), 3)                       # temoin : le rendu logiciel de la CI peut varier seul
+        off = [int(np.abs(shot(s, bg_zoom=0.0, bg_contrast=0.0) - ref).max()) for s in (kick, snare, hat)]
+        check(max(off) <= noisy, f"fond {name}: curseurs a 0, aucun son ne change l'image ; plus de grain aux hats", str(off))
+        zero = int(np.abs(shot({**kick, **snare, **hat}, bg_react=0.0, bg_edge=2.0) - ref).max())
+        check(zero <= noisy, f"fond {name}: reaction a l'audio a 0, rien ne reagit", str(zero))
+        lit = shot(hat, bg_zoom=0.0, bg_contrast=0.0, bg_edge=1.0)
+        if name == "labyrinthe":
+            for n in range(300):                                             # le motif pousse
+                shot(t=1.0 + n / 30)
+            last = dict(t=1.0 + 299 / 30)
+            ref = shot(**last)
+            lit = shot(hat, **last, bg_zoom=0.0, bg_contrast=0.0, bg_edge=1.0)
+            black = ref.max(axis=2) <= 2
+            for _ in range(2):                                               # a deux pixels des lignes : le bord lisse d'une ligne deborde d'un pixel
+                black = black & np.roll(black, 1, 0) & np.roll(black, -1, 0) & np.roll(black, 1, 1) & np.roll(black, -1, 1)
+            grow = (lit - ref).max(axis=2)
+            check(0.05 < float(black.mean()) < 0.9 and int(lit[black].max()) <= 3, "Coral: le fond noir reste uni sous Edge light", f"noir {black.mean():.2f}, max {int(lit[black].max())}")
+            check(int(grow.max()) > 80 and 0.005 < float((grow > 40).mean()) < 0.35 and int((lit - ref).min()) >= -6, "Coral: Edge light allume un fin bord clair sur les lignes",
+                  f"max {int(grow.max())}, {float((grow > 40).mean()):.3f} de l'image")
+            by_kick = shot(kick, **last, bg_zoom=0.0, bg_contrast=0.0, bg_edge=1.0, rt_bg_edge="kick")
+            check(int((by_kick - ref).max()) > 80, "Coral: Edge light suit la source choisie", str(int((by_kick - ref).max())))
+        else:
+            check(int(np.abs(lit - ref).max()) <= noisy, f"fond {name}: Edge light n'agit que sur Coral")
 
 
 def check_analyse_processus() -> None:
@@ -9872,7 +9926,8 @@ def check_noise() -> None:
     # #405 : les lignes hors shader recoivent aussi le Noise, chacune seule, sans aucun son. On compare les valeurs envoyees aux shaders (le contour lumineux n'est
     # pas reproductible au pixel d'un rendu a l'autre).
     looks = {"bg_flash": dict(bg_mode="pattern", bg_palette="stochastique"), "bg_scroll": dict(bg_mode="pattern", bg_palette="stochastique"),
-             "bg_sparkle": dict(bg_mode="pattern", bg_palette="damier"), "lg_glow": dict(logo_glow=1.0), "lg_jitter": dict(logo_jitter=0.05), "lg_pulse": {},
+             "bg_sparkle": dict(bg_mode="pattern", bg_palette="stochastique"), "bg_zoom": dict(bg_mode="pattern"), "bg_contrast": dict(bg_mode="pattern"),
+             "bg_edge": dict(bg_mode="pattern", bg_palette="labyrinthe", bg_edge=1.0), "lg_glow": dict(logo_glow=1.0), "lg_jitter": dict(logo_jitter=0.05), "lg_pulse": {},
              "lg_holo": dict(holo_on=1.0, holo_react=1.0), "lg_melt": dict(melt_on=1.0, melt_react=1.0, melt_period=1.0), "lg_cells": dict(cell_on=1.0, cell_react=1.0),
              "breath": dict(breath_pulse=1.0), "hue": dict(hue_spectrum=1.0),
              **{f"lg_holo_{n}": dict(holo_on=1.0, **({"holo_wobble": 1.0} if n == "wobble" else {})) for n in rt.HALO_LINES}}
@@ -14213,7 +14268,7 @@ def check_onsets() -> None:
           "kick par couche: la couche a sensibilite haute rattrape des kicks que le kick commun rate", f"bg {len(e2['bg'])} commun {len(b2)}")
 
 
-ROUTE_IDS = ("bg_wobble", "bg_ripple", "bg_glitch", "bg_chroma", "bg_flash", "bg_scroll", "bg_sparkle",
+ROUTE_IDS = ("bg_wobble", "bg_ripple", "bg_glitch", "bg_chroma", "bg_flash", "bg_scroll", "bg_sparkle", "bg_zoom", "bg_contrast", "bg_edge",
              "lg_wobble", "lg_ripple", "lg_glitch", "lg_chroma", "lg_pulse", "lg_jitter", "lg_glow", "lg_holo",
              "lg_holo_intensity", "lg_holo_reach", "lg_holo_warp", "lg_holo_dust", "lg_holo_speed", "lg_holo_wobble", "lg_melt", "lg_cells",
              "breath", "hue", "strobe", "foudre", "noise", "noise_b")
@@ -14381,9 +14436,9 @@ def check_routage() -> None:
           "routage (#259): plus de reglage « reaction » par reglage du halo : source et dosage de sa ligne (la pastille) font foi")
     # defaut propre a chaque ligne (#259) : « Rien » pour les lignes du halo (aucune reaction tant qu'on n'a pas choisi), « herite » pour les autres
     halo_ids = ["lg_holo_" + n for n in hn]
-    check(all(rt.BY_ID[i].default == "rien" for i in halo_ids) and all(r.default == rt.INHERIT for r in rt.ROUTES if r.id not in halo_ids)
+    check(all(rt.BY_ID[i].default == "rien" for i in halo_ids) and all(r.default == {"bg_contrast": "snare", "bg_edge": "hats"}.get(r.id, rt.INHERIT) for r in rt.ROUTES if r.id not in halo_ids)
           and all(spec["rt_" + i].default == "rien" for i in halo_ids) and spec["rt_lg_holo"].default == rt.INHERIT and spec["rt_bg_wobble"].default == rt.INHERIT,
-          "routage (#259): defaut « Rien » pour les six lignes du halo, « herite » pour toutes les autres (table des reglages comprise)")
+          "routage (#259): defaut « Rien » pour les six lignes du halo, « herite » pour les autres, sauf Contrast (snare) et Edge light (hats)")
     check(rt.route_of({}, "lg_holo_dust") == ("rien", 1.0) and rt.is_default({}, "lg_holo_dust") and rt.is_default({}) and rt.routed_ids({}) == []
           and rt.route_of({"rt_lg_holo_dust": "zzz"}, "lg_holo_dust") == ("rien", 1.0) and rt.route_of({}, "bg_wobble") == (rt.INHERIT, 1.0),
           "routage (#259): une ligne absente ou invalide prend SON defaut (« Rien » pour le halo, « herite » ailleurs)")
@@ -14746,7 +14801,7 @@ def check_routage_automap_gui() -> None:
         back = {rt.source_key(r.id): params[rt.source_key(r.id)] for r in lines}
         check(back == want, "Auto map gui: Undo revient a la carte d'avant le dernier tirage", "")
         ui.undo_button.invoke()
-        check(all(params[rt.source_key(r.id)] == rt.INHERIT for r in lines) and str(ui.undo_button.cget("state")) == "disabled",
+        check(all(params[rt.source_key(r.id)] == r.default for r in lines) and str(ui.undo_button.cget("state")) == "disabled",
               "Auto map gui: second Undo = reglages d'origine, Undo grise quand l'historique est vide", "")
         for s in range(12):
             ui.seed_var.set(str(100 + s))
@@ -15720,7 +15775,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 163 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398) + 6 macros (#86), coupees par defaut
+    check(len(specs) == 166 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398) + 6 macros (#86), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -15816,7 +15871,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 163, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 166, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -24785,7 +24840,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -24800,7 +24855,7 @@ SUITE = (
     "check_native_modes", "check_live_mode", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -25632,6 +25687,7 @@ def check_routage_complet_pure() -> None:
         p = dict(DEFAULT_PARAMS)
         p.update(bg_mode="pattern", fx_link=0.0, fx_on=[1] * 5, fxl_on=[1] * 4, logo_pulse=1.0, logo_jitter=1.0, logo_glow=1.0, bg_react=1.0, holo_on=1.0, holo_react=1.0,
                  melt_on=1.0, melt_react=1.0, cell_on=1.0, cell_react=1.0, breath_pulse=1.0, hue_spectrum=1.0, **{f"holo_{n}": 1.0 for n in rt.HALO_LINES})
+        p.update(bg_edge=1.0, bg_palette="stochastique" if r.id == "bg_sparkle" else "labyrinthe")      # deux lignes n'agissent que sur un fond (#499)
         if not rt.line_enabled(p, r.id):
             on_off.append((r.id, "allumee mais grisee"))
         off = dict(p)

@@ -28,11 +28,15 @@ moins de 0,5 s de la fin = du debut ; oublie depuis 1 h (`EXPIRE_S`) = du debut 
 
 ### Fond genere (`--background pattern`, touche B) ; affiche « Generative » dans l'interface (#459 : `ui.generated_bg`, icone `generative` dans `gui/icons.py` et `skin.ICON_TOGGLES`)
 
-**Details du morceau (#499 ; `background_pattern` dans `scene.frag`, `core.audio_layers.detail_levels`)** : sur les palettes classic, duo, stochastique et labyrinthe, le kick donne une impulsion de forme
-(zoom de 3,5 % a la LECTURE : la croissance du labyrinthe ne change pas), la snare un accent de contraste, le hat un grain fin de moyenne nulle (la luminosite ne clignote pas, #91), le tout x `bg_react`.
-La palette test, copie exacte du banc, n'y a pas droit. Le fond en « auto » ou sur « All » voit la snare et les hats ; regle sur un instrument, il ne voit que lui ; au repos (« rien »), rien.
-Lignes de routage reutilisees : `bg_flash` (kick ; coupee, elle coupe aussi la snare) et `bg_sparkle` (grain). `bg_react` par defaut : 0,5 (les scenes enregistrees gardent leur valeur, 0 reste 0).
-Halo, fonte et cellules lisent les memes enveloppes rapides par leurs lignes `lg_*`, sans reglage de plus. Test : `check_fond_details`. **Non verifie** : le projecteur.
+**Reactions du fond genere (#499 ; `background_pattern` et `labyrinth_pattern` dans `scene.frag`, uniform `u_bg_hit`)** : trois effets, chacun avec son curseur (bloc Generative, 0 = coupe, 0 a 2) et
+sa ligne de routage (pastille a cote du curseur : n'importe quelle source, dosage, Noise A ou B). **Zoom** (`bg_zoom`, 3,5 % a 1, a la LECTURE : la croissance de Coral ne change pas ; source de depart :
+celle du fond), **Contrast** (`bg_contrast` ; source de depart : snare), **Edge light** (`bg_edge`, Coral seulement : lisere clair au bord interieur de la couche du dessus ; source de depart : hats ;
+**coupe par defaut**). Tous x `bg_react`, le reglage general (0,5 par defaut ; 0 = rien ne reagit). La mire « Fixed checker », copie exacte du banc, n'en a aucun. Regle : une reaction se voit dans
+l'interface, se dose, se coupe, et n'est jamais attachee a un instrument.
+**Piege, le grain retire** : une premiere version ajoutait aux hats un grain de carres de 3 px sur toute l'image ; il pixelisait les fonds unis (sur du noir, 35 % des pixels s'allumaient). Pas de grain ajoute.
+**Scenes d'avant** : `routing.migrate_bg_reactions` donne a Zoom la ligne « Flash du motif » (source, dosage, Noise) et a Contrast son dosage, ou « Rien » si le fond ecoute un instrument autre que la snare :
+meme image, grain en moins. `bg_sparkle` ne fait plus que scintiller les points du Noise field (grisee ailleurs). Tests : `check_fond_reactions_pure`, `check_fond_details`. **Non verifie** : le projecteur.
+Halo, fonte et cellules lisent les memes enveloppes rapides par leurs lignes `lg_*`, sans reglage de plus.
 
 Second mode de fond, a cote du spectre ffmpeg (`bg_mode` = `live` | `pattern` | `video`) : le motif
 du banc de test (degrades qui defilent + damier qui bascule), calcule **dans `scene.frag`**
