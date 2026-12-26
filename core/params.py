@@ -10,6 +10,7 @@ from pathlib import Path
 
 from core import halo_types, params_schema
 from core.automation import AUTOMATION_SPECS, MASTER_AUTOMATION_KEYS, merge_automation, set_param
+from core.filememory import FileMemory, private_copy
 from core.routing import migrate_bg_reactions, migrate_halo_reactions, migrate_noise_fx
 
 ROOT_DIR = Path(__file__).resolve().parent.parent       # dossier du programme (asset/, gl_shaders/...)
@@ -176,15 +177,13 @@ class PresetBook:
         return Path(self._path_getter())
 
     def _read(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        """Contenu du fichier, en copie privee ; relu seulement s'il a change (`core/filememory.py`, #525)."""
+        return private_copy(self._memory.entry(self.path)[2])
 
     def _write(self, data: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        self._memory.write(self.path, json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True))
+
+    _memory = FileMemory(lambda raw: raw if isinstance(raw, dict) else {})
 
     def load_user(self) -> dict[str, dict]:
         return {k: v for k, v in self._read().items() if not k.startswith("_") and isinstance(v, dict)}

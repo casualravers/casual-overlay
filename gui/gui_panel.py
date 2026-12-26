@@ -191,12 +191,19 @@ def install(c):
         refresh_scene_bar()
         return True
 
+    def end_keep_edit() -> None:
+        """Ferme le champ « Garder » ouvert (nom refuse ou Echap) : seule sa ligne est refaite."""
+        for i, refs in panel_state["rows"].items():
+            if "keep_entry" in refs and i < len(panel_state["stamps"]):
+                panel_state["stamps"][i] = None
+        refresh_scene_panel()
+
     def keep_now(name: str, new_name: str | None = None) -> str | None:
         """Garde une scene provisoire (tiree au hasard), eventuellement renommee. Rend son nom final (None : refus)."""
         final = scene_book.keep_scene(name, new_name)
         if final is None:
             scene_msg.set("Nom de scene vide ou deja pris : la scene reste provisoire")
-            refresh_scene_panel(force=True)
+            end_keep_edit()
             return None
         if getattr(s, "active_scene", None) == name:
             s.active_scene = final
@@ -218,7 +225,7 @@ def install(c):
         ent.focus_set()
         ent.select_range(0, "end")
         ent.bind("<Return>", lambda e: keep_now(name, var.get()))
-        ent.bind("<Escape>", lambda e: refresh_scene_panel(force=True))
+        ent.bind("<Escape>", lambda e: end_keep_edit())
         refs["keep_entry"] = ent
 
     def drop_temp(ask: bool = True) -> int:
@@ -818,7 +825,7 @@ def install(c):
         """Une ligne du panneau ; rend ses references (`frame`, `num`, `name`, `dur`, `cards`, `active`) pour la repeindre sur place."""
         bg = row_bg(active)
         i = row["index"]
-        refs: dict = {"index": i, "cards": [], "active": active}
+        refs: dict = {"index": i, "cards": [], "active": active, "waiting": []}
         fr = tk.Frame(parent, bg=bg)
         fr.pack(fill="x", pady=1, padx=2)
         refs["frame"] = fr
@@ -875,6 +882,8 @@ def install(c):
                     inner, text="T" if shown.get("logo_source") == "text" else "\u25a0", width=5, bg=a2w.GUI_BG, fg=a2w.GUI_MUTED_FG)
                 thumb.image = photo
                 thumb.pack(side="left")
+                if photo is None:
+                    refs["waiting"].append((thumb, dict(shown)))        # sa vignette se calcule dans un fil : posee sur place quand elle est prete
                 label = scenes.media_label(shown) + ("  (introuvable)" if missing else "")
                 tk.Label(inner, text=label if len(label) <= 22 else label[:21] + ".", anchor="w", bg=cbg,
                          fg="#ff8a8a" if missing else (a2w.GUI_FG if own else a2w.GUI_MUTED_FG)).pack(side="left", padx=4)
@@ -933,6 +942,52 @@ def install(c):
         grab.bind("<B1-Motion>", lambda e, k=i: row_drag_move(k, e.y_root))
         grab.bind("<ButtonRelease-1>", lambda e, k=i: row_drag_end(k, e.y_root))
         return refs
+
+    def fill_thumbs() -> None:
+        """Pose les vignettes devenues pretes dans les lignes deja construites (#525) : chaque vague de vignettes refaisait tout le panneau
+        (cinq constructions a la premiere ouverture d'un vrai set). La carte a une taille fixe : rien ne bouge."""
+        for refs in panel_state["rows"].values():
+            left = []
+            for label, media in refs["waiting"]:
+                photo = thumb_photo(media)
+                try:
+                    if photo is not None:
+                        label.configure(image=photo, text="", width=0, bg=label.master.cget("bg"))
+                        label.image = photo
+                    else:
+                        left.append((label, media))
+                except tk.TclError:
+                    pass                                  # ligne refaite entre-temps
+            refs["waiting"] = left
+
+    def replace_rows(rows: list[dict], stamps: list[int], current: int | None) -> None:
+        """Refait seulement les lignes dont le contenu a change (media, duree, apercu, scene mise a jour...) ; les autres, l'ascenseur et la
+        bibliotheque restent en place. Les lignes pas encore construites (remplissage par lots) prennent les nouvelles valeurs."""
+        old = panel_state["stamps"]
+        todo = panel_state.get("todo")
+        if todo:
+            todo[:] = [rows[r["index"]] for r in todo]
+        for i, row in enumerate(rows):
+            refs = panel_state["rows"].get(i)
+            if refs is None or old[i] == stamps[i]:
+                continue
+            fresh = build_panel_row(panel_state["rows_holder"], row, i == current)
+            fresh["frame"].pack_configure(before=refs["frame"])
+            refs["frame"].destroy()
+            panel_state["rows"][i], panel_state["dur"][i] = fresh, fresh["dur"]
+            skin.apply(fresh["frame"])
+        panel_state["stamps"] = stamps
+
+    def name_width(rows: list[dict]) -> int:
+        from tkinter import font as tkfont
+        face = tkfont.Font(root=root, font=BOLD)
+        longest = max([face.measure(r["name"]) for r in rows] + [0])
+        return max(NAME_MIN, min(NAME_MAX, -(-longest // max(face.measure("0"), 1)) + 2))
+
+    def undo_tip() -> str:
+        label = scene_book.undo_label()
+        return ("Annule la derniere modification du set ou des scenes (ajout, retrait, deplacement, +5, duree...) : Ctrl+Z. "
+                + (f"Prochaine annulation : {label}." if label else "Rien a annuler pour l'instant."))
 
     def row_target(y_root: int) -> int:
         """Rang de la ligne du panneau sous l'ordonnee ecran `y_root` (borne aux lignes existantes)."""
@@ -1251,17 +1306,16 @@ def install(c):
         return (f"{len(played)}/{len(rows)} scenes dans le VJ, boucle ~ "
                 + (f"{loop / 60:.1f} min" if loop >= 90 else f"{loop:.0f} s"))
 
-    ROWS_FIRST, ROWS_BATCH = 10, 4
+    ROWS_FIRST, ROWS_BATCH = 3, 2                          # lignes construites tout de suite, puis par lot (#525 : jamais plus de ~150 ms d'affilee)
 
     def panel_signature(settings: dict) -> str:
-        """Tout ce qui, hors la scene active, change ce que le panneau affiche : s'il est identique, on ne reconstruit rien. L'ORDRE du VJ n'y est pas
+        """Le cadre du panneau : s'il est identique, rien n'est reconstruit et seules les lignes changees sont refaites (`replace_rows`, #525). Ni les
+        vignettes (`fill_thumbs`) ni le dernier tirage du Full Randomizer n'y sont. L'ORDRE du VJ n'y est pas
         (#264) : le libelle « ordre : ... » et le resume sont mis a jour en place (`sync_head`), et passer de / vers Full Randomizer ne fait que
         changer de corps (`show_view` : les lignes des scenes sont cachees et gardees, pas detruites : ~1,2 s)."""
         lock_keys = ("lock_bg", "lock_media", "lock_fx")                  # reglages du Full Randomizer (#265) : seuls les verrous sont dans le panneau
         quiet = {k: (v if k != "random" else {x: v[x] for x in lock_keys if x in v}) for k, v in settings.items() if k != "order"}
-        return json.dumps([quiet, scene_book.stamp(), rnd["info"],
-                           sum(1 for v in getattr(s, "thumb_cache", {}).values() if v != "pending"), dnd["ok"],
-                           scene_book.active_set_name(), scene_book.set_names()], sort_keys=True, default=str)
+        return json.dumps([quiet, dnd["ok"], scene_book.active_set_name(), scene_book.set_names()], sort_keys=True, default=str)
 
     ORDER_TEXT = {"seq": "dans l'ordre", "random": "au hasard", "alea": "Full Randomizer"}
 
@@ -1276,7 +1330,8 @@ def install(c):
         except tk.TclError:
             return
         view = "alea" if settings["order"] == "alea" else "list"
-        if panel_state.get("view") != view and panel_state.get("inner") is not None:
+        drawn = rnd["info"] if view == "alea" else None
+        if (panel_state.get("view") != view or (drawn is not None and panel_state.get("drawn") != drawn)) and panel_state.get("inner") is not None:
             show_view(rows, settings, current)
 
     def show_view(rows: list[dict], settings: dict, current: int | None) -> None:
@@ -1295,7 +1350,7 @@ def install(c):
             rand_holder.grid(row=0, column=0, sticky="nsew")
             build_random_strip(rand_holder, settings)
             skin.apply(rand_holder)
-            panel_state["rand_holder"], panel_state["view"] = rand_holder, "alea"
+            panel_state["rand_holder"], panel_state["view"], panel_state["drawn"] = rand_holder, "alea", rnd["info"]
             return
         if rand_holder is not None:
             rand_holder.destroy()
@@ -1321,7 +1376,7 @@ def install(c):
 
         with STATS.timed("panel.lignes"):
             add_rows(rows[:ROWS_FIRST], False)
-        rest = rows[ROWS_FIRST:]
+        rest = panel_state["todo"] = rows[ROWS_FIRST:]
         panel_state["filling"] = bool(rest)                # l'ecran de chargement attend la fin du remplissage
         if rest:
             gen = panel_state["gen"]
@@ -1342,29 +1397,31 @@ def install(c):
 
     def refresh_scene_panel(force: bool = False) -> None:
         """Construit / met a jour le panneau etendu. Rien n'est reconstruit si seul l'ordre d'affichage actif a change (la ligne
-        active est alors repeinte sur place) ; une reconstruction garde la position de l'ascenseur et rehabille les widgets."""
+        active est alors repeinte sur place) ; une ligne dont le contenu change est refaite seule (#525) ; une reconstruction (autre set, ligne ajoutee
+        ou retiree...) garde la position de l'ascenseur et rehabille les widgets. Reduit, le panneau est CACHE, pas detruit : le rouvrir est immediat."""
         refresh_random_settings()                       # fenetre des reglages du Full Randomizer, si elle est ouverte (#265)
         if not getattr(s, "scenes_expanded", False):
-            for child in scene_panel.winfo_children():
-                child.destroy()
             scene_panel.pack_forget()
-            panel_state["gen"] = panel_state.get("gen", 0) + 1
-            panel_state.update(sig=None, rows={}, cv=None, summary=None, dur={}, inner=None, rows_holder=None, rand_holder=None, view=None, order_btn=None)
             return
         rows = scene_book.rows()
         settings = scene_book.vj()
         current = current_index(rows)
-        sig = panel_signature(settings)
-        if not force and sig == panel_state["sig"] and scene_panel.winfo_children():
+        sig, stamps, name_w = panel_signature(settings), scene_book.stamps(), name_width(rows)
+        if not force and sig == panel_state["sig"] and scene_panel.winfo_children() and len(stamps) == len(panel_state["stamps"]) \
+                and name_w == panel_state["name_w"]:
+            if scene_panel.winfo_manager() != "pack":
+                scene_panel.pack(fill="x")                    # reduit puis rouvert : tout est encore la
+            if stamps != panel_state["stamps"]:
+                replace_rows(rows, stamps, current)
+            fill_thumbs()
+            panel_state["undo_tip"].text = undo_tip()
             sync_head(rows, settings, current)
             for refs in panel_state["rows"].values():
                 restyle_row(refs, refs["index"] == current)
             refresh_library(rows)
             return
-        from tkinter import font as tkfont
-        face = tkfont.Font(root=root, font=BOLD)
-        longest = max([face.measure(r["name"]) for r in rows] + [0])
-        panel_state["name_w"] = max(NAME_MIN, min(NAME_MAX, -(-longest // max(face.measure("0"), 1)) + 2))
+        panel_state["name_w"] = name_w
+        panel_state["builds"] = panel_state.get("builds", 0) + 1     # constructions completes (tests, #525)
         frac = 0.0
         cv_old = panel_state["cv"]
         if cv_old is not None:
@@ -1376,7 +1433,7 @@ def install(c):
             child.destroy()
         panel_state["sel"].intersection_update(range(len(rows)))
         panel_state["gen"] = panel_state.get("gen", 0) + 1          # abandonne le remplissage par lots d'une construction precedente
-        panel_state.update(sig=sig, rows={}, cv=None, summary=None, dur={}, inner=None, rows_holder=None, rand_holder=None, view=None, order_btn=None)
+        panel_state.update(sig=sig, stamps=stamps, todo=None, drawn=None, rows={}, cv=None, summary=None, dur={}, inner=None, rows_holder=None, rand_holder=None, view=None, order_btn=None)
         scene_panel.pack(fill="x")
         head = tk.Frame(scene_panel, bg=a2w.GUI_PANEL_BG)
         head.pack(fill="x")
@@ -1445,8 +1502,7 @@ def install(c):
                        "Aucun preset n'est enregistre et rien n'est applique.")
         un = tk.Button(foot, text="Annuler", command=undo_now, relief="flat", bd=0, padx=10, cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG)
         un.pack(side="right", padx=(2, 8), pady=3)
-        Tooltip(un, "Annule la derniere modification du set ou des scenes (ajout, retrait, deplacement, +5, duree...) : Ctrl+Z. "
-                    + (f"Prochaine annulation : {scene_book.undo_label()}." if scene_book.undo_label() else "Rien a annuler pour l'instant."))
+        panel_state["undo_tip"] = Tooltip(un, undo_tip())
         re_ = tk.Button(foot, text="Retablir", command=redo_now, relief="flat", bd=0, padx=10, cursor="hand2", bg=a2w.GUI_BG, fg=a2w.GUI_FG)
         re_.pack(side="right", padx=2, pady=3)
         Tooltip(re_, "Refait ce qui vient d'etre annule : Ctrl+Y.")
@@ -1548,7 +1604,7 @@ def install(c):
         def on_inner(_e=None) -> None:
             fit_width()
             cv.configure(scrollregion=cv.bbox("all"))
-            if time.monotonic() < restore["until"]:        # la mise en page se fait en plusieurs passes : on remet la position a chacune
+            if time.monotonic() < restore["until"] or (frac and panel_state.get("filling")):        # la mise en page se fait en plusieurs passes : on remet la position a chacune
                 cv.yview_moveto(frac)
         inner.bind("<Configure>", on_inner)
         panel_state["cv"] = cv
@@ -1568,7 +1624,7 @@ def install(c):
         summary.set(panel_summary(rows, scene_book.vj()))
         if "seconds" in kw:
             btn.configure(text=dur_label(rows[index]))
-        panel_state["sig"] = panel_signature(scene_book.vj())
+        panel_state["sig"], panel_state["stamps"] = panel_signature(scene_book.vj()), scene_book.stamps()
         return True
 
     def keep_on_screen() -> None:
@@ -1619,7 +1675,7 @@ def install(c):
                 root.after(120, keep_on_screen)
 
     import types
-    ops = types.SimpleNamespace(toggle_sel=toggle_sel, select_all=select_all, select_none=select_none, sel_remove=sel_remove, sel_skip=sel_skip,
+    ops = types.SimpleNamespace(fill_thumbs=fill_thumbs, toggle_sel=toggle_sel, select_all=select_all, select_none=select_none, sel_remove=sel_remove, sel_skip=sel_skip,
                                 sel_seconds=sel_seconds, sel_duplicate=sel_duplicate, sel_copy_to=sel_copy_to, add_at=add_at, keep_now=keep_now,
                                 start_keep=start_keep, drop_temp=drop_temp, drop_pos=drop_pos, toggle_library=toggle_library,
                                 request_preview=request_preview, schedule_preview=schedule_preview, preview_photo=preview_photo)

@@ -16502,16 +16502,17 @@ def check_scene_cache() -> None:
             light, full = book.rows(light=True), book.rows()
             check([dict(r, scene=None) for r in light] == [dict(r, scene=None) for r in full] and not any(k in r["scene"] for r in light for k in book.HEAVY)
                   and light[0]["scene"]["mode"] == "live", "scenes: les lignes legeres sont les memes, sans les reglages")
-            s0 = book.stamp()
-            same = s0 == twin.stamp() and s0 == book.stamp()
+            s0 = book.stamps()
+            same = s0 == twin.stamps() and s0 == book.stamps() and len(s0) == len(book.rows())
             book.set_entry_vj(2, 25.0)
-            s1 = book.stamp()
+            s1 = book.stamps()
             mod = book.get("Scene 03")
             mod["overlay"]["master"] = 1.25
             book.put(mod)
-            s2 = book.stamp()
+            s2 = book.stamps()
             book.set_star("Scene 99", True)                   # hors du set : le panneau n'a rien a refaire pour ses lignes
-            check(same and len({s0, s1, s2}) == 3 and book.stamp() == s2, "scenes: l'empreinte change avec une entree ou une scene du set, et seulement la")
+            check(same and [i for i, (a, b) in enumerate(zip(s0, s1)) if a != b] == [2] and [i for i, (a, b) in enumerate(zip(s1, s2)) if a != b] == [3] and book.stamps() == s2,
+                  "scenes: seule l'empreinte de la ligne changee change (l'entree ou sa scene)")
             mem.save(1, "Deux", cur)
             check(mem.get(1)["name"] == "Deux" and mem.get(0)["name"] == "Un" and reads["n"] == 0, "memoires: une ecriture est visible tout de suite, sans relecture")
             # annuler / retablir
@@ -22719,6 +22720,34 @@ def check_fluidite_vj() -> None:
             sc["expand"](False)
             sc["expand"](True)
             root.update()
+            # le panneau n'est pas reconstruit pour un detail (#525)
+            pst = sc["panel_state"]
+
+            def settle_() -> None:
+                for _k in range(300):
+                    root.update()
+                    time.sleep(0.005)
+                    if _k > 5 and not pst.get("filling"):
+                        break
+            settle_()
+            builds, frames = pst["builds"], {i: r["frame"] for i, r in pst["rows"].items()}
+            t0 = time.perf_counter()
+            sc["expand"](False)
+            hidden = not sc["panel"].winfo_ismapped() or sc["panel"].winfo_manager() == ""
+            t1 = time.perf_counter()
+            sc["expand"](True)
+            out["reopen_ms"] = (time.perf_counter() - t1) * 1000.0
+            root.update()
+            out["reopen"] = (hidden, sc["panel"].winfo_manager() == "pack", pst["builds"] == builds, all(pst["rows"][i]["frame"] is f for i, f in frames.items()), len(frames))
+            sbook.set_entry_vj(3, 45.0)                          # une ligne change : elle seule est refaite, a sa place
+            c["scenes"]["refresh_panel"]()
+            root.update()
+            order = [w for w in pst["rows_holder"].pack_slaves()]
+            out["one_row"] = (pst["builds"] == builds, [i for i, f in frames.items() if pst["rows"][i]["frame"] is not f], order.index(pst["rows"][3]["frame"]), "45" in pst["rows"][3]["dur"].cget("text"))
+            s.thumb_dirty = True
+            time.sleep(0.9)
+            settle_()
+            out["thumbs"] = pst["builds"] == builds and not s.thumb_dirty
         finally:
             Path.read_text = real_read
         out["lectures"] = reads["n"]
@@ -22763,6 +22792,10 @@ def check_fluidite_vj() -> None:
          core_autosave.AUTOSAVE_PATH, live.preset_store.path, core_params.BRAIN_UI_PATH) = saved_paths
     check("error" not in out, "fluidite VJ: le scenario se deroule sans exception", out.get("error", ""))
     check(out.get("lectures") == 0, "fluidite VJ: clics, scenes suivantes et ouverture du panneau ne relisent jamais le fichier des scenes", str(out.get("lectures")))
+    check(out.get("reopen") == (True, True, True, True, 40), "panneau: reduit puis rouvert, rien n'est reconstruit (memes lignes)", str(out.get("reopen")))
+    check(out.get("reopen_ms", 1e9) < 1000.0, "panneau: la reouverture rend la main en moins d'une seconde (0,15 a 0,4 s sur le poste de dev)", f"{out.get('reopen_ms', 0):.0f} ms")
+    check(out.get("one_row") == (True, [3], 3, True), "panneau: une ligne changee est refaite seule, a sa place", str(out.get("one_row")))
+    check(out.get("thumbs") is True, "panneau: des vignettes pretes ne reconstruisent pas le panneau")
     # 300 ms : 120 scenes completes depuis la suite de #264 (220 ms valait pour 40 scenes vides, qui cachaient la relecture du fichier)
     # budgets (#264) : medianes en ms, GPU logiciel, fenetre sans projection. Avant les corrections : ~300, ~300 et ~2400 ; mesures apres : ~85, ~85 et ~150.
     for name, budget, what in (("clic", 300, "un clic sur une scene"), ("suivante", 300, "la scene suivante du VJ"), ("ordre", 500, "la bascule de l'ordre (Full Randomizer <-> dans l'ordre)")):

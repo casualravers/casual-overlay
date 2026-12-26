@@ -2390,7 +2390,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             if getattr(s, "thumb_dirty", False) and time.monotonic() - panel_state.get("thumb_at", 0.0) >= 0.8 and not boot_waiting():
                 s.thumb_dirty = False                      # une vignette est prete (calculee dans un fil) : au plus un rafraichissement
                 panel_state["thumb_at"] = time.monotonic() # toutes les 0,8 s, les vignettes arrivent en rafale
-                refresh_scene_panel()
+                gui_panel_ctl.ops.fill_thumbs()            # posees sur place : le panneau n'est pas reconstruit (#525)
             update_vj_button()
             update_master_panel()
             brain_vj_status()

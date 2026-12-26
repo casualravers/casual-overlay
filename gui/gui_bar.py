@@ -57,14 +57,14 @@ def install(c):
     vj_ui = c.vj_ui
 
     def bar_signature() -> tuple:
-        """Tout ce que la barre affiche SAUF la scene active et les reglages du VJ (ordre, duree, drop : les variables de son menu sont mises a
+        """Tout ce que la barre affiche SAUF la scene active, l'etat du panneau (libelle « Etendre / Reduire » change en place, #525) et les reglages du VJ (ordre, duree, drop : les variables de son menu sont mises a
         jour en place, #264) : identique = rien a reconstruire (le VJ qui enchaine les scenes ne la detruit plus a chaque changement)."""
         rows_ = scene_book.rows(light=True)
         return (
             tuple((r["index"], r["name"], str(r["media"]), r["scene"].get("bg"), r["scene"].get("mode")) for r in rows_),
             scene_book.active_set_name(), tuple((n, len(scene_book.get_set(n)["entries"])) for n in scene_book.set_names()),
             tuple(scene_book.names()), scene_book.undo_label(), scene_book.redo_label(),
-            bool(scene_state["adding"]), bool(getattr(s, "scenes_expanded", False)), bool(getattr(s, "scene_lock", False)),
+            bool(scene_state["adding"]), bool(getattr(s, "scene_lock", False)),
             projection is not None, str(root.cget("bg")))
 
     def sync_vj_vars() -> None:
@@ -77,6 +77,9 @@ def install(c):
         order_v.set(vjs["order"])
         when_v.set(f"b{vjs['bars']}" if vjs["unit"] == "bars" else f"s{int(vjs['seconds'])}")
         drop_v.set(int(bool(vjs["on_drop"])))
+
+    def expand_label() -> str:
+        return "Reduire le panneau (le set en detail)" if getattr(s, "scenes_expanded", False) else "Etendre le panneau (le set en detail)"
 
     @STATS.watched("refresh_scene_bar")
     def refresh_scene_bar() -> None:
@@ -92,6 +95,7 @@ def install(c):
                     active_ = btn_
             proj_ui["bar_active"] = active_
             sync_vj_vars()
+            proj_ui["bar_menu"].entryconfigure(0, label=expand_label())
             proj_ui["bar_show"]()
             refresh_scene_panel()
             return
@@ -117,14 +121,14 @@ def install(c):
         Tooltip(rec_bar_btn, "REC (touche E dans la fenetre de rendu) : enregistre la projection en video + le son de l'entree audio dans un MP4 pret a poster ; "
                              "un second clic arrete. Format, cadence et dossier : onglet Rec. Grise tant que la projection n'est pas ouverte.")
         vj_ui["rec_bar_btn"] = rec_bar_btn
-        expanded = bool(getattr(s, "scenes_expanded", False))
         # Un seul menu \u00ab \u2261 \u00bb (#327) : Etendre / Reduire le panneau puis les reglages du VJ (avant : deux boutons, ~140 px de plus dans une barre deja pleine en demi-ecran)
         opts = tk.Menubutton(scene_bar, text="\u2261", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
                              bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, activebackground=a2w.GUI_BG,
                              activeforeground=SCENE_COLOR, font=("Segoe UI", 11, "bold"))
         opts.pack(side="right", padx=(0, 6), pady=5)
         menu = tk.Menu(opts, tearoff=0)
-        menu.add_command(label="Reduire le panneau (le set en detail)" if expanded else "Etendre le panneau (le set en detail)", command=lambda: set_expanded(not expanded))
+        menu.add_command(label=expand_label(), command=lambda: set_expanded(not getattr(s, "scenes_expanded", False)))
+        proj_ui["bar_menu"] = menu
         menu.add_separator()
         order_var = tk.StringVar(value=scene_book.vj()["order"])
         when_var = tk.StringVar(value=f"b{scene_book.vj()['bars']}" if scene_book.vj()["unit"] == "bars" else f"s{int(scene_book.vj()['seconds'])}")
