@@ -25012,13 +25012,13 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
-    "check_scene_cache",
+    "check_scene_cache", "check_shader_variants_pure", "check_shader_variants",
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
@@ -25121,6 +25121,120 @@ def write_step_summary(durations: dict, title: str) -> None:
                 fh.write(f"| {name} | {secs:.0f} |\n")
     except OSError:
         pass
+
+
+def check_shader_variants_pure() -> None:
+    """Variantes allegees des shaders (#522, pur) : cle tiree des valeurs, texte fige, moment de la compilation."""
+    print("-- shaders : variantes sans les effets coupes (pur)")
+    from core import shader_variants as sv
+    fond = {"u_pass": 0.0, "u_bg_mode": 1.0, "u_bg_palette": 2.0, "u_glow": 0.0, "u_melt": 0.4}
+    check(dict(sv.scene_key(fond)) == {"u_pass": 0.0, "u_bg_mode": 1.0, "u_bg_palette": 2.0}, "variantes: la passe du fond ne depend pas des reglages du logo", str(sv.scene_key(fond)))
+    check(dict(sv.scene_key(dict(fond, u_bg_mode=0.0))) == {"u_pass": 0.0, "u_bg_mode": 0.0}, "variantes: fond video, la palette ne compte pas")
+    logo = {"u_pass": 1.0, "u_glow": 0.8, "u_melt": 0.0, "u_melt_style": 2.0, "u_cell": 0.5, "u_cell_style": 1.0, "u_dissolve": 0.0, "u_use_pre": 1.0, "u_ola": (0.0, 0.0, 2.0, 0.1), "u_fill_k": (1.0, 0.5, 0.0, 0.0),
+            "u_bg_palette": 2.0}
+    check(dict(sv.scene_key(logo)) == {"u_pass": 1.0, "u_melt": 0.0, "u_dissolve": 0.0, "u_cell_style": 1.0, "u_ola": 0.0},
+          "variantes: passe du logo, effets coupes figes a 0, style fige seulement si l'effet est allume", str(sv.scene_key(logo)))
+    check(sv.scene_key(dict(logo, u_glow=0.3, u_cell=0.9)) == sv.scene_key(logo), "variantes: bouger un curseur allume ne change pas la cle")
+    check(sv.scene_key({}) == () and sv.post_key({}) == (), "variantes: valeurs pas encore envoyees = programme complet")
+    post = {"u_holo": 0.7, "u_holo_type": 3.0, "u_foudre": 0.0, "u_foudre_new": 1.0, "u_trans": -1.0, "u_strobe": 0.0, "u_flash": 0.0, "u_fx_bg": (0.0,) * 4, "u_fx_logo": (0.0, 0.2, 0.0, 0.0)}
+    key = dict(sv.post_key(post))
+    check(key == {"u_holo_type": 3.0, "u_foudre": 0.0, "u_trans": -1.0, "u_fx_bg": 0.0}, "variantes: post-traitement (type du halo fige, foudre coupee, pas de transition)", str(key))
+    check(sv.post_key(dict(post, u_strobe=1.0, u_flash=0.4)) == sv.post_key(post), "variantes: un eclair ou un flash ne change pas la cle")
+    check("u_trans" not in dict(sv.post_key(dict(post, u_trans=0.3))), "variantes: pendant une transition, elle n'est pas figee")
+    src = "#version 330\nuniform float u_melt;          // fonte\nuniform vec4  u_fx_bg;\nuniform float u_melt_style;\nuniform vec4 u_au[4];\nuniform sampler2D u_t;\nvoid main() {}\n"
+    froze = sv.freeze(src, (("u_au", 0.0), ("u_fx_bg", 0.0), ("u_melt", 0.0), ("absent", 1.0)))
+    check("const float u_melt = 0.0;          // fonte" in froze and "const vec4 u_fx_bg = vec4(0.0);" in froze and "uniform float u_melt_style;" in froze and "uniform vec4 u_au[4];" in froze
+          and froze.count("\n") == src.count("\n"), "variantes: seule la declaration visee devient une constante, lignes inchangees", froze)
+    check(sv.uniform_types(src) == {"u_melt": ("float", False), "u_fx_bg": ("vec4", False), "u_melt_style": ("float", False), "u_au": ("vec4", True), "u_t": ("sampler2D", False)}, "variantes: types des uniforms lus dans le texte")
+    names = {n: (ROOT / "gl_shaders" / n).read_text(encoding="utf-8") for n in ("scene.frag", "post.frag")}
+    want = {"scene.frag": ("u_pass", "u_bg_mode", "u_bg_palette") + sv.SCENE_LOGO_ZERO + sv.SCENE_LOGO_FIRST + tuple(b for _a, b in sv.SCENE_LOGO_EXACT),
+            "post.frag": ("u_trans",) + sv.POST_ZERO + sv.POST_ZERO_VEC + tuple(b for _a, b in sv.POST_EXACT)}
+    gone = [(f, n) for f, ns in want.items() for n in ns if f"const" not in sv.freeze(names[f], ((n, 0.0),)).split(n)[0].rsplit("\n", 1)[-1] and sv.freeze(names[f], ((n, 0.0),)) == names[f]]
+    check(not gone, "variantes: chaque interrupteur des listes existe dans son shader", str(gone))
+    c = sv.Chooser(1.0)
+    a, b = (("u_melt", 0.0),), (("u_cell", 0.0),)
+    got = [c.want(k, i / 60) for i in range(90) for k in (a, b)]
+    check(got.count(True) == 2 and got.index(True) == 120, "variantes: deux cles qui alternent dans l'image sont demandees chacune une fois, apres une seconde", str((got.count(True), got.index(True) if True in got else None)))
+    c2 = sv.Chooser(1.0)
+    check(not any(c2.want(a, t) for t in (0.0, 0.2, 0.4, 0.9, 1.3, 1.5)) and c2.want(a, 1.7) is False, "variantes: une cle vue par intermittence n'est pas compilee")
+
+
+def check_shader_variants() -> None:
+    """Variantes des shaders (#522) sur une vraie fenetre cachee : meme image que le programme complet, compilees a cote, coupees sans dommage."""
+    print("Shaders : variantes compilees a cote, meme image")
+    from engine import variants as va
+    glfw = gl.glfw
+    if glfw is None or not glfw.init():
+        print("  (ignore: glfw indisponible)")
+        return
+    for hint, value in ((glfw.VISIBLE, False), (glfw.CONTEXT_VERSION_MAJOR, 3), (glfw.CONTEXT_VERSION_MINOR, 3), (glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)):
+        glfw.window_hint(hint, value)
+    win = glfw.create_window(64, 64, "variantes", None, None)
+    if not win:
+        print("  (ignore: pas de fenetre OpenGL)")
+        return
+    glfw.make_context_current(win)
+    ctx = gl.moderngl.create_context()
+    try:
+        comp = va.Compiler()
+    except Exception as exc:
+        print(f"  (ignore: {exc})")                   # pilote sans programme binaire : l'appli garde les programmes complets
+        glfw.destroy_window(win)
+        return
+    logiciel = "llvmpipe" in str(ctx.info.get("GL_RENDERER", "")).lower()
+    size = (160, 90)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    state = {"bass": 0.6, "mid": 0.3, "high": 0.4, "rms": 0.4, "beat": 0.7, "since_beat": 0.1, "beats": 3, "snare": 0.5, "hat": 0.5, "hits": 3, "bands": [0.3] * 8}
+    base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", auto_master=0.0, logo_jitter=0.0, strobe_auto=0.0)
+    logo = gl.render_text("AB")
+    cases = {"tout coupe": dict(bg_palette="duo", logo_glow=0.0, fx_on=[0] * 5), "effets du fond": dict(bg_palette="damier"), "noise field, cellules": dict(bg_palette="stochastique", cell_on=1.0),
+             "halo et fonte": dict(bg_palette="duo", holo_on=1.0, melt_on=1.0), "symetrie, trainee, VHS": dict(bg_palette="duo", comp_sym=4, comp_trail=0.5, comp_warp=0.5)}
+    if logiciel:
+        cases = dict(list(cases.items())[:2])         # chaque variante coute plusieurs secondes de compilation avec un OpenGL logiciel
+
+    def image(over: dict):
+        r = gl.Renderer(ctx, (64, 36), None)
+        r.rng = np.random.default_rng(3)
+        r.set_logo(logo)
+        r.set_compiler(comp)
+        for prog in (r.scene_prog, r.post_prog):
+            prog.chooser.hold_s = 0.0
+        t_end = time.monotonic() + (240 if logiciel else 20)
+        while time.monotonic() < t_end:           # on dessine le temps que les variantes arrivent
+            r.draw(fbo, size, state, dict(base, **over), 5.0)
+            if len(r.scene_prog.ready) >= 2 and len(r.post_prog.ready) >= 1 and r.post_prog.last is not None and r.scene_prog.last is not None:
+                break
+            time.sleep(0.005)
+        got = (len(r.scene_prog.ready), len(r.post_prog.ready), r.scene_prog.failed + r.post_prog.failed)
+        kept, shots = (r.scene_prog.ready, r.post_prog.ready), []
+        r.set_compiler(None)
+        for ready in (False, False, False, True, False, True):      # meme instant ; les premieres images laissent se poser ce qui avance a chaque dessin (trainee, glitch)
+            r.scene_prog.ready, r.post_prog.ready = kept if ready else ({}, {})
+            r.draw(fbo, size, state, dict(base, **over), 5.0)
+            shots.append((r.post_prog.last is not None, np.frombuffer(fbo.read(components=3), dtype=np.uint8).astype(int)))
+        r.scene_prog.ready, r.post_prog.ready = kept
+        r.scene_prog.release_variants()
+        r.post_prog.release_variants()
+        gap = lambda a, b: int(np.abs(shots[a][1] - shots[b][1]).max())
+        return got, (shots[3][0], shots[4][0]), (gap(3, 4), gap(2, 4))
+    try:
+        for name, over in cases.items():
+            got, used, gap = image(over)
+            check(got[0] >= 2 and got[1] >= 1 and got[2] == 0, f"variantes ({name}): compilees a cote et chargees", str(got))
+            check(used == (True, False) and gap[0] <= max(1, gap[1] + 1), f"variantes ({name}): meme image que le programme complet", f"{used}, ecart max {gap[0]} ; entre deux images completes {gap[1]}")
+        check(ctx.error == "GL_NO_ERROR", "variantes: aucune erreur OpenGL", str(ctx.error))
+        r = gl.Renderer(ctx, (64, 36), None)
+        r.set_compiler(comp)
+        comp.request(r.post_prog, (("u_hud", 0.0),), r.post_prog.vertex, "#version 330\nvoid main() { erreur }")
+        t_end = time.monotonic() + 20
+        while r.post_prog.failed == 0 and time.monotonic() < t_end:
+            r.draw(fbo, size, state, base, 1.0)
+            time.sleep(0.005)
+        check(r.post_prog.failed == 1, "variantes: une variante refusee laisse le programme complet, sans arret")
+    finally:
+        comp.close()
+        glfw.destroy_window(win)
+    check(not comp.thread.is_alive(), "variantes: le fil de compilation s'arrete avec la projection")
 
 
 def check_programmes_partages() -> None:

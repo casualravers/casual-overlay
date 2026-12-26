@@ -4,6 +4,7 @@ Extrait tel quel de `audio2wave_gl` (qui re-exporte ces noms).
 """
 from __future__ import annotations
 
+import os
 import queue
 import sys
 import threading
@@ -25,6 +26,7 @@ from engine.render import PerfGuard, Renderer, ShaderError, load_logo, render_te
 from engine.deps import PIL_Image, glfw, moderngl
 from engine.session import Session
 from engine.spout import SpoutControl
+from engine.variants import Compiler
 from engine.video import HEX_DIGITS, BgVideoManager, LogoVideo
 from engine.window import (Window, fullscreen_blocked, fullscreen_misplaced, is_zoomed, monitor_contains, pick_monitor, resolve_fullscreen, window_monitor_name,
                            window_rect)
@@ -229,6 +231,11 @@ def _gl_main(s: Session) -> None:
         renderer.hud = args.hud
         renderer.brain = getattr(s, "brain", None)          # visualizer du cerveau (#192) : eclairs, effets et sante publies par le rendu
         s.renderer, s.window = renderer, window
+        if not os.environ.get("CASUAL_NO_VARIANTS"):        # (#522) shaders sans les effets coupes, compiles a cote ; en cas de refus : programmes complets
+            try:
+                renderer.set_compiler(Compiler())
+            except Exception as exc:
+                sessionlog.event(f"Projection : shaders complets ({exc})")
         loop(s, window, ctx, renderer)
     finally:
         if s.recording is not None:
@@ -253,6 +260,8 @@ def _gl_main(s: Session) -> None:
             if getattr(src, "native", False):
                 src.release_gl()                      # les ressources GL d'un mode se liberent dans le fil GL
         if s.renderer is not None:
+            if s.renderer.compiler is not None:
+                s.renderer.compiler.close()
             s.renderer.release_logo_video()
         s.renderer = None
         if window is not None:

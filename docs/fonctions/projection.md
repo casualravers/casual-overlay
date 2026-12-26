@@ -54,3 +54,13 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   retire). Deux affichages qui ne font que le lire : le **voyant `GPU 9 / 17 ms`** de la barre des scenes (a gauche du voyant de kick, `width=15` fixe,
   `gui_bar.py` + `gpu_tick` dans `gui_vj.py`, gris `GPU --` sans niveau) et une **sixieme barre du HUD** (touche H, `post.frag` : hauteur = temps / budget, memes trois
   couleurs ; uniforms `u_gpu_ratio` et `u_gpu_level`, -1 = pas de barre). Non verifie sans materiel : la lisibilite des couleurs sur le videoprojecteur.
+- **Shaders sans les effets coupes** (#522, `core/shader_variants.py`, `engine/variants.py`) : `scene.frag` et `post.frag` contiennent tous les effets, et le GPU en payait une partie meme
+  coupes (+1 a +3 ms par image entre le 10 et le 25/12, a chaque effet ajoute). Une **variante** est le meme texte ou les interrupteurs eteints sont figes (`const float u_melt = 0.0;`) : le
+  compilateur du pilote retire le code mort, l'image est identique par construction. Une cle par passe (fond, logo, logo seul, post-traitement) est tiree a chaque image des valeurs envoyees ;
+  la variante est demandee quand sa cle tient depuis 1 s (`Chooser`), et le **programme complet dessine en attendant**, comme pendant une transition ou pour une cle jamais vue.
+  **Compilation** : 0,2 a 0,9 s, qui figerait l'image ; un second contexte PARTAGE la fige aussi (verrou du pilote, mesure : 870 ms). Elle se fait donc dans un contexte independant, dans un
+  fil, par ctypes, et passe par la forme binaire du programme (`glProgramBinary`, ~1,5 ms). Pilote sans format binaire, erreur : programme complet, comme avant (une ligne dans la console).
+  `CASUAL_NO_VARIANTS=1` les coupe (comparaison). **Ajouter un effet** : mettre son interrupteur dans une liste de `core/shader_variants.py` (jamais un interrupteur qui bat avec le son) ;
+  sinon il recommence a couter partout. `scene_prog` / `post_prog` sont des `LiveProgram` : `prog[nom].value` marche, mais la valeur part au dessin.
+  Mesures (puce AMD integree, 1080p, logo texte) : tout coupe 2,9 -> 1,2 ms ; logo seul 4,6 -> 1,6 ; logo + halo 8,3 -> 5,5 ; huit vraies scenes -1,2 a -3,3 ms (12,7-19,5 -> 10,0-16,9 ms).
+  Tests : `check_shader_variants_pure`, `check_shader_variants` (image comparee au programme complet, ecart 0 ; ignore si le pilote n'exporte pas ses programmes).

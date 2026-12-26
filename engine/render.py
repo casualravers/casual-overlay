@@ -50,7 +50,9 @@ from core.textfx import FillClock, OlaClock, clean_fill, clean_ola, fill_times, 
 from engine.textfill import TextPattern
 from core import explain as core_explain
 from engine.deps import PIL_Image, PIL_ImageDraw, PIL_ImageFont, moderngl, np
+from core import shader_variants
 from engine.programs import make_program
+from engine.variants import LiveProgram
 from core import plant as core_plant
 from engine.plant import PlantAtlas
 from engine.reaction import PlantArgs, ReactionDiffusion
@@ -483,6 +485,7 @@ class Renderer:
         self._blit_prog = self._blit_vao = None
         self.vbo = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
         self.scene_prog = self.post_prog = self.scene_vao = self.post_vao = None
+        self.compiler = None                       # engine.variants.Compiler, pose par la projection : None = toujours les programmes complets
         self.scene_tex = self.scene_fbo = self.layer_tex = self.layer_fbo = self.holo_tex = self.holo_fbo = None
         self.pre_tex = self.pre_fbo = None         # logo seul, une fois (#380) : le contour lumineux le relit au lieu de le recalculer 25 fois par pixel
         self.pre_pass_enabled = True               # faux : le chemin d'avant (les tests comparent les deux images)
@@ -681,8 +684,9 @@ class Renderer:
         actif et ShaderError porte le message du compilateur."""
         try:
             vert = self._read("quad.vert")
-            scene = make_program(self.ctx, vert, self._read("scene.frag"))
-            post = make_program(self.ctx, vert, self._read("post.frag"))
+            scene_src, post_src = self._read("scene.frag"), self._read("post.frag")
+            scene = make_program(self.ctx, vert, scene_src)
+            post = make_program(self.ctx, vert, post_src)
             holo = make_program(self.ctx, vert, self._read("holo.frag"))
             holo_jfa = make_program(self.ctx, vert, self._read("holo_jfa.frag"))
             holo_legacy = make_program(self.ctx, vert, self._read("holo_legacy.frag"))
@@ -691,19 +695,30 @@ class Renderer:
             sto_field = make_program(self.ctx, vert, self._read("sto_field.frag"))
         except Exception as exc:
             raise ShaderError(str(exc)) from exc
-        self.scene_prog, self.post_prog, self.holo_prog, self.foudre_prog = scene, post, holo, foudre
+        old = (self.scene_prog, self.post_prog)
+        # (#522) les deux gros shaders : programme complet + variantes sans les effets coupes, meme image (engine/variants.py)
+        self.scene_prog = self.scene_vao = LiveProgram(self.ctx, self.vbo, scene, vert, scene_src, shader_variants.scene_key)
+        self.post_prog = self.post_vao = LiveProgram(self.ctx, self.vbo, post, vert, post_src, shader_variants.post_key)
+        for live in old:
+            if live is not None:
+                live.release_variants()
+        self.set_compiler(self.compiler)
+        self.holo_prog, self.foudre_prog = holo, foudre
         self.sto_field_prog = sto_field                 # champ du stochastique (#229), une passe par image
         self.sto_field_vao = self.ctx.vertex_array(sto_field, [(self.vbo, "2f", "in_pos")])
         self.foudre_veins_prog = foudre_veins                    # foudre, style Veins (#399) : veines procedurales plein ecran
         self.foudre_veins_vao = self.ctx.vertex_array(foudre_veins, [(self.vbo, "2f", "in_pos")])
         self.foudre_vao = self.ctx.vertex_array(foudre, [(self.foudre_vbo, "2f 2f 1f 1f 1f 1f 1f", "in_ctr", "in_off", "in_across", "in_vig", "in_dist", "in_fine", "in_cov")])
-        self.scene_vao = self.ctx.vertex_array(scene, [(self.vbo, "2f", "in_pos")])
-        self.post_vao = self.ctx.vertex_array(post, [(self.vbo, "2f", "in_pos")])
         self.holo_vao = self.ctx.vertex_array(holo, [(self.vbo, "2f", "in_pos")])
         self.holo_jfa_prog = holo_jfa                   # halo (#240) : distance au contour du sujet par jump flooding, a basse resolution
         self.holo_jfa_vao = self.ctx.vertex_array(holo_jfa, [(self.vbo, "2f", "in_pos")])
         self.holo_legacy_prog = holo_legacy             # halo d'origine (#291, case « Halo d'origine ») : holo.frag du commit 4ad3246, tel quel
         self.holo_legacy_vao = self.ctx.vertex_array(holo_legacy, [(self.vbo, "2f", "in_pos")])
+
+    def set_compiler(self, compiler) -> None:
+        """Active les variantes allegees des shaders (#522) ; None = programmes complets seulement."""
+        self.compiler = compiler
+        self.scene_prog.compiler = self.post_prog.compiler = compiler
 
     def _ensure_scene(self, size: tuple[int, int]) -> None:
         if self.scene_tex is not None and self.scene_tex.size == size:
@@ -1326,6 +1341,8 @@ class Renderer:
 
     def draw(self, target, size: tuple[int, int], state: dict, params: dict, t: float) -> None:
         width, height = size
+        if self.compiler is not None:
+            self.compiler.collect()
         p = {**DEFAULT_PARAMS, **params}       # un dict partiel (tests) reste valide
         fm = _unit(float(p["fx_master"]) * float(p["phase_fx"]), 0.0, 2.0)   # master des effets : x l'intensite de tous les effets (copie : `params` n'est pas touche)
         if fm != 1.0:
