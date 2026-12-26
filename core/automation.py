@@ -352,12 +352,17 @@ def clear_status(status: dict) -> None:
         status.pop(key, None)
 
 
+_DEFAULTS: dict = {}         # courbes par defaut, calculees une fois (#264 : elles etaient refaites a chaque scene, preset ou memoire valides)
+
+
 def default_automation() -> dict:
     """Etat initial {cle: {"enabled", "points", "period", "v"}}: celui de AUTOMATION_SPECS ; la forme de depart tient dans
-    l'ancienne plage (`DEFAULT_RANGES`), exprimee sur toute la plage du curseur."""
-    return {key: {"enabled": bool(spec[5]), "points": legacy_to_full(key, curve_points(spec[3], seed=i)), "period": float(spec[4]),
-                  "v": CURVE_VERSION}
-            for i, (key, spec) in enumerate(AUTOMATION_SPECS.items())}
+    l'ancienne plage (`DEFAULT_RANGES`), exprimee sur toute la plage du curseur. Copie privee a chaque appel."""
+    if len(_DEFAULTS) != len(AUTOMATION_SPECS):
+        _DEFAULTS.update({key: {"enabled": bool(spec[5]), "points": legacy_to_full(key, curve_points(spec[3], seed=i)), "period": float(spec[4]),
+                                "v": CURVE_VERSION}
+                          for i, (key, spec) in enumerate(AUTOMATION_SPECS.items())})
+    return {key: dict(entry, points=entry["points"][:]) for key, entry in _DEFAULTS.items()}
 
 
 def merge_automation(saved) -> dict:

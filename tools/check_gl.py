@@ -16413,6 +16413,129 @@ def check_masters_auto_pure() -> None:
     check("_automation" not in q or not any(q["_automation"].get(k, {}).get("enabled") for k in keys), "la panique sans etat d'automation ne plante pas")
 
 
+def big_library(n: int = 120) -> dict:
+    """Bibliotheque de la taille d'une vraie (#264) : `n` scenes avec un overlay et toutes les courbes, un set de 25 entrees (~3 Mo une fois ecrite)."""
+    import json
+    from core import automation as au_
+    from core import params as prm_
+    from core import scenes as sc_
+    cur = dict(prm_.DEFAULT_PARAMS, _automation=au_.merge_automation(None))
+    over = json.loads(json.dumps(prm_.capture_overlay(cur)))
+    names = [f"Scene {k:02d}" for k in range(n)]
+    return {"version": 2, "scenes": [{"name": x, "bg": "live", "mode": "live", "live_preset": None, "fond": None, "overlay": over} for x in names],
+            "sets": [{"name": "grand", "entries": [sc_.SceneBook._entry({}, x) for x in names[:25]], "vj": sc_.SceneBook._clean_vj(None)}], "active_set": "grand"}
+
+
+def check_scene_cache() -> None:
+    """Le fichier des scenes et celui des memoires ne sont relus que s'ils ont change (#264, pur) ; ce qu'on recoit est une copie privee."""
+    print("-- scenes et memoires : gardees en memoire, relues seulement si le fichier change (pur)")
+    import json
+    import tempfile
+    import time as _t
+    from core import automation as au_
+    from core import params as prm_
+    from core import scenes as sc_
+    with tempfile.TemporaryDirectory() as tmp:
+        path, mpath = Path(tmp) / "scenes.json", Path(tmp) / "masters.json"
+        path.write_text(json.dumps(big_library(), indent=2), encoding="utf-8")
+        book, twin, mem = sc_.SceneBook(lambda: path), sc_.SceneBook(lambda: path), sc_.MasterBook(lambda: mpath)
+        cur = dict(prm_.DEFAULT_PARAMS, _automation=au_.merge_automation(None))
+        reads = {"n": 0}
+        real = Path.read_text
+
+        def counted(self, *a, **k):
+            reads["n"] += self in (path, mpath)
+            return real(self, *a, **k)
+
+        def lire(b=book):
+            return (b.rows(), b.vj(), b.names(), b.active_set_name(), b.set_names(), b.get("Scene 03"), b.get_set("grand"), b.list(), b.row_names(), b.temp_names(), b.index_of("scene 05"))
+
+        Path.read_text = counted
+        try:
+            mem.save(0, "Un", cur)
+            first = lire()
+            mem.slots()
+            reads["n"] = 0
+            for _ in range(10):
+                again = lire()
+                mem.slots()
+                mem.get(0)
+            check(reads["n"] == 0 and again == first, "scenes: 0 lecture du fichier tant qu'il n'a pas change, meme contenu rendu", str(reads["n"]))
+            check(lire(twin) == first and reads["n"] == 0, "scenes: deux carnets du meme fichier partagent la memoire", str(reads["n"]))
+            ms = 1e9
+            for _ in range(9):                                # le meilleur de neuf : un serveur de CI charge ne fausse pas la mesure
+                t0 = _t.perf_counter()
+                book.rows(), book.active_set_name(), book.vj(), mem.slots()
+                ms = min(ms, (_t.perf_counter() - t0) * 1000)
+            check(ms < 10.0, "scenes: une publication de la telecommande lit l'etat en moins de 10 ms sur 120 scenes", f"{ms:.1f} ms")
+            # copies privees : rien de ce qu'on modifie ne revient dans la memoire
+            r, lst, one, st, vj, sl = book.rows(), book.list(), book.get("Scene 03"), book.get_set("grand"), book.vj(), mem.slots()
+            r[0]["scene"]["overlay"]["_automation"]["holo_speed"]["points"][0] = 9.0
+            r[1]["scene"]["name"] = "volee"
+            r.clear()
+            lst[2]["overlay"]["master"] = "x"
+            lst.pop()
+            one["overlay"].clear()
+            st["entries"].clear()
+            vj["random"].clear()
+            sl[0]["values"].clear()
+            sl[0]["automation"]["hue_master"]["points"].clear()
+            check(lire() == first and mem.get(0)["values"] and mem.get(0)["automation"]["hue_master"]["points"], "scenes: modifier ce qui est rendu ne change pas la memoire")
+            # operations refusees : aucune trace
+            refus = [book.move_entry(0, -1), book.rename_scene("Scene 01", "Scene 02"), book.rename_set("grand", ""), book.delete("absente"), book.remove_entry(99), book.set_star("absente", True),
+                     book.set_entry_vj(99, 20), book.new_set("GRAND")]
+            check(not any(refus) and lire() == first, "scenes: une operation refusee ne laisse aucune trace", str(refus))
+            # ecriture par l'application : visible tout de suite (par les deux carnets), sans relire le fichier
+            reads["n"] = 0
+            book.set_star("Scene 07", True)
+            book.put({"name": "Neuve", "bg": "pattern", "fond": {"bg_hue": (1, 2)}, "overlay": {}})
+            fresh = json.loads(real(path, encoding="utf-8"))
+            check(reads["n"] == 0 and twin.get("Scene 07").get("star") is True and "Neuve" in twin.names() and twin.rows()[-1]["name"] == "Neuve", "scenes: une ecriture est visible tout de suite, sans relecture", str(reads["n"]))
+            check(twin.list() == fresh["scenes"] and twin.get("Neuve")["fond"]["bg_hue"] == [1, 2], "scenes: la memoire est exactement ce que le fichier contient (un tuple y est une liste)")
+            check(real(path, encoding="utf-8") == json.dumps(fresh, indent=2, ensure_ascii=False), "scenes: le texte ecrit scene par scene est celui de json.dumps, au caractere pres")
+            clean = book._load()
+            for change in ({"scenes": []}, {"sets": clean["sets"][:1]}, {"active_set": 'a "b" \\ e\u0301'}):
+                want = dict(clean, version=2, **change)
+                text, back = sc_.TextMemory().render(want)
+                ref = {k: want[k] for k in ("version", "scenes", "sets", "active_set")}
+                check(text == json.dumps(ref, indent=2, ensure_ascii=False) and back == json.loads(text), "scenes: meme texte que json.dumps (cas limites)", str(list(change)))
+            light, full = book.rows(light=True), book.rows()
+            check([dict(r, scene=None) for r in light] == [dict(r, scene=None) for r in full] and not any(k in r["scene"] for r in light for k in book.HEAVY)
+                  and light[0]["scene"]["mode"] == "live", "scenes: les lignes legeres sont les memes, sans les reglages")
+            s0 = book.stamp()
+            same = s0 == twin.stamp() and s0 == book.stamp()
+            book.set_entry_vj(2, 25.0)
+            s1 = book.stamp()
+            mod = book.get("Scene 03")
+            mod["overlay"]["master"] = 1.25
+            book.put(mod)
+            s2 = book.stamp()
+            book.set_star("Scene 99", True)                   # hors du set : le panneau n'a rien a refaire pour ses lignes
+            check(same and len({s0, s1, s2}) == 3 and book.stamp() == s2, "scenes: l'empreinte change avec une entree ou une scene du set, et seulement la")
+            mem.save(1, "Deux", cur)
+            check(mem.get(1)["name"] == "Deux" and mem.get(0)["name"] == "Un" and reads["n"] == 0, "memoires: une ecriture est visible tout de suite, sans relecture")
+            # annuler / retablir
+            book.put({"name": "Encore", "bg": "live", "overlay": {}})
+            check(book.undo() is not None and "Encore" not in book.names() and book.redo() is not None and "Encore" in book.names(), "scenes: annuler puis retablir suit la memoire")
+            # fichier modifie par un autre
+            other = json.loads(real(path, encoding="utf-8"))
+            other["scenes"][0]["name"], other["sets"][0]["entries"][0]["scene"] = "Dehors", "Dehors"
+            path.write_text(json.dumps(other), encoding="utf-8")
+            check(book.names()[0] == "Dehors" and book.rows()[0]["name"] == "Dehors", "scenes: un fichier modifie de l'exterieur est relu")
+            path.unlink()
+            check(book.names() == [] and book.set_names() == [sc_.DEFAULT_SET], "scenes: un fichier disparu rend un carnet vide")
+            path.write_text("{ casse", encoding="utf-8")
+            check(book.names() == [], "scenes: un fichier illisible rend un carnet vide, sans erreur")
+        finally:
+            Path.read_text = real
+    d = au_.default_automation()
+    d["holo_speed"]["points"][0] = 9.0
+    d["holo_speed"]["period"] = 1.0
+    d.pop("bg_hue")
+    e = au_.default_automation()
+    check(e["holo_speed"]["points"][0] <= 1.0 and e["holo_speed"]["period"] != 1.0 and "bg_hue" in e and list(e) == list(au_.AUTOMATION_SPECS), "automations: les courbes par defaut gardees en memoire sont rendues en copies privees")
+
+
 def check_automation_plage() -> None:
     """Courbes d'automation sur toute la plage du curseur (0 a 100 %), anciennes courbes converties a l'identique (pur)."""
     print("-- automations : de 0 a 100 % du curseur, presets d'avant intacts (pur)")
@@ -22487,10 +22610,10 @@ def check_brain_engine() -> None:
 
 
 def check_fluidite_vj() -> None:
-    """Fluidite de la partie VJ (#264) : un set de 40 scenes dans une vraie fenetre de reglages (panneau etendu ouvert), et les trois gestes
+    """Fluidite de la partie VJ (#264) : une bibliotheque de 120 scenes completes (~3 Mo) et un set de 40 scenes dans une vraie fenetre de reglages (panneau etendu ouvert), et les trois gestes
     de la soiree chronometres (duree de l'appel + de ce que Tk repeint ensuite) : clic sur une scene, scene suivante du VJ, bascule de l'ordre
     (Full Randomizer <-> dans l'ordre). `FLUID_VERBOSE=1` affiche le detail par poste (core.uistats)."""
-    print("Fluidite VJ : 40 scenes, clic de scene, scene suivante, bascule d'ordre")
+    print("Fluidite VJ : 120 scenes dont 40 dans le set, clic de scene, scene suivante, bascule d'ordre")
     try:
         import tkinter as tk
         probe = tk.Tk()
@@ -22499,6 +22622,7 @@ def check_fluidite_vj() -> None:
         print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
         return
     import copy
+    import json
     import queue
     import tempfile as _tf
     import threading
@@ -22537,9 +22661,16 @@ def check_fluidite_vj() -> None:
         sbook, sc, vj = c["scene_book"], c["scenes"], c["vj"]
         for _ in range(8):
             root.update()
-        for k in range(40):
-            sbook.put({"name": f"Scene {k:02d}", "bg": "live", "mode": "live", "live_preset": None, "fond": None, "overlay": {}})
+        big = big_library(120)
+        big["sets"][0]["entries"] = [_scenes.SceneBook._entry({}, x["name"]) for x in big["scenes"][:40]]
+        _scenes.SCENES_PATH.write_text(json.dumps(big, indent=2), encoding="utf-8")
         sbook.set_vj(order="seq")
+        reads = {"n": 0}
+        real_read = Path.read_text
+
+        def counted(self, *a, **k):
+            reads["n"] += self in (_scenes.SCENES_PATH, _scenes.MASTERS_PATH)
+            return real_read(self, *a, **k)
         sc["expand"](True)
         for _ in range(400):                              # le panneau se remplit par lots : on attend la fin avant de mesurer
             root.update()
@@ -22581,8 +22712,16 @@ def check_fluidite_vj() -> None:
                 top = sorted(stats.ops.items(), key=lambda kv: -kv[1][1])[:8]
                 out[name + "_ops"] = [(k, v[0], round(v[1]), round(v[2])) for k, v in top]
 
-        gesture("clic", lambda k: sc["apply"](f"Scene {(k * 7 + 3) % 40:02d}"))
-        gesture("suivante", lambda k: vj["advance"]())
+        Path.read_text = counted
+        try:
+            gesture("clic", lambda k: sc["apply"](f"Scene {(k * 7 + 3) % 40:02d}"))
+            gesture("suivante", lambda k: vj["advance"]())
+            sc["expand"](False)
+            sc["expand"](True)
+            root.update()
+        finally:
+            Path.read_text = real_read
+        out["lectures"] = reads["n"]
         order_btn = next(w for w in _walk(sc["panel"]) if w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("ordre"))
 
         def toggle(k: int) -> None:
@@ -22623,8 +22762,10 @@ def check_fluidite_vj() -> None:
         (core_params.OVERLAY_PRESETS_PATH, core_params.BACKGROUND_PRESETS_PATH, _scenes.SCENES_PATH, _scenes.MASTERS_PATH,
          core_autosave.AUTOSAVE_PATH, live.preset_store.path, core_params.BRAIN_UI_PATH) = saved_paths
     check("error" not in out, "fluidite VJ: le scenario se deroule sans exception", out.get("error", ""))
+    check(out.get("lectures") == 0, "fluidite VJ: clics, scenes suivantes et ouverture du panneau ne relisent jamais le fichier des scenes", str(out.get("lectures")))
+    # 300 ms : 120 scenes completes depuis la suite de #264 (220 ms valait pour 40 scenes vides, qui cachaient la relecture du fichier)
     # budgets (#264) : medianes en ms, GPU logiciel, fenetre sans projection. Avant les corrections : ~300, ~300 et ~2400 ; mesures apres : ~85, ~85 et ~150.
-    for name, budget, what in (("clic", 220, "un clic sur une scene"), ("suivante", 220, "la scene suivante du VJ"), ("ordre", 500, "la bascule de l'ordre (Full Randomizer <-> dans l'ordre)")):
+    for name, budget, what in (("clic", 300, "un clic sur une scene"), ("suivante", 300, "la scene suivante du VJ"), ("ordre", 500, "la bascule de l'ordre (Full Randomizer <-> dans l'ordre)")):
         got = sorted(out.get(name, []))
         median = got[len(got) // 2] if got else 1e9
         check(median <= budget, f"fluidite VJ (40 scenes): {what} repond en moins de {budget} ms (mediane)", f"{median:.0f} ms")
@@ -24838,12 +24979,13 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
+    "check_scene_cache",
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",

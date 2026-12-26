@@ -1253,13 +1253,13 @@ def install(c):
 
     ROWS_FIRST, ROWS_BATCH = 10, 4
 
-    def panel_signature(rows: list[dict], settings: dict) -> str:
+    def panel_signature(settings: dict) -> str:
         """Tout ce qui, hors la scene active, change ce que le panneau affiche : s'il est identique, on ne reconstruit rien. L'ORDRE du VJ n'y est pas
         (#264) : le libelle « ordre : ... » et le resume sont mis a jour en place (`sync_head`), et passer de / vers Full Randomizer ne fait que
         changer de corps (`show_view` : les lignes des scenes sont cachees et gardees, pas detruites : ~1,2 s)."""
         lock_keys = ("lock_bg", "lock_media", "lock_fx")                  # reglages du Full Randomizer (#265) : seuls les verrous sont dans le panneau
         quiet = {k: (v if k != "random" else {x: v[x] for x in lock_keys if x in v}) for k, v in settings.items() if k != "order"}
-        return json.dumps([quiet, rows, rnd["info"],
+        return json.dumps([quiet, scene_book.stamp(), rnd["info"],
                            sum(1 for v in getattr(s, "thumb_cache", {}).values() if v != "pending"), dnd["ok"],
                            scene_book.active_set_name(), scene_book.set_names()], sort_keys=True, default=str)
 
@@ -1354,7 +1354,7 @@ def install(c):
         rows = scene_book.rows()
         settings = scene_book.vj()
         current = current_index(rows)
-        sig = panel_signature(rows, settings)
+        sig = panel_signature(settings)
         if not force and sig == panel_state["sig"] and scene_panel.winfo_children():
             sync_head(rows, settings, current)
             for refs in panel_state["rows"].values():
@@ -1568,7 +1568,7 @@ def install(c):
         summary.set(panel_summary(rows, scene_book.vj()))
         if "seconds" in kw:
             btn.configure(text=dur_label(rows[index]))
-        panel_state["sig"] = panel_signature(rows, scene_book.vj())
+        panel_state["sig"] = panel_signature(scene_book.vj())
         return True
 
     def keep_on_screen() -> None:

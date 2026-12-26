@@ -59,7 +59,7 @@ def install(c):
     def bar_signature() -> tuple:
         """Tout ce que la barre affiche SAUF la scene active et les reglages du VJ (ordre, duree, drop : les variables de son menu sont mises a
         jour en place, #264) : identique = rien a reconstruire (le VJ qui enchaine les scenes ne la detruit plus a chaque changement)."""
-        rows_ = scene_book.rows()
+        rows_ = scene_book.rows(light=True)
         return (
             tuple((r["index"], r["name"], str(r["media"]), r["scene"].get("bg"), r["scene"].get("mode")) for r in rows_),
             scene_book.active_set_name(), tuple((n, len(scene_book.get_set(n)["entries"])) for n in scene_book.set_names()),
@@ -83,7 +83,7 @@ def install(c):
         sig = bar_signature()
         if proj_ui.get("bar_sig") == sig and proj_ui.get("bar_btns") and proj_ui.get("strip") is not None \
                 and scene_bar.winfo_children():
-            current_ = current_index(scene_book.rows())
+            current_ = current_index(scene_book.rows(light=True))
             active_ = None
             for btn_, i_ in proj_ui["bar_btns"]:
                 on_ = i_ == current_
