@@ -25539,9 +25539,6 @@ def check_shader_variants() -> None:
         r = gl.Renderer(ctx, (64, 36), None)
         r.rng = np.random.default_rng(3)
         r.set_logo(logo)
-        # Sans mipmaps : le contour lumineux lit le logo par `texture()` sous un `if` qui diverge, ou GLSL laisse le niveau de mipmap indefini. Sur une puce AMD,
-        # une centaine de pixels autour du logo changeaient au hasard (jusqu'a 6 niveaux) entre deux dessins du MEME programme.
-        r.logo_tex.filter = (gl.moderngl.LINEAR, gl.moderngl.LINEAR)
         r.set_compiler(comp)
         for prog in (r.scene_prog, r.post_prog):
             prog.chooser.hold_s = 0.0
