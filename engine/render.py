@@ -2008,7 +2008,8 @@ def hex_to_rgb(text: str, fallback: str = DEFAULT_PARAMS["logo_glow_color"]) -> 
 class PerfGuard:
     """Garde-fou de charge : previent quand le GPU ne tient plus l'image. Le budget est une image a 60 Hz au plus (un
     projecteur a 59 Hz ne demande pas plus, un ecran a 144 Hz ne rend pas le budget impossible). Moyenne lissee des temps
-    GPU mesures ; alerte apres `HOLD_S` secondes au-dessus de `HIGH` x budget, levee sous `LOW` x budget (hysterese :
+    GPU mesures ; alerte apres `HOLD_S` secondes au-dessus de `HIGH` x budget ET en retard (`late`, core/gpu_load.py : des images
+    sont vraiment manquees a cause du GPU, #530), levee sous `LOW` x budget ou des que la cadence est retrouvee (hysterese :
     pas de message qui clignote). `update()` renvoie le texte a afficher, ou None quand tout va bien. Pure (testable)."""
 
     HIGH, LOW, HOLD_S, ALPHA = 0.90, 0.80, 2.0, 0.2
@@ -2025,16 +2026,16 @@ class PerfGuard:
         """Le fond vient de changer de resolution (#523) : on laisse `HOLD_S` a la nouvelle charge avant de juger."""
         self.over_since, self.active = None, False
 
-    def update(self, gpu_ms: float, now: float, params: dict) -> str | None:
+    def update(self, gpu_ms: float, now: float, params: dict, late: bool = True) -> str | None:
         self.avg = gpu_ms if self.avg == 0.0 else self.avg + self.ALPHA * (gpu_ms - self.avg)
-        if self.avg > self.HIGH * self.budget_ms:
+        if late and self.avg > self.HIGH * self.budget_ms:
             if self.over_since is None:
                 self.over_since = now
             if now - self.over_since >= self.HOLD_S:
                 self.active = True
         else:
             self.over_since = None
-            if self.avg < self.LOW * self.budget_ms:
+            if not late or self.avg < self.LOW * self.budget_ms:
                 self.active = False
         if not self.active:
             return None

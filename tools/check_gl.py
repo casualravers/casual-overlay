@@ -25026,7 +25026,7 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_background_scale_pure", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_gpu_load_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
@@ -25042,7 +25042,7 @@ SUITE = (
     "check_native_modes", "check_live_mode", "check_sphere_mode", "check_gui", "check_brain_gui", "check_fluidite_vj", "check_brain_iso", "check_brain_sismo", "check_brain_mandala", "check_brain_tunnel", "check_render", "check_drop_render", "check_calibration", "check_bench_kick", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_annoter_drums", "check_capture_block", "check_drop", "check_pulse",
     "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_bestof_engine", "check_rd_cover", "check_kaleidoscope_frame", "check_highlights_audio", "check_clips", "check_claude_md", "check_bugreport", "check_bugreport_cli", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_curve_gestes", "check_curve_formes", "check_curve_modes", "check_curve_hook", "check_recorder", "check_recording_render", "check_latence", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_server",
     "check_remote_fx", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_schedule", "check_palette", "check_stage_layout",
-    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
+    "check_groupes", "check_spout_pure", "check_spout_render", "check_spout_loop", "check_gpu_level_pure", "check_gpu_load_pure", "check_gpu_loop", "check_gpu_hud", "check_text_labyrinthe", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_faderscale_gui", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_xfx_rendu", "check_macros_rendu", "check_fond_damier_pure",
 )
 # Verifications qui ont besoin d'une variable d'environnement le temps de leur execution (posee puis retiree autour de l'appel).
 ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui valide le repli : les modes Snap / Ridge dessines par audio2wave en Python
@@ -26645,6 +26645,76 @@ def check_barclock_pure() -> None:
     check("fx_int1" not in ge.gate_since, "moteur (#337) : sans creneau (courbe dessinee), l'onde de choc redevient celle du son", str(ge.gate_since))
 
 
+def check_gpu_load_pure() -> None:
+    """Charge reelle du GPU (#530, pur) : la cadence, les images manquees A CAUSE du GPU, le cout debarrasse des baisses de frequence d'une carte dediee."""
+    print("Charge GPU (#530) : cadence tenue ou manquee, cout reel d'une scene (core/gpu_load.py)")
+    from core import gpu_load as gl_
+    check(gl_.target_fps(144, 146.9) == 60.0 and gl_.target_fps(59, 60.2) == 59.0 and gl_.target_fps(144, 30.0) == 30.0 and gl_.target_fps(60, 0.0) == 60.0 and gl_.target_fps(None, 0.0) == 60.0,
+          "Charge GPU : cible = le plus petit entre l'ecran, la limite d'images et 60")
+
+    def run(seconds, fps, gpu, load=None, guard=None, t=0.0, every=8):
+        """Boucle simulee : `gpu(i)` ms a la i-eme mesure, une image sur `every`. Rend (charge, garde-fou, alertes, heure)."""
+        load, guard, seen, n = load or gl_.GpuLoad(60.0), guard or gl.PerfGuard(60), [], 0
+        for i in range(int(seconds * fps)):
+            t += 1.0 / fps
+            load.frame(t)
+            if i % every == 0:
+                ms = gpu(n)
+                n += 1
+                load.sample(ms)
+                seen.append(guard.update(ms, t, {}, load.late(guard.avg or ms)))
+        return load, guard, seen, t
+
+    # carte dediee a 60 images/s, serie mesuree sur la RX 5500M : 3,5 a 18 ms pour un travail de ~3,6 ms
+    dedicated = (12.7, 3.6, 4.4, 5.4, 3.5, 8.9, 3.6, 14.9, 15.4, 5.5, 3.6, 17.6)
+    load, guard, seen, _t = run(6.0, 60.0, lambda i: dedicated[i % len(dedicated)])
+    check(not any(seen) and 3.4 <= load.cost(guard.avg) <= 4.5, "Charge GPU : carte dediee qui tient 60 images/s, pas d'alerte et cout reel ~3,6 ms", f"{load.cost(guard.avg):.1f} ms, moyenne {guard.avg:.1f}")
+    load, guard, seen, t = run(6.0, 60.0, lambda i: 16.0)
+    check(not any(seen) and not guard.active, "Charge GPU : temps au-dessus du seuil mais cadence tenue, pas d'alerte (orange au plus)")
+    # vraie surcharge de la puce integree : 17,2 ms, 49,5 images/s (mesure de #524)
+    load, guard, seen, t = run(6.0, 49.5, lambda i: 17.2)
+    first = next((i for i, m in enumerate(seen) if m), None)
+    check(first is not None and 2.0 <= first * 8 / 49.5 <= 3.5 and abs(load.cost(guard.avg) - guard.avg) < 1e-6, "Charge GPU : vraie surcharge, alerte apres ~2 s comme avant, cout = moyenne", str(first))
+    _l, guard, seen, t = run(3.0, 60.0, lambda i: 15.6, load, guard, t)
+    check(seen[-1] is None and not guard.active, "Charge GPU : cadence retrouvee, l'alerte tombe meme si le temps reste haut")
+    _l, _g, seen, _t = run(6.0, 30.0, lambda i: 17.0)
+    check(seen[-1] is not None, "Charge GPU : vsync a 60 Hz qui tombe a 30 images/s pour 17 ms, c'est le GPU")
+    # fenetre cachee, bridee par Windows (mesure de #524 : 3,6 a 3,9 images/s, 4 a 45 ms)
+    load, guard, seen, _t = run(20.0, 3.8, lambda i: 45.0 if i % 2 else 17.7, every=1)
+    check(not any(seen) and load.fps() < 5.0, "Charge GPU : fenetre bridee par Windows, pas d'alerte")
+    # pointe isolee : une image de 0,8 s (depart d'un Coral) au milieu d'une cadence tenue
+    load, guard = gl_.GpuLoad(60.0), gl.PerfGuard(60)
+    _l, _g, a, t = run(3.0, 60.0, lambda i: 6.0, load, guard)
+    load.frame(t + 0.8)
+    load.sample(800.0)
+    late = load.late(300.0)
+    guard.update(800.0, t + 0.8, {}, late)
+    _l, _g, b, _t = run(4.0, 60.0, lambda i: 6.0, load, guard, t + 0.8)
+    check(not late and not any(a + b), "Charge GPU : une pointe isolee ne compte pas comme une cadence manquee")
+    # hysterese : 56 images/s ne declenche pas, mais ne leve pas non plus un retard deja constate
+    load = run(2.0, 56.0, lambda i: 15.6)[0]
+    before = load.late(15.6)
+    load, _g, _s, t = run(2.0, 50.0, lambda i: 17.0)
+    during = load.late(17.0)
+    load = run(2.0, 56.0, lambda i: 15.6, load, None, t)[0]
+    check((before, during, load.late(15.6)) == (False, True, True), "Charge GPU : hysterese de la cadence (manquee sous 90 %, retrouvee a 95 %)", str((before, during, load.late(15.6))))
+    # scene suivante : les mesures de l'ancienne ne servent plus
+    load = run(3.0, 60.0, lambda i: 4.0)[0]
+    load.scene(1)
+    check(load.cost(9.0) == 9.0, "Charge GPU : apres un changement de scene, la moyenne sert tant qu'il y a trop peu de mesures")
+    for _ in range(8):
+        load.sample(7.0)
+    load.scene(1)
+    check(load.cost(9.0) == 7.0, "Charge GPU : le cout suit la scene en cours ; la meme scene ne vide pas les mesures")
+    check(gl_.GpuLoad(60.0).fps() == 0.0 and not gl_.GpuLoad(60.0).late(20.0) and gl_.GpuLoad(60.0).cost(5.0) == 5.0, "Charge GPU : sans image ni mesure, rien n'est affirme")
+    # securite GPU du VJ : la scene suivante garde ses effets sur la carte dediee
+    from core import safety
+    nxt = {"cell_on": 1.0, "holo_on": 1.0}
+    calm = run(6.0, 60.0, lambda i: dedicated[i % len(dedicated)])
+    check(safety.cap_values(nxt, {}, calm[0].cost(calm[1].avg), 16.7)[1] == [] and safety.cap_values(nxt, {}, calm[1].avg, 16.7)[1] != [],
+          "Charge GPU : securite du VJ, avec le cout reel aucun effet coupe (la moyenne en coupait)")
+
+
 def check_gpu_level_pure() -> None:
     print("Budget GPU visible (#318) : niveaux vert / orange / rouge (core/gpu_level.py)")
     from core import gpu_level as g
@@ -26833,6 +26903,9 @@ def check_gpu_loop() -> None:
     i_lvl = src.find("core_gpu.level(")
     check(0 < i_upd < i_lvl and "guard.active" in src[i_lvl:i_lvl + 200] and "recording.active" in src[i_lvl - 300:i_lvl + 300],
           "boucle GL : le niveau GPU se calcule apres PerfGuard.update, avec son alerte (rouge) ; pas de niveau pendant un enregistrement", str((i_upd, i_lvl)))
+    gui = (ROOT / "gui" / "gl_gui.py").read_text(encoding="utf-8")
+    check(src.find("gpu_load.frame(") > src.find("glfw.swap_buffers(handle)") > 0 and 0 < src.find("gpu_load.sample(") < i_upd and "gpu_load.late(" in src[i_upd:i_upd + 160] and 'status["gpu_cost_ms"]' in src
+          and 'status.get("gpu_cost_ms"' in gui, "boucle GL (#530) : cadence comptee a chaque image, alerte liee aux images manquees, cout reel donne a la securite du VJ")
     check('s.status["gpu_level"]' in src and 'status.pop("gpu_level"' in src and "renderer.gpu_level = None" in src,
           "projection : le niveau est publie dans s.status et retire (et le HUD remis a zero) quand il n'y a plus de mesure ou a la fermeture")
     check("uniform float u_gpu_ratio;" in frag and "uniform float u_gpu_level;" in frag, "post.frag : uniforms u_gpu_ratio et u_gpu_level declares")

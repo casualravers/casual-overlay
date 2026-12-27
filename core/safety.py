@@ -92,7 +92,7 @@ def cap_values(values: dict, current: dict, gpu_ms: float, budget_ms: float, ren
                bg_scale: float = 1.0, next_bg_scale: float = 1.0) -> tuple[dict, list[str]]:
     """Allege `values` (reglages que la scene suivante va poser) si, ajoutes a la charge du moment, ils depasseraient le budget.
 
-    `current` = reglages du moment, `gpu_ms` = temps GPU lisse mesure avec ces reglages (0 = pas de mesure : rien n'est change),
+    `current` = reglages du moment, `gpu_ms` = cout reel de la scene en cours (`gpu_load.cost`, #530 ; 0 = pas de mesure : rien n'est change),
     `budget_ms` = temps disponible par image. Rend (valeurs eventuellement allegees, libelles des effets coupes). Pure : `values` n'est
     pas modifie. Un effet (ou un fond stochastique) deja present dans le look du moment n'est pas compte deux fois (la mesure l'inclut).
     `bg_scale` : resolution du fond pendant la mesure ; `next_bg_scale` : la plus basse que la scene pourra prendre (#523 : le fond baisse avant qu'un effet soit coupe)."""

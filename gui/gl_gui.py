@@ -2509,7 +2509,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             recorder = getattr(s, "recording", None)
             frozen = bool(recorder is not None and recorder.active) or float(params.get("spout_on", 0.0)) >= 0.5
             bg_low = bgscale.lowest(str(params.get("bg_resolution", "auto")), bg_now, frozen)      # #523 : le fond baissera avant qu'un effet soit coupe
-            values, lightened = safety.cap_values(values, params, float(s.status.get("gpu_ms", 0.0)), float(s.status.get("gpu_budget_ms", 16.7)),
+            values, lightened = safety.cap_values(values, params, float(s.status.get("gpu_cost_ms", s.status.get("gpu_ms", 0.0))), float(s.status.get("gpu_budget_ms", 16.7)),
                                                   getattr(s, "render_size", None), bg_now, bg_low)
             if lightened:
                 note += f" (allegee pour le GPU : {', '.join(lightened)} coupe(s))"

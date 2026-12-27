@@ -54,6 +54,13 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   retire). Deux affichages qui ne font que le lire : le **voyant `GPU 9 / 17 ms`** de la barre des scenes (a gauche du voyant de kick, `width=15` fixe,
   `gui_bar.py` + `gpu_tick` dans `gui_vj.py`, gris `GPU --` sans niveau) et une **sixieme barre du HUD** (touche H, `post.frag` : hauteur = temps / budget, memes trois
   couleurs ; uniforms `u_gpu_ratio` et `u_gpu_level`, -1 = pas de barre). Non verifie sans materiel : la lisibilite des couleurs sur le videoprojecteur.
+- **Pas de fausse alerte sur une carte dediee** (#530, `core/gpu_load.py`, pur) : une carte dediee baisse sa frequence quand elle a du temps, le meme travail y dure alors plus longtemps
+  (RX 5500M a 60 images/s : 3,5 a 18 ms d'une mesure a l'autre pour un travail de ~3,6 ms ; puce integree : 15,3 a 15,5). Deux corrections, les memes sur toutes les cartes :
+  1. `GpuLoad.late` : l'alerte, le rouge et la baisse Auto du fond demandent AUSSI des images manquees : moins de 90 % de la cible (ecran, limite d'images, 60 au plus) sur la derniere seconde, sans
+     son plus long intervalle (la pointe d'un depart de Coral ne compte pas), retrouvee a 95 %. Et le GPU doit occuper au moins 40 % de l'image : une fenetre cachee, que Windows bride a 4 images/s,
+     n'est pas une surcharge. Temps haut et cadence tenue = orange au plus ; l'alerte tombe des que la cadence revient.
+  2. `GpuLoad.cost` (`status["gpu_cost_ms"]`) : cout reel de la scene = premier decile des mesures des 3 dernieres secondes, vide a chaque scene ; la moyenne si le GPU est vraiment en retard ou avec
+     moins de 8 mesures. C'est ce que lit la **securite GPU du VJ** ; le voyant garde la moyenne (son infobulle previent). Verifie sur une vraie bibliotheque de 124 scenes : aucune allegee depuis les scenes mesurees.
 - **Shaders sans les effets coupes** (#522, `core/shader_variants.py`, `engine/variants.py`) : `scene.frag` et `post.frag` contiennent tous les effets, et le GPU en payait une partie meme
   coupes (+1 a +3 ms par image entre le 10 et le 25/12, a chaque effet ajoute). Une **variante** est le meme texte ou les interrupteurs eteints sont figes (`const float u_melt = 0.0;`) : le
   compilateur du pilote retire le code mort, l'image est identique par construction. Une cle par passe (fond, logo, logo seul, post-traitement) est tiree a chaque image des valeurs envoyees ;
@@ -81,4 +88,4 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   49 -> 119-122 images/s) ; Coral 13,7-15,2 -> 6,9-7,1 ms (37-45 -> 71-79) ; Live 3,5 -> 1,6 ms (156 -> 235). La recopie vers l'ecran est comprise dans les images/s. 99 % des images : 19-23 -> 8-15 ms
   sur les Noise field. A 60 images/s, les deux Noise field tiennent 60 (56 et 50 avant). La pointe de 0,6-0,8 s au depart du Coral reste sur les deux cartes. Images identiques a l'oeil.
   **Piege** : a 60 images/s la carte dediee affiche 11,5-12,5 ms sur ces memes scenes (sans doute parce qu'elle baisse sa frequence quand elle a du temps) : le temps GPU n'y dit plus la marge reelle,
-  or `PerfGuard`, le voyant et la securite GPU du VJ s'y fient. Non verifie : videoprojecteur en HDMI, vsync, Spout, micro (analyse lancee par `sys.executable`, donc par le lanceur), chaleur, batterie.
+  corrige par #530 pour l'alerte et la securite GPU du VJ. Non verifie : videoprojecteur en HDMI, vsync, Spout, micro (analyse lancee par `sys.executable`, donc par le lanceur), chaleur, batterie.
