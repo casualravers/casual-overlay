@@ -255,7 +255,7 @@ RADIO_ICONS = {
     "zoom": "zoom", "rotation": "refresh", "pas fixe": "steps", "continu": "flat", "back and forth": "pingpong",
     # effets de transition et de tirage
     "crossfade": "circles", "echo": "echo", "freeze": "pause", "invert": "invert", "poster": "layers", "magnet": "magnet", "mirror l-r": "mirror_h",
-    "mirror t-b": "mirror_v", "random": "dice", "auto": "sparkle", "manuelle": "cursor", "materiel": "chip", "aucun": "none", "aucune": "none", "jamais": "none",
+    "mirror t-b": "mirror_v", "random": "dice", "auto": "sparkle", "manuelle": "cursor", "materiel": "chip", "dedicated": "bolt", "integrated": "chip", "aucun": "none", "aucune": "none", "jamais": "none",
     # son et rythme
     "kick": "tap", "highs": "treble", "bandes": "bars", "onde sonore": "wave", "mesure": "ruler", "temps": "clock", "drop seul": "drop",
     # styles des panneaux d'audio2wave (Live, Snap, Sphere)
