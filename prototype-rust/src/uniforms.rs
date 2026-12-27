@@ -1,0 +1,343 @@
+//! Les valeurs envoyees aux shaders, comme `Renderer.draw` (engine/render.py) les calcule, pour ce que le prototype reprend : fonds Classic, Duo, damier fixe et
+//! Noise field, logo image ou texte, quatre effets de base au repos. Sans son : toutes les entrees audio sont celles du silence (#538 les remplacera).
+
+use std::collections::BTreeMap;
+
+use crate::reglages::{Table, Valeurs};
+
+pub type Uniforms = BTreeMap<&'static str, Vec<f32>>;
+
+/// Temps depuis le dernier kick et depuis le 1er temps de la mesure, quand on n'entend rien (comme l'application).
+const SANS_KICK: f64 = 10.0;
+const SANS_MESURE: f64 = 1000.0;
+
+/// Onde interieure de Noise field au repos (`core.stotex.wave_params` dans le silence) : amplitude, frequence, vitesse, demi-epaisseur.
+const ONDE_REPOS: (f64, f64, f64, f64) = (0.0, 0.03, 0.4, 2.0);
+
+/// Ce que l'on sait du logo une fois sa texture chargee.
+#[derive(Clone, Copy, Debug)]
+pub struct Logo {
+    pub largeur: u32,
+    pub hauteur: u32,
+    pub est_texte: bool,
+}
+
+/// Phases d'animation integrees image par image : changer une vitesse ne fait pas sauter le motif.
+#[derive(Default)]
+pub struct Horloge {
+    dernier: Option<f64>,
+    defilement: f64,
+    bascule: f64,
+    reelle: f64,
+    onde: f64,
+}
+
+impl Horloge {
+    pub fn avancer(&mut self, t: f64, p: &Valeurs) {
+        let dt = self.dernier.map_or(0.0, |avant| (t - avant).clamp(0.0, 0.1));
+        self.dernier = Some(t);
+        self.defilement += dt * p.nombre("bg_speed");
+        self.bascule += dt * p.nombre("bg_flip");
+        self.reelle += dt;
+        if noise_field(p) && p.texte("bg_sto_tex") == "wave" {
+            self.onde = (self.onde + dt * ONDE_REPOS.2) % 6283.185307;
+        }
+    }
+}
+
+pub fn noise_field(p: &Valeurs) -> bool {
+    p.texte("bg_mode") == "pattern" && p.texte("bg_palette") == "stochastique"
+}
+
+/// Le fond est-il de ceux que le prototype dessine ? Sinon : noir.
+fn fond_repris(p: &Valeurs) -> bool {
+    p.texte("bg_mode") == "pattern" && p.texte("bg_palette") != "labyrinthe"
+}
+
+pub fn couleur(texte: &str, repli: &str) -> [f64; 3] {
+    for candidat in [texte, repli] {
+        let c = candidat.trim().trim_start_matches('#');
+        if c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let canal = |i: usize| u8::from_str_radix(&c[i..i + 2], 16).unwrap_or(0) as f64 / 255.0;
+            return [canal(0), canal(2), canal(4)];
+        }
+    }
+    [0.37, 0.83, 0.78]
+}
+
+/// (cx, cy, demi-largeur, demi-hauteur) du logo, origine haut gauche : `logo_layout` sans pulsation ni tremblement (silence).
+pub fn placer_logo(largeur: f64, hauteur: f64, aspect: f64, echelle: f64, centre: (f64, f64), est_texte: bool) -> [f64; 4] {
+    let (mut l, mut h);
+    if est_texte {
+        h = (echelle * hauteur).min(0.95 * hauteur).max(2.0);
+        l = h * aspect;
+    } else {
+        let cote = (echelle * hauteur).min(0.95 * largeur.min(hauteur)).max(2.0);
+        (l, h) = if aspect >= 1.0 { (cote, cote / aspect) } else { (cote * aspect, cote) };
+    }
+    if l > 0.95 * largeur {
+        (l, h) = (0.95 * largeur, 0.95 * largeur / aspect);
+    }
+    let (dl, dh) = (l / largeur / 2.0, h / hauteur / 2.0);
+    [centre.0.max(dl).min(1.0 - dl), centre.1.max(dh).min(1.0 - dh), dl, dh]
+}
+
+/// Intensites des quatre deformations : (fond, logo). Lie, le logo reprend celles du fond.
+fn effets(p: &Valeurs) -> (Vec<f64>, Vec<f64>) {
+    let force = |on: &str, int: &str| -> Vec<f64> { p.liste(on).iter().zip(p.liste(int)).take(4).map(|(a, b)| a * b * p.nombre("master")).collect() };
+    let fond = force("fx_on", "fx_int");
+    let logo = if p.allume("fx_link") { fond.clone() } else { force("fxl_on", "fxl_int") };
+    (fond, logo)
+}
+
+fn rectangle(p: &Valeurs, logo: Option<Logo>, (l, h): (u32, u32)) -> [f64; 4] {
+    let aspect = logo.map_or(1.0, |x| x.largeur as f64 / x.hauteur as f64);
+    let est_texte = logo.is_some_and(|x| x.est_texte);
+    placer_logo(l as f64, h as f64, aspect, p.nombre(if est_texte { "text_scale" } else { "logo_scale" }), (p.nombre("logo_x"), p.nombre("logo_y")), est_texte)
+}
+
+struct Sortie(Uniforms);
+
+impl Sortie {
+    fn n(&mut self, nom: &'static str, v: f64) {
+        self.0.insert(nom, vec![v as f32]);
+    }
+    fn v(&mut self, nom: &'static str, v: &[f64]) {
+        self.0.insert(nom, v.iter().map(|x| *x as f32).collect());
+    }
+}
+
+/// Les valeurs de `scene.frag` (fond et logo). `u_pass` est pose par le rendu.
+pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) -> Uniforms {
+    let mut u = Sortie(Uniforms::new());
+    let couleur_de = |cle: &str, repli: &str| couleur(p.texte(cle), repli);
+    let (fx_on, fx_int) = (p.liste("fx_on"), p.liste("fx_int"));
+    let force_logo = fx_on.get(4).unwrap_or(&0.0) * fx_int.get(4).unwrap_or(&0.0) * p.nombre("master");
+    let texte = logo.filter(|l| l.est_texte);
+
+    u.v("u_res", &[taille.0 as f64, taille.1 as f64]);
+    u.n("u_bg_px", 1.0);
+    u.v("u_video_crop", &[0.0, 0.0, 1.0, 1.0]);
+    // logo
+    u.v("u_logo_rect", &rectangle(p, logo, taille));
+    u.n("u_logo_on", logo.is_some() as u8 as f64);
+    u.n("u_logo_straight", 0.0);
+    u.n("u_logo_opacity", p.nombre("logo_opacity").clamp(0.0, 1.0));
+    u.n("u_glow", (p.nombre("logo_glow") * force_logo).min(3.0));
+    u.n("u_glow_radius", p.nombre("logo_glow_radius"));
+    u.v("u_glow_color", &couleur_de("logo_glow_color", "#5fd4c8"));
+    let (tl, th) = logo.map_or((1.0, 1.0), |l| (l.largeur as f64, l.hauteur as f64));
+    u.v("u_text_border", &[if texte.is_some() { p.nombre("text_border").clamp(0.0, 8.0) } else { 0.0 }, tl, th]);
+    u.v("u_ola", &[0.0, 0.0, 1.0, 0.1]);
+    // fond genere
+    u.n("u_bg_mode", fond_repris(p) as u8 as f64);
+    u.n(
+        "u_bg_palette",
+        match (p.texte("bg_palette"), p.texte("bg_checker_style")) {
+            ("damier", "duo") => 1.0,
+            ("damier", "fixed") => 2.0,
+            ("stochastique", _) => 3.0,
+            _ => 0.0,
+        },
+    );
+    u.n("u_bg_frame", (hl.reelle * 30.0).trunc());
+    u.v("u_bg_c1", &couleur_de("bg_color1", "#3a1cff"));
+    u.v("u_bg_c2", &couleur_de("bg_color2", "#14f0d8"));
+    u.v("u_bg_phase", &[hl.defilement, hl.bascule]);
+    u.n("u_bg_tile", p.nombre("bg_tile"));
+    u.n("u_bg_checker", p.nombre("bg_checker"));
+    u.n("u_bg_react", p.nombre("bg_react").max(0.0));
+    u.n("u_bg_hue", p.nombre("bg_hue"));
+    u.n("u_bg_angle", p.nombre("bg_angle"));
+    // Noise field
+    u.v("u_sto", &[p.nombre("bg_sto_size"), p.nombre("bg_sto_regular"), p.nombre("bg_sto_vary"), p.nombre("bg_sto_density")]);
+    let champ = match p.texte("bg_sto_field") {
+        "waves" => 1.0,
+        "gradient" => 2.0,
+        _ => 0.0,
+    };
+    u.v("u_sto2", &[champ, p.nombre("bg_sto_invert"), p.nombre("bg_sto_rainbow"), 0.0]);
+    u.n("u_sto_soft", p.nombre("bg_sto_soft"));
+    u.v("u_sto_tiles", &[p.nombre("bg_sto_tile").round_ties_even().clamp(1.0, 8.0), p.allume("bg_sto_tile_stagger") as u8 as f64]);
+    u.n(
+        "u_sto_levels",
+        match p.texte("bg_sto_levels") {
+            "2" => 2.0,
+            "3" => 3.0,
+            _ => 0.0,
+        },
+    );
+    let b = couleur_de("bg_sto_border_color", "#ffffff");
+    u.v("u_sto_border", &[b[0], b[1], b[2], p.nombre("bg_sto_border")]);
+    let onde = noise_field(p) && p.texte("bg_sto_tex") == "wave";
+    if onde {
+        u.v("u_sto_wave", &[ONDE_REPOS.0, ONDE_REPOS.1, hl.onde, ONDE_REPOS.3]);
+    }
+    u.v("u_sto_tex", &[onde as u8 as f64, p.nombre("bg_sto_tex_scale").clamp(0.3, 3.0), p.nombre("bg_sto_tex_contrast").clamp(0.0, 1.0), 0.0]);
+    // silence, et interrupteurs des effets non repris
+    for nom in ["u_bass", "u_beat", "u_cell", "u_melt", "u_melt_fade", "u_use_pre"] {
+        u.n(nom, 0.0);
+    }
+    u.v("u_bg_hit", &[0.0; 3]);
+    u.v("u_sto_au", &[0.0; 4]);
+    u.v("u_fill_k", &[0.0; 4]);
+    u.0
+}
+
+/// Les valeurs de `sto_field.frag`, ou `None` si le fond n'est pas Noise field.
+pub fn champ(p: &Valeurs, hl: &Horloge, table: &Table, taille: (u32, u32)) -> Option<Uniforms> {
+    noise_field(p).then(|| {
+        let mut u = Sortie(Uniforms::new());
+        u.v("u_res", &[taille.0 as f64, taille.1 as f64]);
+        u.n("u_phase", hl.defilement);
+        u.n("u_angle", p.nombre("bg_angle"));
+        u.n("u_kick", 0.0);
+        u.n("u_field", table.champs_noise.get(p.texte("bg_sto_field")).and_then(|n| n.as_f64()).unwrap_or(0.0));
+        u.0
+    })
+}
+
+/// Les valeurs de `post.frag` (effets de chaque couche et composition).
+pub fn post(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32), t: f64) -> Uniforms {
+    let mut u = Sortie(Uniforms::new());
+    let rect = rectangle(p, logo, taille);
+    let lie = p.allume("fx_link");
+    let present = logo.is_some() as u8 as f64;
+    let (fond, sur_logo) = effets(p);
+    u.n("u_logo_on", present);
+    u.n("u_layer_on", present);
+    u.v("u_fx_bg", &fond);
+    u.v("u_fx_logo", &sur_logo);
+    u.v("u_fx_state", &p.liste("fx_on"));
+    u.v("u_center_logo", &if lie { [0.5, 0.5] } else { [rect[0], 1.0 - rect[1]] });
+    u.n("u_salt_logo", if lie { 0.0 } else { 13.0 });
+    u.v("u_res", &[taille.0 as f64, taille.1 as f64]);
+    u.n("u_time", t);
+    u.n("u_ctime", hl.reelle);
+    // un vecteur audio par effet (ondulation, onde de choc, glitch, aberration) : basses, aigus, kick, secondes depuis le kick
+    let repos = [0.0, 0.0, 0.0, SANS_KICK, 0.0, 0.0, 0.0, SANS_MESURE, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, SANS_KICK];
+    u.v("u_au_bg", &repos);
+    u.v("u_au_logo", &repos);
+    u.n("u_since_beat", SANS_KICK);
+    // reglages de salle, a leur valeur neutre : une scene n'y touche pas
+    for (nom, v) in [
+        ("u_bg_level", 1.0),
+        ("u_camount", p.nombre("comp_amount")),
+        ("u_ccx", p.nombre("comp_cx")),
+        ("u_ccy", p.nombre("comp_cy")),
+        ("u_ctile", p.nombre("comp_tile")),
+        ("u_cseg", p.nombre("comp_seg")),
+        ("u_cseg2", p.nombre("comp_seg")),
+        ("u_cgx", 0.5),
+        ("u_cgs", 1.0),
+        ("u_strobe_dark", p.nombre("strobe_dark")),
+        ("u_trans", -1.0),
+        ("u_gpu_level", -1.0),
+        ("u_gpu_ratio", 0.0),
+    ] {
+        u.n(nom, v);
+    }
+    for nom in [
+        "u_bass",
+        "u_mid",
+        "u_high",
+        "u_rms",
+        "u_beat",
+        "u_flash",
+        "u_strobe",
+        "u_foudre",
+        "u_hue",
+        "u_warmth",
+        "u_dark",
+        "u_dark_beat",
+        "u_csym",
+        "u_csym2",
+        "u_cmix",
+        "u_clogo",
+        "u_crot",
+        "u_cpix",
+        "u_cwarp",
+        "u_trail",
+        "u_trans_kind",
+        "u_holo",
+        "u_hud",
+        "u_x_on",
+    ] {
+        u.n(nom, 0.0);
+    }
+    for nom in ["u_drop_uv", "u_drop_fx", "u_drop_light", "u_nz_bg", "u_nz_logo"] {
+        u.v(nom, &[0.0; 4]);
+    }
+    u.0
+}
+
+/// Uniforms que le prototype n'envoie pas, et pourquoi l'image n'en depend pas. Un nom absent d'ici et different de l'application fait echouer la comparaison.
+#[cfg(test)]
+fn sans_effet(nom: &str) -> bool {
+    let coupes = ["u_holo_", "u_foudre_", "u_cell_", "u_melt_", "u_nz_"]; // reglages d'effets dont l'interrupteur est a zero (compare, lui)
+    let unites = ["u_video", "u_logo", "u_text_rank", "u_fill", "u_sto_tile", "u_sto_ftex", "u_rd_tex", "u_scene", "u_prev", "u_trans_tex", "u_pass"]; // numeros de texture et passe
+    unites.contains(&nom) || (coupes.iter().any(|c| nom.starts_with(c)) && !matches!(nom, "u_nz_bg" | "u_nz_logo" | "u_melt_fade"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reglages::{lire_json, lire_scenes};
+
+    #[test]
+    fn logo_dans_le_cadre() {
+        let r = placer_logo(1280.0, 720.0, 1.0, 0.5, (0.0, 1.0), false);
+        assert!((r[0] - r[2]).abs() < 1e-12 && (r[1] + r[3] - 1.0).abs() < 1e-12, "un logo pousse dans un coin y reste entier : {r:?}");
+        let r = placer_logo(1280.0, 720.0, 40.0, 0.5, (0.5, 0.5), true);
+        assert!((r[2] - 0.475).abs() < 1e-12, "un texte tres long tient dans la largeur : {r:?}");
+    }
+
+    #[test]
+    fn couleurs() {
+        assert_eq!(couleur("#ff0000", "#000000"), [1.0, 0.0, 0.0]);
+        assert_eq!(couleur("rouge", "#0000ff"), [0.0, 0.0, 1.0]);
+        assert_eq!(couleur("#\u{e9}\u{e9}\u{e9}", "#00ff00"), [0.0, 1.0, 0.0], "six octets mais pas six chiffres");
+    }
+
+    /// Chaque valeur envoyee aux shaders, sur chaque cas exporte, contre celle de l'application.
+    #[test]
+    fn memes_valeurs_que_l_application() {
+        let export = crate::dossier_export();
+        let table = Table::lire(&export.join("reglages.json")).unwrap();
+        let ref_ = lire_json(&export.join("cas.json")).unwrap();
+        let scenes = lire_scenes(&export.join("scenes.json"), &table).unwrap();
+        let taille = (ref_["taille"][0].as_u64().unwrap() as u32, ref_["taille"][1].as_u64().unwrap() as u32);
+        let (images, pas) = (ref_["images"].as_u64().unwrap(), ref_["pas"].as_f64().unwrap());
+        let cas = ref_["cas"].as_array().unwrap();
+        assert_eq!(cas.len(), scenes.len());
+        let mut ecarts = Vec::new();
+        for (c, s) in cas.iter().zip(&scenes) {
+            assert!(s.remarques.is_empty(), "{} : {:?}", s.nom, s.remarques);
+            let logo = crate::logo::charger(&s.valeurs, &[export.join("textes")]).unwrap().map(|l| l.info());
+            let mut hl = Horloge::default();
+            (0..images).for_each(|i| hl.avancer(i as f64 * pas, &s.valeurs));
+            let t = (images - 1) as f64 * pas;
+            for (programme, calcule) in [
+                ("scene", scene(&s.valeurs, &hl, logo, taille)),
+                ("post", post(&s.valeurs, &hl, logo, taille, t)),
+                ("champ", champ(&s.valeurs, &hl, &table, taille).unwrap_or_default()),
+            ] {
+                for (nom, attendu) in c["uniforms"][programme].as_object().unwrap() {
+                    if sans_effet(nom) || nom == "u_ola" {
+                        continue; // u_ola : seul son premier nombre (eteinte) compte, compare ci-dessous
+                    }
+                    let attendu: Vec<f64> = attendu.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+                    match calcule.get(nom.as_str()) {
+                        None => ecarts.push(format!("{} / {programme} : {nom} pas envoye (application : {attendu:?})", s.nom)),
+                        Some(v) if v.len() != attendu.len() || v.iter().zip(&attendu).any(|(a, b)| (*a as f64 - b).abs() > 1e-4 * b.abs().max(1.0)) => {
+                            ecarts.push(format!("{} / {programme} : {nom} = {v:?}, application {attendu:?}", s.nom))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(c["uniforms"]["scene"]["u_ola"][0].as_f64(), Some(0.0));
+        }
+        assert!(ecarts.is_empty(), "{} ecart(s) :\n{}", ecarts.len(), ecarts.join("\n"));
+    }
+}

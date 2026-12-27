@@ -5,3 +5,5 @@ output/
 dist/
 sources/audio2wave/bin/
 .claude/settings.local.json
+prototype-rust/target/
+prototype-rust/export/

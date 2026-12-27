@@ -78,6 +78,7 @@ engine/          moteur sans rendu GL (importe core/ et les dependances facultat
 gui/             fenetre de reglages Tk, modules PLATS (importes par leur nom : `audio2wave_gl` ajoute gui/ a `sys.path`) : gl_gui, gui_*, skin, theme, icons, py_modes, gui_colors, gui_gates
 tools/           check_gl.py (`python tools/check_gl.py`), build_portable.py (`python tools/build_portable.py --zip`) ; ils ajoutent la racine du depot a `sys.path`
 docs/            documents de conception (PLAN_POC_GL.md)
+prototype-rust/  prototype de la reecriture en Rust (#271, #526) : projection avec les memes shaders, a juger ; voir son README.md, hors CI
 lanceur/         casual-gpu.exe : Python sur la carte graphique dediee (#528), avec sa source et son empreinte
 Racine : audio2wave_gl.py (point d'entree), start.bat (lanceur, a garder ici), README.md, CLAUDE.md, requirements-gl.txt. `engine/diagnostics.py` : diagnostic de demarrage.
 sources/audio2wave/  audio2wave (copie interne, modules plats, voir plus haut)
@@ -213,7 +214,7 @@ Le detail de chaque fonctionnalite (decisions, pieges, mesures, verifications) e
 - **Projection** ([docs/fonctions/projection.md](docs/fonctions/projection.md)) : moniteurs, plein ecran, projection a la demande (`Projection`), reprise automatique, garde-fou GPU (`PerfGuard`), choix de la carte graphique (`core/gpu_card.py`, `lanceur/`, #528), budget GPU visible en vert / orange / rouge (voyant de la barre, barre du HUD, `core/gpu_level.py`, #318) et optimisations.
 - **Exploitation** ([docs/fonctions/exploitation.md](docs/fonctions/exploitation.md)) : panique, master des effets, tap tempo, journal de session, auto-sauvegarde, palette Ctrl+K, mode scene, aide et console.
 - **Medias externes** ([docs/fonctions/medias-externes.md](docs/fonctions/medias-externes.md)) : doodles du site, QR code, enregistrement video + audio (`core/recording.py`, `engine/recorder.py`), sortie Spout vers MadMapper (`engine/spout.py`, #316), telecommande telephone.
-- **Outillage** ([docs/fonctions/outillage.md](docs/fonctions/outillage.md)) : diagnostic de demarrage, version portable, installeur .exe (#294), detail des verifications et de la CI, mesures du poste de dev, lanceur `start.bat`, planche de preuves / fuzz des reglages / checklist d'essai (#195), hors POC.
+- **Outillage** ([docs/fonctions/outillage.md](docs/fonctions/outillage.md)) : diagnostic de demarrage, version portable, installeur .exe (#294), detail des verifications et de la CI, mesures du poste de dev, lanceur `start.bat`, planche de preuves / fuzz des reglages / checklist d'essai (#195), export pour le prototype Rust (#526), hors POC.
 - **Effets complementaires** ([docs/fonctions/extra-fx.md](docs/fonctions/extra-fx.md)) : onze effets sur l'image composee (chroma radial, traine RGB, kick invert / poster, shockwave, gouttes, tranches, VHS, saccades, gelatine, torsion, cisaillement), table `core/xfx.py`, onglet Extra FX, #429 a #432.
 - **Cerveau** ([docs/fonctions/cerveau.md](docs/fonctions/cerveau.md)) : visualizer de ce que l'appli entend, predit et decide (issue #192) : journal `core/brain.py`, publications du moteur et de la GUI, panneau `gui/gui_brain.py` (vues iso / mandala / tunnel / sismo), prediction, budget mesure (`tools/mesure_cerveau.py`).
 
