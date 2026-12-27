@@ -25539,9 +25539,6 @@ def check_shader_variants() -> None:
         r = gl.Renderer(ctx, (64, 36), None)
         r.rng = np.random.default_rng(3)
         r.set_logo(logo)
-        # Sans mipmaps : le contour lumineux lit le logo par `texture()` sous un `if` qui diverge, ou GLSL laisse le niveau de mipmap indefini. Sur une puce AMD,
-        # une centaine de pixels autour du logo changeaient au hasard (jusqu'a 6 niveaux) entre deux dessins du MEME programme.
-        r.logo_tex.filter = (gl.moderngl.LINEAR, gl.moderngl.LINEAR)
         r.set_compiler(comp)
         for prog in (r.scene_prog, r.post_prog):
             prog.chooser.hold_s = 0.0
@@ -25571,6 +25568,16 @@ def check_shader_variants() -> None:
             got, used, gap = image(over)
             check(got[0] >= 2 and got[1] >= 1 and got[2] == 0, f"variantes ({name}): compilees a cote et chargees", str(got))
             check(used and gap[0] <= 1, f"variantes ({name}): meme image que le programme complet", f"programmes attendus {used}, ecart max {gap[0]} ; entre deux images completes {gap[1]}")
+        r = gl.Renderer(ctx, (64, 36), None)          # programme complet, logo a mipmaps et contour lumineux : meme instant, meme image au pixel pres
+        r.set_logo(logo)
+        draws = 10 if logiciel else 60
+        shots = []
+        for i in range(12 + draws):
+            r.draw(fbo, size, state, dict(base, **cases["effets du fond"]), 5.0)
+            if i >= 12:
+                shots.append(fbo.read(components=3))
+        check(float(base["logo_glow"]) > 0 and r.logo_tex.filter[0] == gl.moderngl.LINEAR_MIPMAP_LINEAR and len(set(shots)) == 1,
+              f"contour lumineux: {draws} dessins identiques donnent la meme image au pixel pres", f"{len(set(shots))} image(s) distincte(s)")
         freeze = va.sv.freeze                          # la comparaison sait-elle voir une faute ? post.frag fige avec un fond 3 % trop sombre
         va.sv.freeze = lambda source, key: freeze(source, tuple(key) + (("u_bg_level", 0.97),))
         try:
