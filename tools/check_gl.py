@@ -21968,8 +21968,9 @@ def check_rd_redraw() -> None:
               f"efface {gone:.2f}, ressemblance {corr:.2f}, couvert {c0:.3f} -> {s.cover():.3f}, minimum {s.low:.3f}")
         if kw.get("sym") == "quad":
             v = s.r.read_v()
-            check(float(np.abs(v - v[:, ::-1]).max()) < 1e-3 and float(np.abs(v - v[::-1]).max()) < 1e-3,
-                  "redessin: la bande et son semis gardent la symetrie (Freedom 0 : miroir exact)", f"{np.abs(v - v[:, ::-1]).max():.4f}")
+            # arrondis amplifies par la simulation : 0,0003 sur une carte graphique, 0,002 en rendu logiciel (CI) ; un motif non symetrique donne ~0,3
+            check(float(np.abs(v - v[:, ::-1]).max()) < 0.02 and float(np.abs(v - v[::-1]).max()) < 0.02,
+                  "redessin: la bande et son semis gardent la symetrie (Freedom 0 : miroir aux arrondis pres)", f"{np.abs(v - v[:, ::-1]).max():.4f}")
     for shape in (0.0, 1.0):
         s = Sim(shape, "living").run(12000)
         a, c = s.seen(), s.cover()
