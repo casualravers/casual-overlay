@@ -25318,6 +25318,9 @@ def check_shader_variants() -> None:
         r = gl.Renderer(ctx, (64, 36), None)
         r.rng = np.random.default_rng(3)
         r.set_logo(logo)
+        # Sans mipmaps : le contour lumineux lit le logo par `texture()` sous un `if` qui diverge, ou GLSL laisse le niveau de mipmap indefini. Sur une puce AMD,
+        # une centaine de pixels autour du logo changeaient au hasard (jusqu'a 6 niveaux) entre deux dessins du MEME programme.
+        r.logo_tex.filter = (gl.moderngl.LINEAR, gl.moderngl.LINEAR)
         r.set_compiler(comp)
         for prog in (r.scene_prog, r.post_prog):
             prog.chooser.hold_s = 0.0
@@ -25328,22 +25331,32 @@ def check_shader_variants() -> None:
                 break
             time.sleep(0.005)
         got = (len(r.scene_prog.ready), len(r.post_prog.ready), r.scene_prog.failed + r.post_prog.failed)
-        kept, shots = (r.scene_prog.ready, r.post_prog.ready), []
+        kept, shots, used = (r.scene_prog.ready, r.post_prog.ready), {True: [], False: []}, True
         r.set_compiler(None)
-        for ready in (False, False, False, True, False, True):      # meme instant ; les premieres images laissent se poser ce qui avance a chaque dessin (trainee, glitch)
+        settle = 12                                    # la trainee (image precedente) se stabilise en quelques dessins
+        for i, ready in enumerate((False,) * settle + (False, True) * 3 + (False,)):      # meme instant, programme complet et variantes en alternance
             r.scene_prog.ready, r.post_prog.ready = kept if ready else ({}, {})
             r.draw(fbo, size, state, dict(base, **over), 5.0)
-            shots.append((r.post_prog.last is not None, np.frombuffer(fbo.read(components=3), dtype=np.uint8).astype(int)))
+            used = used and (r.post_prog.last is not None, r.scene_prog.last is not None) == (ready, ready)
+            if i >= settle:
+                shots[ready].append(np.frombuffer(fbo.read(components=3), dtype=np.uint8).astype(int))
         r.scene_prog.ready, r.post_prog.ready = kept
         r.scene_prog.release_variants()
         r.post_prog.release_variants()
-        gap = lambda a, b: int(np.abs(shots[a][1] - shots[b][1]).max())
-        return got, (shots[3][0], shots[4][0]), (gap(3, 4), gap(2, 4))
+        worst = lambda some: max(int(np.abs(a - b).max()) for a in some for b in shots[False])      # le PIRE ecart avec une image complete
+        return got, used, (worst(shots[True]), worst(shots[False]))
     try:
         for name, over in cases.items():
             got, used, gap = image(over)
             check(got[0] >= 2 and got[1] >= 1 and got[2] == 0, f"variantes ({name}): compilees a cote et chargees", str(got))
-            check(used == (True, False) and gap[0] <= max(1, gap[1] + 1), f"variantes ({name}): meme image que le programme complet", f"{used}, ecart max {gap[0]} ; entre deux images completes {gap[1]}")
+            check(used and gap[0] <= 1, f"variantes ({name}): meme image que le programme complet", f"programmes attendus {used}, ecart max {gap[0]} ; entre deux images completes {gap[1]}")
+        freeze = va.sv.freeze                          # la comparaison sait-elle voir une faute ? post.frag fige avec un fond 3 % trop sombre
+        va.sv.freeze = lambda source, key: freeze(source, tuple(key) + (("u_bg_level", 0.97),))
+        try:
+            got, used, gap = image(cases["effets du fond"])
+        finally:
+            va.sv.freeze = freeze
+        check(got[2] == 0 and used and gap[0] >= 4 and gap[1] <= 1, "variantes: une variante fausse de 3 % est vue par la comparaison", f"{got}, {used}, ecart max {gap[0]} ; entre deux images completes {gap[1]}")
         check(ctx.error == "GL_NO_ERROR", "variantes: aucune erreur OpenGL", str(ctx.error))
         r = gl.Renderer(ctx, (64, 36), None)
         r.set_compiler(comp)

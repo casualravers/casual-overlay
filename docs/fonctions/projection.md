@@ -70,7 +70,9 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   `CASUAL_NO_VARIANTS=1` les coupe (comparaison). **Ajouter un effet** : mettre son interrupteur dans une liste de `core/shader_variants.py` (jamais un interrupteur qui bat avec le son) ;
   sinon il recommence a couter partout. `scene_prog` / `post_prog` sont des `LiveProgram` : `prog[nom].value` marche, mais la valeur part au dessin.
   Mesures (puce AMD integree, 1080p, logo texte) : tout coupe 2,9 -> 1,2 ms ; logo seul 4,6 -> 1,6 ; logo + halo 8,3 -> 5,5 ; huit vraies scenes -1,2 a -3,3 ms (12,7-19,5 -> 10,0-16,9 ms).
-  Tests : `check_shader_variants_pure`, `check_shader_variants` (image comparee au programme complet, ecart 0 ; ignore si le pilote n'exporte pas ses programmes).
+  Tests : `check_shader_variants_pure`, `check_shader_variants` (image comparee au programme complet, ecart 0, et une variante volontairement fausse de 3 % doit etre vue ; ignore si le pilote n'exporte pas ses programmes).
+  **Piege** : le contour lumineux appelle `logo_at()`, donc `texture(u_logo)`, sous un `if` qui diverge : le niveau de mipmap y est indefini, et une centaine de pixels autour du logo changent au hasard
+  (jusqu'a 6 niveaux sur une puce AMD) entre deux dessins identiques. Le test retire donc les mipmaps de son logo avant de comparer ; toute autre comparaison exacte d'images avec logo et contour doit en faire autant.
 - **Resolution du fond genere** (#523, `core/bgscale.py`) : reglage **Background resolution** de l'onglet Display (`bg_resolution`, portee `device` : `auto` / `100` / `83` / `67`). La passe du
   fond ecrit dans `scene_tex`, qui a sa propre taille (`Renderer._ensure_background`, `Renderer.bg_scale`) et que `post.frag` agrandit en bilineaire ; la couche du logo, le QR code et le HUD
   restent a la taille de l'image. `u_res` reste la taille de l'IMAGE (cases, points, bordures : memes places, memes epaisseurs) ; seuls les bords lisses suivent `u_bg_px` (cote d'un pixel
