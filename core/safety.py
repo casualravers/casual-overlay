@@ -65,8 +65,9 @@ def effects_cost(values: dict, render_size: tuple[int, int] | None = None) -> fl
     return total * _scale(render_size)
 
 
-def background_cost(values: dict, render_size: tuple[int, int] | None = None) -> float:
-    """Surcout estime (ms par image) du fond de `values` : seuls les fonds generes stochastique et labyrinthe en ont un notable."""
+def background_cost(values: dict, render_size: tuple[int, int] | None = None, bg_scale: float = 1.0) -> float:
+    """Surcout estime (ms par image) du fond de `values` : seuls les fonds generes stochastique et labyrinthe en ont un notable.
+    `bg_scale` : resolution du fond (#523), le cout du stochastique suit son carre."""
     if values.get("bg_mode") != "pattern":
         return 0.0
     if values.get("bg_palette") == "labyrinthe":
@@ -79,26 +80,28 @@ def background_cost(values: dict, render_size: tuple[int, int] | None = None) ->
         load = reaction.step_load(float(values.get("bg_rd_scale", 1.0) or 1.0), half=values.get("bg_rd_sym", "none") == "none", speed=speed)      # sans symetrie : etat en demi-precision (#225)
         from core import plant                         # colonisation instantanee (#321) : une passe de plus par image a la taille de la grille (independante du rendu)
         planting = plant.PLANT_COST_MS if float(values.get("bg_rd_instant", 0.0) or 0.0) > 0.0 else 0.0
-        return BG_RD_COST_MS * _scale(render_size) * (0.4 + 0.6 * load) + zones + planting
+        return BG_RD_COST_MS * _scale(render_size) * (0.4 + 0.6 * load) + zones + planting      # `bg_scale` sans effet : la simulation a sa propre taille (mesure : -1 %)
     if values.get("bg_palette") != "stochastique":
         return 0.0
     border = max(0.0, min(float(values.get("bg_sto_border", 0.0) or 0.0), 12.0))
     extra = BG_STO_BORDER_BASE_MS + BG_STO_BORDER_PER_PX_MS * border if border > 0.0 else 0.0
-    return (BG_STO_COST_MS.get(values.get("bg_sto_field", "noise"), BG_STO_COST_MS["noise"]) + extra) * _scale(render_size)
+    return (BG_STO_COST_MS.get(values.get("bg_sto_field", "noise"), BG_STO_COST_MS["noise"]) + extra) * _scale(render_size) * bg_scale * bg_scale
 
 
-def cap_values(values: dict, current: dict, gpu_ms: float, budget_ms: float, render_size: tuple[int, int] | None = None) -> tuple[dict, list[str]]:
+def cap_values(values: dict, current: dict, gpu_ms: float, budget_ms: float, render_size: tuple[int, int] | None = None,
+               bg_scale: float = 1.0, next_bg_scale: float = 1.0) -> tuple[dict, list[str]]:
     """Allege `values` (reglages que la scene suivante va poser) si, ajoutes a la charge du moment, ils depasseraient le budget.
 
     `current` = reglages du moment, `gpu_ms` = temps GPU lisse mesure avec ces reglages (0 = pas de mesure : rien n'est change),
     `budget_ms` = temps disponible par image. Rend (valeurs eventuellement allegees, libelles des effets coupes). Pure : `values` n'est
-    pas modifie. Un effet (ou un fond stochastique) deja present dans le look du moment n'est pas compte deux fois (la mesure l'inclut)."""
+    pas modifie. Un effet (ou un fond stochastique) deja present dans le look du moment n'est pas compte deux fois (la mesure l'inclut).
+    `bg_scale` : resolution du fond pendant la mesure ; `next_bg_scale` : la plus basse que la scene pourra prendre (#523 : le fond baisse avant qu'un effet soit coupe)."""
     if gpu_ms <= 0 or budget_ms <= 0:
         return values, []
     nxt = {k: values.get(k, current.get(k, 0.0)) for k, _l, _m in EFFECT_COST_MS}
     nxt.update({k: values.get(k, current.get(k)) for k in BG_KEYS})
-    predicted = (gpu_ms - effects_cost(current, render_size) - background_cost(current, render_size)
-                 + effects_cost(nxt, render_size) + background_cost(nxt, render_size))
+    predicted = (gpu_ms - effects_cost(current, render_size) - background_cost(current, render_size, bg_scale)
+                 + effects_cost(nxt, render_size) + background_cost(nxt, render_size, next_bg_scale))
     out = dict(values)
     dropped: list[str] = []
     for key, label, _ms in EFFECT_COST_MS:

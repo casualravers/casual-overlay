@@ -180,6 +180,7 @@ class Session:
         self.doodle_queue: queue.SimpleQueue = queue.SimpleQueue()   # doodles decodes par le fil de recuperation, lus par le fil GL
         self.status: dict = manager.status if manager else {}
         self.status.setdefault("fps", 0.0)
+        self.scene_seq = 0                                # compte les scenes posees (GUI) : la resolution du fond repart a 100 % a chacune (#523)
         self.commands: queue.SimpleQueue = queue.SimpleQueue()
         self.stop_event = threading.Event()               # fermeture de tout le programme
         self.finished_event = threading.Event()

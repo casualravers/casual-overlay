@@ -346,7 +346,7 @@ def check_gui() -> None:
     fake_proj = FakeProjection()
     s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=fake_proj,
            commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(),
-           finished_event=threading.Event(), mode="live", pysrc=None, mode_args={}, reader=manager.reader)
+           finished_event=threading.Event(), scene_seq=0, mode="live", pysrc=None, mode_args={}, reader=manager.reader)
     original_gain = args.gain
     out: dict = {}
 
@@ -2051,6 +2051,8 @@ def check_gui() -> None:
     check(lt.get("automation_window") == (True, True, True),
           "fenetre d'automation (#427) : construite cachee (jamais montree avant d'etre prete), visible une fois finie, construite en moins de 6 s", str(lt.get("automation_window")))
     check(lt.get("xfx_tab") == (True, True, True), "onglet Extra FX : une case par effet, l'interrupteur ecrit le reglage", str(lt.get("xfx_tab")))
+    check(out.get("gpu_tip") == (True, "Fond calcule a 83 % (Background resoluti", "Budget GPU"), "resolution du fond (GUI): l'infobulle du voyant GPU la dit, largeur inchangee", str(out.get("gpu_tip")))
+    check(out.get("bg_res") == ("67", "auto", True), "resolution du fond (GUI): les choix ecrivent le reglage", str(out.get("bg_res")))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -13159,7 +13161,17 @@ def gui_gpu_steps(c, s, out) -> None:
 
     none, ok, warn, over = show(None), show("ok"), show("warn"), show("over")
     big = show("ok", ms=123.4)
+    s.status["bg_scale"] = 5 / 6                         # fond reduit (#523) : dit dans l'infobulle, largeur du voyant inchangee
+    small = show("warn")
+    out["gpu_tip"] = (small[2] == warn[2], ui["gpu_tip"].text[:40])
+    s.status["bg_scale"] = 1.0
     back = show(None)
+    out["gpu_tip"] += (ui["gpu_tip"].text[:10],)
+    c["synced"]["bg_resolution"].set("67")
+    out["bg_res"] = s.params["bg_resolution"]
+    c["synced"]["bg_resolution"].set("auto")
+    seq = s.scene_seq
+    out["bg_res"] = (out["bg_res"], s.params["bg_resolution"], isinstance(seq, int))
     out["gpu_gui"] = {"none": none[:2], "ok": ok[:2], "warn": warn[:2], "over": over[:2], "big": big[0], "back": back[:2],
                       "widths": {none[2], ok[2], warn[2], over[2], big[2], back[2]}}
     for key, val in saved.items():
@@ -22653,7 +22665,7 @@ def check_fluidite_vj() -> None:
             pass
 
     s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=Proj(),
-           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), mode="live",
+           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), scene_seq=0, mode="live",
            pysrc=None, mode_args={}, reader=manager.reader, recording=NS(active=False))
     out: dict = {"builds": 0}
 
@@ -22882,7 +22894,7 @@ def check_brain_gui() -> None:
         log.publish("kick", 0.9, t=t0 + 0.5 * k)
     log.publish("ripple", 0.8, reason="ripple : kick fort", cause="kick", t=t0 - 0.5)
     s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=Proj(),
-           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), mode="live",
+           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), scene_seq=0, mode="live",
            pysrc=None, mode_args={}, reader=manager.reader, brain=log, recording=NS(active=False))
 
     class Counting:
@@ -25012,13 +25024,13 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_background_scale_pure", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
-    "check_scene_cache", "check_shader_variants_pure", "check_shader_variants",
+    "check_scene_cache", "check_shader_variants_pure", "check_shader_variants", "check_background_scale_pure", "check_background_scale",
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
@@ -25121,6 +25133,89 @@ def write_step_summary(durations: dict, title: str) -> None:
                 fh.write(f"| {name} | {secs:.0f} |\n")
     except OSError:
         pass
+
+
+def check_background_scale_pure() -> None:
+    """Resolution du fond genere (#523, pur) : crans, decision Auto, cout pour la securite GPU."""
+    print("-- resolution du fond (pur)")
+    from core import bgscale, params_schema as ps, safety as sf
+    spec = ps.BY_KEY["bg_resolution"]
+    check(spec.default == "auto" and spec.choices == ("auto", "100", "83", "67") and spec.scope == "device", "resolution du fond: reglage du PC, Auto par defaut")
+    check("bg_resolution" in ps.OVERLAY_PRESET_EXCLUDED and "bg_resolution" not in ps.keys("bg"), "resolution du fond: ni dans les presets ni dans les scenes")
+    full = (1920, 1080)
+    check([bgscale.scaled(full, s) for s in bgscale.STEPS] == [(1920, 1080), (1600, 900), (1280, 720)] and bgscale.scaled((1, 1), 0.5) == (1, 1), "resolution du fond: tailles des trois crans")
+    a = bgscale.BackgroundScale()
+    check(a.update("auto", 1) is None and a.scale == 1.0, "Auto: part a 100 %")
+    check(a.update("auto", 1, over=True) == "baisse" and a.percent == 83 and a.update("auto", 1) is None and a.percent == 83, "Auto: surcharge = un cran de moins, et il y reste")
+    check(a.update("auto", 1, over=True) == "baisse" and a.percent == 67 and a.update("auto", 1, over=True) is None and a.percent == 67, "Auto: jamais sous 67 % (l'alerte GPU prend le relais)")
+    check(not any(a.update("auto", 1) for _ in range(500)) and a.percent == 67, "Auto: ne remonte jamais pendant une scene")
+    check(a.update("auto", 2, frozen=True) is None and a.percent == 67 and a.update("auto", 2, over=True, frozen=True) is None, "Auto: fige pendant un enregistrement ou une sortie Spout")
+    check(a.update("auto", 2) == "scene" and a.percent == 100, "Auto: remonte au changement de scene (apres le gel si elle a change pendant)")
+    check(a.update("67", 2) == "choix" and a.percent == 67 and a.update("67", 3, over=True) is None and a.percent == 67, "choix a la main: fixe, ni surcharge ni scene ne le changent")
+    check(a.update("100", 3, frozen=True) == "choix" and a.percent == 100, "choix a la main: applique meme pendant un enregistrement")
+    a.update("67", 3)
+    check(a.update("auto", 3) == "choix" and a.percent == 100, "retour a Auto: repart a 100 %")
+    check(a.update("n'importe quoi", 3) is None and a.percent == 100, "valeur inconnue = Auto")
+    check([bgscale.lowest("auto", 1.0), bgscale.lowest("auto", 0.9, frozen=True), bgscale.lowest("100", 1.0)] == [bgscale.STEPS[-1], 0.9, 1.0], "cran le plus bas que la scene suivante pourra prendre")
+    sto = {"bg_mode": "pattern", "bg_palette": "stochastique", "bg_sto_field": "noise"}
+    ref = sf.background_cost(sto, full)
+    check(abs(sf.background_cost(sto, full, 0.5) - ref / 4) < 1e-9 and sf.background_cost(sto, full, 1.0) == ref, "securite GPU: le cout du fond suit le carre de l'echelle")
+    lab = {"bg_mode": "pattern", "bg_palette": "labyrinthe", "bg_rd_mix": 1.0}
+    check(sf.background_cost(lab, full, 0.5) == sf.background_cost(lab, full), "securite GPU: reduire le labyrinthe ne rapporte rien (mesure), son cout reste entier")
+    check([bgscale.pays(v) for v in (sto, lab, dict(sto, bg_mode="live"), {})] == [True, False, False, False], "Auto: ne reduit que le fond ou cela soulage le GPU")
+    duo = {"bg_mode": "pattern", "bg_palette": "duo"}
+    nxt = dict(sto, cell_on=1.0)
+    check(sf.cap_values(nxt, duo, 5.5, 16.7, full)[1] == ["cellules"] and sf.cap_values(nxt, duo, 5.5, 16.7, full, 1.0, bgscale.STEPS[-1])[1] == [],
+          "securite GPU: en Auto, le fond peut baisser avant qu'on coupe un effet de la scene")
+
+
+def check_background_scale() -> None:
+    """Resolution du fond (#523) : 100 % identique, fond plus petit sans decalage, logo intact, aucune image noire."""
+    print("Resolution du fond : rendu")
+    from core import bgscale
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (480, 270)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    state = {"bass": 0.5, "mid": 0.3, "high": 0.3, "rms": 0.4, "beat": 0.4, "since_beat": 0.1, "beats": 3}
+    base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", auto_master=0.0, logo_jitter=0.0, fx_on=[0] * 5, fxl_on=[0] * 4)
+    logo = gl.render_text("AB")
+
+    def shots(over: dict, scales, with_logo: bool = True):
+        r = gl.Renderer(ctx, (64, 36), None)
+        if with_logo:
+            r.set_logo(logo)
+        got = []
+        for sc in scales:
+            r.bg_scale = sc
+            r._bg_scroll = r._bg_flip_t = r._sto_flick = 0.0
+            r.draw(fbo, size, state, dict(base, **over), 5.0)
+            image = np.frombuffer(fbo.read(components=3, alignment=1), np.uint8).reshape(size[1], size[0], 3).astype(int)
+            layer = np.frombuffer(r.layer_tex.read(), np.uint8).copy()
+            got.append((r.scene_tex.size, image, layer))
+        return got
+    for name, over in {"duo": dict(bg_palette="damier", bg_damier_style="duo", bg_checker=0.0), "noise field": dict(bg_palette="stochastique", bg_sto_border=2.0)}.items():
+        one, low, back = shots(over, (1.0, bgscale.STEPS[2], 1.0))
+        check([x[0] for x in (one, low, back)] == [size, (320, 180), size], f"{name}: seule la texture du fond change de taille", str([x[0] for x in (one, low, back)]))
+        check(np.array_equal(one[1], back[1]), f"{name}: revenu a 100 %, l'image est identique")
+        check(np.array_equal(one[2], low[2]) and one[2].any(), f"{name}: la couche du logo est identique a 67 %")
+        box = lambda im: im[:264, :].reshape(22, 12, 40, 12, 3).mean(axis=(1, 3))        # moyenne par pave : la finesse change, pas la place des formes
+        gap = np.abs(box(one[1]) - box(low[1]))
+        check(low[1].mean() > 5 and gap.mean() < 4.0, f"{name}: meme motif au meme endroit, pas d'image noire", f"ecart moyen {gap.mean():.2f}, max {gap.max():.1f}")
+    live = shots(dict(bg_mode="live"), (bgscale.STEPS[2],))
+    check(live[0][0] == size, "fond Live / video : jamais reduit", str(live[0][0]))
+    src = (ROOT / "engine" / "projection.py").read_text(encoding="utf-8")
+    i_up, i_auto, i_lvl = src.find("guard.update("), src.find("over=True"), src.find("core_gpu.level(")
+    check(0 < i_up < i_auto < i_lvl and "guard.calm()" in src, "boucle GL: Auto agit entre la mesure et l'alerte", str((i_up, i_auto, i_lvl)))
+    g = gl.PerfGuard(60)
+    for i in range(30):
+        g.update(20.0, 0.1 * i, {})
+    was = g.active
+    g.calm()
+    check(was and not g.active and g.update(20.0, 3.1, {}) is None and g.update(20.0, 5.2, {}) is not None, "garde-fou: apres un cran, 2 s de mesures avant la suite")
 
 
 def check_shader_variants_pure() -> None:

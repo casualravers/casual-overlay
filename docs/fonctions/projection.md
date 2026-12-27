@@ -64,3 +64,13 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   sinon il recommence a couter partout. `scene_prog` / `post_prog` sont des `LiveProgram` : `prog[nom].value` marche, mais la valeur part au dessin.
   Mesures (puce AMD integree, 1080p, logo texte) : tout coupe 2,9 -> 1,2 ms ; logo seul 4,6 -> 1,6 ; logo + halo 8,3 -> 5,5 ; huit vraies scenes -1,2 a -3,3 ms (12,7-19,5 -> 10,0-16,9 ms).
   Tests : `check_shader_variants_pure`, `check_shader_variants` (image comparee au programme complet, ecart 0 ; ignore si le pilote n'exporte pas ses programmes).
+- **Resolution du fond genere** (#523, `core/bgscale.py`) : reglage **Background resolution** de l'onglet Display (`bg_resolution`, portee `device` : `auto` / `100` / `83` / `67`). La passe du
+  fond ecrit dans `scene_tex`, qui a sa propre taille (`Renderer._ensure_background`, `Renderer.bg_scale`) et que `post.frag` agrandit en bilineaire ; la couche du logo, le QR code et le HUD
+  restent a la taille de l'image. `u_res` reste la taille de l'IMAGE (cases, points, bordures : memes places, memes epaisseurs) ; seuls les bords lisses suivent `u_bg_px` (cote d'un pixel
+  calcule, en pixels d'ecran). Tout nouveau motif : tailles en `u_res`, bords lisses en `u_bg_px` (ou `fwidth`). Live, Snap, Ridge, Sphere et la video ne sont jamais reduits.
+  **Auto** (`BackgroundScale`) : un cran de moins quand `PerfGuard` leve son alerte (2 s au-dessus de 90 % du budget), et l'alerte se tait tant qu'il reste un cran (`PerfGuard.calm` : 2 s de
+  mesures neuves entre deux crans) ; retour a 100 % **seulement** quand une scene est posee (`Session.scene_seq`), jamais pendant. Sans scene (reglages a la main), choisir 100 % puis Auto le
+  fait repartir. Fige pendant un enregistrement ou avec la sortie Spout ; un choix a la main s'applique toujours. Chaque changement va au journal, l'infobulle du voyant GPU le dit.
+  Auto ne reduit que le **Noise field** (`bgscale.pays`). Mesures (puce AMD integree, 1080p, vraies scenes avec logo, image entiere, variantes de #522 actives) : six scenes Noise field de
+  10,1-17,0 ms -> 8,0-14,2 ms a 83 % (-13 a -26 %) et 6,2-11,6 ms a 67 % (-23 a -48 %) ; deux scenes Coral -1 % et -2 % (leur cout est la simulation) : perdre en finesse n'y servirait a rien.
+  **Securite GPU du VJ** : `cap_values` compte le fond de la scene suivante a son cran le plus bas, donc le fond baisse avant qu'un effet soit coupe.

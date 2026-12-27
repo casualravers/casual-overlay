@@ -6,6 +6,7 @@
 uniform sampler2D u_video;      // rawvideo rgb24, PREMIERE ligne = haut de l'image
 uniform sampler2D u_logo;       // rgba premultiplie, premiere ligne = haut
 uniform vec2  u_res;            // taille du cadre en pixels
+uniform float u_bg_px;          // cote d'un pixel calcule du fond, en pixels d'ecran (1 = pleine resolution ; 1.2, 1.5 : fond reduit, #523) : largeur des bords lisses
 uniform vec4  u_video_crop;     // partie de u_video lue : decalage xy, part zw (0, 0, 1, 1 = toute l'image ; enregistrement vertical / carre = rognee au centre)
 uniform vec4  u_logo_rect;      // centre x, centre y (origine HAUT gauche, 0..1), demi-largeur, demi-hauteur (uv)
 uniform vec2  u_logo_cs;         // cos, sin de la rotation autour du centre (seuls les doodles pivotent ; sin = 0 : droit)
@@ -178,7 +179,7 @@ float sto_texture(vec2 p) {
         float period = 12.0 * u_sto_tex.y;
         float y = px.y + u_sto_wave.x * sin(px.x * u_sto_wave.y + u_sto_wave.z + px.y * 0.012);
         float dist = abs(fract(y / period) - 0.5) * period;                // distance a la ligne (au milieu de sa bande), en px
-        float aa = 0.5 * 720.0 / max(u_res.y, 1.0);
+        float aa = 0.5 * u_bg_px * 720.0 / max(u_res.y, 1.0);
         return 1.0 - smoothstep(u_sto_wave.w - aa, u_sto_wave.w + aa, dist);
     }
     vec2 base = px * u_sto_sweep.w;
@@ -212,7 +213,7 @@ vec3 stochastic_pattern(vec2 p) {
     float jamp = mix(0.5, 0.3, reg);                       // decalage maximal du point dans sa cellule (en cellules)
     // Rayon plafonne a ce que le voisinage 3 x 3 peut montrer : au-dela un gros point serait coupe a plat au bord du voisinage.
     float rmax = (1.5 - jamp) * s - 1.0;
-    float reach = min(0.5 * s * grow * (1.0 + abs(u_sto.z)), rmax) + 1.0;     // rayon maximal (bord anti-crenele compris)
+    float reach = min(0.5 * s * grow * (1.0 + abs(u_sto.z)), rmax) + u_bg_px;     // rayon maximal (bord anti-crenele compris)
     float cover = 0.0;
     float fdot = 0.0;
     float bw = u_sto_border.w * u_res.y / 720.0;
@@ -248,17 +249,17 @@ vec3 stochastic_pattern(vec2 p) {
                 rad *= smoothstep(rank - soft, rank + soft, f);
             }
             float dist = length(px - ctr);
-            float k = 1.0 - smoothstep(rad - 1.0, rad + 1.0, dist);
+            float k = 1.0 - smoothstep(rad - u_bg_px, rad + u_bg_px, dist);
             if (k > cover) {
                 cover = k;
                 fdot = f;
             }
-            if (rad - dist > bw + 1.0) {
+            if (rad - dist > bw + u_bg_px) {
                 deep = true;                               // pixel a plus de bw px sous la surface de CE point : tous ses echantillons y sont, jamais en bordure
             }
-            if (bw > 0.0 && !deep && dist < rad + bw + 1.0) {       // bordure : ce point peut couvrir un des echantillons du pixel (a bw px au plus)
+            if (bw > 0.0 && !deep && dist < rad + bw + u_bg_px) {       // bordure : ce point peut couvrir un des echantillons du pixel (a bw px au plus)
                 for (int q = 0; q < 12; q++) {
-                    ins[q] = max(ins[q], 1.0 - smoothstep(rad - 1.0, rad + 1.0, length(px + STO_SAMPLES[q] * bw - ctr)));
+                    ins[q] = max(ins[q], 1.0 - smoothstep(rad - u_bg_px, rad + u_bg_px, length(px + STO_SAMPLES[q] * bw - ctr)));
                 }
             }
         }

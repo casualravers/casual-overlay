@@ -9,10 +9,13 @@ from core.labels import label as ui_name
 
 # couleurs du voyant du budget GPU (#318) : vert / orange / rouge (le rouge est celui des alertes du statut, `gui_audio.ALERT_FG`)
 GPU_COLORS = {"ok": "#4cd964", "warn": "#ff9f1c", "over": "#ff5a4d"}
+GPU_TIP = ("Budget GPU (temps moyen par image / temps disponible), en direct. Vert : large marge (moins de 70 % du budget). Orange : on approche de la "
+           "limite (de 70 % a 90 %). Rouge : budget depasse, l'image va saccader (meme alerte que le message « GPU trop charge »). Gris : pas de mesure "
+           "(projection arretee ou enregistrement en cours). La meme couleur se retrouve dans une barre du HUD (touche H).")
 from core import bestof as core_bo
 from core import explain
 from core import foudre_styles
-from core import gpu_level as core_gpu
+from core import bgscale, gpu_level as core_gpu
 from core import highlights as core_hl
 from core import macros
 from core import recording as core_rec
@@ -1788,6 +1791,10 @@ def install(c):
                     lbl.configure(text=text)
                 if str(lbl.cget("fg")) != color:
                     lbl.configure(fg=color)
+                tip = vj_ui.get("gpu_tip")                  # resolution du fond reduite (#523) : dite dans l'infobulle, la largeur du voyant ne change pas
+                if tip is not None:
+                    scale = float(st.get("bg_scale", 1.0)) if level else 1.0
+                    tip.text = (f"Fond calcule a {bgscale.percent(scale)} % (Background resolution, onglet Display) ; le logo reste net. " if scale < 1.0 else "") + GPU_TIP
         except tk.TclError:
             vj_ui.pop("gpu", None)
         except Exception:
