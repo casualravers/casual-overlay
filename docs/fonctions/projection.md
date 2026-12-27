@@ -74,3 +74,11 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   Auto ne reduit que le **Noise field** (`bgscale.pays`). Mesures (puce AMD integree, 1080p, vraies scenes avec logo, image entiere, variantes de #522 actives) : six scenes Noise field de
   10,1-17,0 ms -> 8,0-14,2 ms a 83 % (-13 a -26 %) et 6,2-11,6 ms a 67 % (-23 a -48 %) ; deux scenes Coral -1 % et -2 % (leur cout est la simulation) : perdre en finesse n'y servirait a rien.
   **Securite GPU du VJ** : `cap_values` compte le fond de la scene suivante a son cran le plus bas, donc le fond baisse avant qu'un effet soit coupe.
+- **Carte graphique dediee** (essai #524, rien d'integre) : sur un PC a deux cartes, `python.exe` recoit la puce integree, meme avec « Hautes performances » regle dans Windows. Un petit lanceur
+  `.exe` qui **exporte** `AmdPowerXpressRequestHighPerformance` et `NvOptimusEnablement` (= 1) et appelle `Py_Main` de `python312.dll` **dans le meme processus** obtient la carte dediee
+  (constate : `Radeon RX 5500M` au lieu de `AMD Radeon(TM) Graphics`, pilote de 2020 ; l'application entiere demarre ainsi, le journal annonce la RX 5500M).
+  Mesures (fenetre 1080p, vraies scenes avec logo, fond a 100 %, variantes actives, sans limite d'images, trois passes) : deux Noise field 15,5 -> 3,9-4,6 ms et 17,2 -> 5,5 ms (56 -> 147-165 et
+  49 -> 119-122 images/s) ; Coral 13,7-15,2 -> 6,9-7,1 ms (37-45 -> 71-79) ; Live 3,5 -> 1,6 ms (156 -> 235). La recopie vers l'ecran est comprise dans les images/s. 99 % des images : 19-23 -> 8-15 ms
+  sur les Noise field. A 60 images/s, les deux Noise field tiennent 60 (56 et 50 avant). La pointe de 0,6-0,8 s au depart du Coral reste sur les deux cartes. Images identiques a l'oeil.
+  **Piege** : a 60 images/s la carte dediee affiche 11,5-12,5 ms sur ces memes scenes (sans doute parce qu'elle baisse sa frequence quand elle a du temps) : le temps GPU n'y dit plus la marge reelle,
+  or `PerfGuard`, le voyant et la securite GPU du VJ s'y fient. Non verifie : videoprojecteur en HDMI, vsync, Spout, micro (analyse lancee par `sys.executable`, donc par le lanceur), chaleur, batterie.
