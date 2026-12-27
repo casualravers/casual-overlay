@@ -26,7 +26,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent          # racine du depot (ce script est dans tools/)
 APP_FILES = ("audio2wave_gl.py", "requirements-gl.txt", "start.bat", "README.md", "LICENCES.txt")
-APP_DIRS = ("gl_shaders", "core", "engine", "gui", "tools")      # gui/ : fenetre de reglages ; tools/ : check_gl.py (le diagnostic l'importe pas, mais on le garde pour verifier sur place)
+APP_DIRS = ("gl_shaders", "core", "engine", "gui", "tools", "lanceur")      # gui/ : fenetre de reglages ; tools/ : check_gl.py (le diagnostic l'importe pas, mais on le garde pour verifier sur place)
 PY_SKIP_DIRS = {"Doc", "include", "libs", "Scripts", "__pycache__"}            # a la racine de l'installation Python
 LIB_SKIP = {"test", "tests", "idlelib", "lib2to3", "turtledemo", "ensurepip", "__pycache__", "site-packages"}
 SITE_SKIP = ("pip", "setuptools", "wheel", "_distutils_hack", "pkg_resources", "__pycache__")

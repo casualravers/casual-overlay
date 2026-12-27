@@ -220,6 +220,7 @@ def _gl_main(s: Session) -> None:
                          f"{len(glfw.get_monitors())} moniteur(s) : {[tuple(glfw.get_monitor_pos(m)) for m in glfw.get_monitors()]}")
         ctx = moderngl.create_context()
         sessionlog.event(gpulog.gpu_line(str(ctx.info.get("GL_RENDERER", "?")), str(ctx.info.get("GL_VENDOR", ""))))
+        s.status["gpu_name"] = str(ctx.info.get("GL_RENDERER", ""))              # affichee par l'onglet Display (#528) ; gardee apres la fermeture
         mode = glfw.get_video_mode(monitor)
         wx, wy = glfw.get_window_pos(window.handle)
         ww, wh = glfw.get_window_size(window.handle)

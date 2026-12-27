@@ -1,0 +1,7 @@
+{
+  "compilateur": "zig 0.17.1 (paquet pip ziglang)",
+  "commande": "zig cc -target x86_64-windows-gnu -municode -Os -s -Wall -o casual-gpu.exe casual-gpu.c",
+  "note": "source_sha256 : fins de ligne LF. La compilation date le fichier : le recompiler change exe_sha256, le noter ici. Le casual-gpu.lib produit a cote ne sert pas.",
+  "source_sha256": "38de37da8bf8e5ffa64be18e080c2d49d2f8762e7ef8b04327089b30ee0864eb",
+  "exe_sha256": "c0492b4a04bd9ff2ca65962b64b5fb5c835ee79137536f46c1b97609b00d7906"
+}

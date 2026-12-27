@@ -81,7 +81,20 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   Auto ne reduit que le **Noise field** (`bgscale.pays`). Mesures (puce AMD integree, 1080p, vraies scenes avec logo, image entiere, variantes de #522 actives) : six scenes Noise field de
   10,1-17,0 ms -> 8,0-14,2 ms a 83 % (-13 a -26 %) et 6,2-11,6 ms a 67 % (-23 a -48 %) ; deux scenes Coral -1 % et -2 % (leur cout est la simulation) : perdre en finesse n'y servirait a rien.
   **Securite GPU du VJ** : `cap_values` compte le fond de la scene suivante a son cran le plus bas, donc le fond baisse avant qu'un effet soit coupe.
-- **Carte graphique dediee** (essai #524, rien d'integre) : sur un PC a deux cartes, `python.exe` recoit la puce integree, meme avec « Hautes performances » regle dans Windows. Un petit lanceur
+- **Choix de la carte graphique** (#528, `core/gpu_card.py` pur, `lanceur/casual-gpu.exe`, `start.bat`) : reglage **Graphics card** de l'onglet Display, sous Background resolution : **Auto** (defaut :
+  carte dediee sur secteur, puce integree sur batterie ; pas de batterie ou etat inconnu = secteur), **Dedicated**, **Integrated**. La carte est fixee au demarrage du processus : le choix vaut pour le
+  prochain lancement (mention dans l'onglet, a cote du nom de la carte du moment, `status["gpu_name"]`), et l'alimentation n'est lue qu'a ce moment-la.
+  - **Fichier a part** `~/.audio2wave/gpu_card.json`, ecrit au clic : `gl_params.json` n'est ecrit que par Sauver. Ni preset, ni scene, ni `params`.
+  - **`start.bat`** (`:choisir_carte`) lance `python -I -S core\gpu_card.py` (code 10 = dediee), puis essaie le lanceur **a blanc** (`--essai`, code 77 = Python se charge) avant de s'en servir. Lanceur absent,
+    bloque ou abime : message, et l'appli demarre avec `python.exe`. L'essai a blanc evite de confondre un refus du lanceur avec une erreur de l'appli, qui la lancerait deux fois.
+  - **Lanceur** (`lanceur/casual-gpu.c`, 60 Ko) : exporte les deux symboles, trouve la DLL de Python a partir de `CASUAL_PYTHON` (a cote du python.exe, sinon la ligne `home` de `pyvenv.cfg`) et appelle `Py_Main`.
+    `__PYVENV_LAUNCHER__` fait croire a Python qu'il est lance par ce python.exe : `sys.executable` et le venv sont les memes, et les **processus a part** (analyse du son, capture, diagnostic du rapport de
+    bug) tournent avec `python.exe`, donc sur la puce integree : la ligne OpenGL du diagnostic d'un rapport de bug parle d'elle, la vraie carte est dans `systeme.json` (`gpu_name`, `lanceur_carte_dediee`).
+  - **Modifier le lanceur** : recompiler avec la commande de `lanceur/casual-gpu.json` et y noter les deux empreintes (`check_lanceur_gpu` echoue sinon).
+  - Lance sans `start.bat` (`python audio2wave_gl.py`), le reglage est sans effet : c'est `python.exe` qui tourne. Le journal dit choix, alimentation et programme (« Carte graphique : ... »).
+  - Verifie sur le PC de dev, par `start.bat` : les trois choix, lanceur absent et abime, erreur de l'appli, dossier portable, fenetre de reglages + projection + vrai micro. Plein ecran 1080p, fond genere :
+    ~33 -> ~62 images/s. Non verifie : videoprojecteur en HDMI, Spout avec MadMapper, sur batterie, carte NVIDIA, SmartScreen (le .exe n'est pas signe), installeur.
+- **Carte graphique dediee** (essai #524, integre par #528) : sur un PC a deux cartes, `python.exe` recoit la puce integree, meme avec « Hautes performances » regle dans Windows. Un petit lanceur
   `.exe` qui **exporte** `AmdPowerXpressRequestHighPerformance` et `NvOptimusEnablement` (= 1) et appelle `Py_Main` de `python312.dll` **dans le meme processus** obtient la carte dediee
   (constate : `Radeon RX 5500M` au lieu de `AMD Radeon(TM) Graphics`, pilote de 2020 ; l'application entiere demarre ainsi, le journal annonce la RX 5500M).
   Mesures (fenetre 1080p, vraies scenes avec logo, fond a 100 %, variantes actives, sans limite d'images, trois passes) : deux Noise field 15,5 -> 3,9-4,6 ms et 17,2 -> 5,5 ms (56 -> 147-165 et

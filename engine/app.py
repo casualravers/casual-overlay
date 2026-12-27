@@ -5,7 +5,7 @@ Extrait tel quel de `audio2wave_gl` (qui re-exporte ces noms).
 from __future__ import annotations
 
 import sys
-from core import sessionlog
+from core import gpu_card, sessionlog
 from core.automation import merge_automation
 from core.autosave import clear_autosave, recover_autosave
 from core.params import load_params
@@ -26,6 +26,7 @@ def run_app(args, live, live_args, render_size: tuple[int, int], gui_loader=None
     sessionlog.install_hooks()
     sessionlog.install_crash_dump()
     sessionlog.event(f"Lancement (gui={bool(args.gui)}, synthetic={bool(args.synthetic)})")
+    sessionlog.event(gpu_card.launch_line(gpu_card.load(), gpu_card.on_battery(), gpu_card.launcher_used()))
     params = load_params()
     params, recovery_msg = recover_autosave(params)
     crash = sessionlog.previous_crash()
