@@ -138,7 +138,7 @@ def install(c):
     bg_color2_var = color_row(pz, "Color 2", "bg_color2", into=pair)
     param_slider(pz, "Gradient angle", "bg_angle", 0, 360, 5, "Direction du degrade de la palette Duo, en degres.")
     param_slider(pz, ui_name("fx.hue"), "bg_hue", 0.0, 1.0, 0.01, "Rotation des couleurs (0 = d'origine).")
-    bg_speed_var = param_slider(pz, "Vitesse", "bg_speed", 0.0, 4.0, 0.05, "Vitesse de defilement des degrades. Le motif du labyrinthe a son propre reglage, Vitesse du motif.")
+    bg_speed_var = param_slider(pz, "Vitesse", "bg_speed", 0.0, 4.0, 0.05, "Vitesse de defilement des degrades. Sans effet sur Coral, qui a son propre reglage, Pattern speed.")
     param_slider(pz, "Tile size", "bg_tile", 20, 300, 5,
                  "Cote d'un carreau du damier, en pixels pour une image de 720 px de haut.")
     param_slider(pz, "Checker contrast", "bg_checker", 0.0, 1.0, 0.02)
@@ -235,10 +235,15 @@ def install(c):
     rz = Zone(rd_box)
     param_slider(rz, ui_name("coral.shape"), "bg_rd_shape", 0.0, 1.0, 0.05, "Taches (0) ou lignes de labyrinthe (1).")
     rd_scale_var = param_slider(rz, ui_name("coral.pattern_size"), "bg_rd_scale", 0.3, 2.0, 0.05, "Epaisseur des lignes et des taches.")
-    rd_speed_var = param_slider(rz, ui_name("coral.pattern_speed"), "bg_rd_speed", 0.25, 8.0, 0.05,
-                                "Vitesse de croissance du motif (seul reglage de vitesse du motif). Plus vite = plus de calcul : un motif fin ne peut pas aller aussi vite qu'un motif large (voir la ligne en dessous).")
+    rd_speed_var = param_slider(rz, ui_name("coral.pattern_speed"), "bg_rd_speed", 0.25, 16.0, 0.05,
+                                "Vitesse a laquelle le motif pousse et se reorganise. x1 = vitesse d'origine, x2 = deux fois plus vite. La meme a toutes les tailles de motif.")
     rd_speed_note = tk.Label(rd_box, text="", anchor="w", width=40)             # largeur fixe : le texte change sans rien decaler (#319)
     rd_speed_note.grid(row=rz.next_row(), column=rz.ctrl_col, sticky="w", padx=ROW_PADX)
+    param_radio(rz, ui_name("coral.redraw"), "bg_rd_redraw", (("Off", "none"), ("Wave", "wave"), ("Living", "living")),
+                tooltip="Le motif se redessine sans arret. Wave : une bande traverse l'image, efface l'ancien motif et en fait pousser un neuf derriere elle. "
+                        "Living : le motif ne se stabilise jamais, des formes naissent, se coupent et meurent. Suit Pattern speed ; les kicks le poussent selon la reaction du fond.")
+    param_slider(rz, ui_name("coral.redraw_rate"), "bg_rd_redraw_rate", 0.25, 2.0, 0.05, "Wave : frequence des passages (1 = un toutes les 4 secondes a Pattern speed 1).")
+    param_slider(rz, ui_name("coral.redraw_angle"), "bg_rd_redraw_angle", 0.0, 360.0, 5.0, "Wave : sens de la bande, en degres (0 = vers la droite, 90 = vers le haut).")
     param_slider(rz, ui_name("coral.layer_offset"), "bg_rd_offset", 0.0, 0.05, 0.002, "Decalage entre les 3 couleurs.")
     param_slider(rz, ui_name("coral.variety"), "bg_rd_mix", 0.0, 1.0, 0.05, "Points, lignes et taches melanges par zones.")
     param_slider(rz, ui_name("coral.void"), "bg_rd_void", 0.0, 1.0, 0.05, "Zones sans matiere (et zones denses) qui derivent.")
@@ -259,16 +264,13 @@ def install(c):
                              tooltip="Symetrie de la croissance. Changer ce reglage relance le motif.")
 
     def refresh_speed_note(*_a) -> None:
-        """Ligne sous « Vitesse du motif » : le maximum que permet la finesse du motif (sans symetrie : demi-precision, plus de pas), et si on le depasse."""
+        """Ligne sous « Pattern speed » : vide tant que la vitesse demandee est obtenue ; seule une densite variable sur un motif fin peut plafonner (#407)."""
         try:
-            cap = reaction.speed_cap(float(rd_scale_var.get()), half=rd_sym_var.get() == "none")
+            cap = reaction.speed_cap(float(rd_scale_var.get()), reaction.plan(rd_dens_var.get() != "none"), half=rd_sym_var.get() == "none")
             eff = float(rd_speed_var.get())
         except (tk.TclError, ValueError, KeyError):
             return
-        rd_speed_note.configure(text=f"Max possible a cette finesse : x{cap:.1f}" + ("  (plafonne)" if eff > cap + 1e-9 else ""))
-    for v in (rd_scale_var, rd_speed_var, rd_sym_var):
-        v.trace_add("write", refresh_speed_note)
-    refresh_speed_note()
+        rd_speed_note.configure(text=f"Plafonne a x{cap:.1f} par la Density map" if eff > cap + 1e-9 else "")
     param_slider(rz, "Branches", "bg_rd_branches", 2, 8, 1, "Nombre de branches (actif avec Symetrie = Rotation).")
     param_slider(rz, ui_name("coral.freedom"), "bg_rd_free", 0.0, 1.0, 0.05, "0 = symetrie stricte, 1 = motif libre.")
     # masque d'expansion (#178) : limite ou la matiere vit ; vignette calculee ici par la meme fonction pure que le shader
@@ -341,9 +343,12 @@ def install(c):
     refresh_mask_preview(0.0, force=True)
     mask_shape_var.trace_add("write", lambda *_a: refresh_mask_preview(0.0, force=True))      # changer de forme redessine tout de suite (la derive suit ensuite)
     # densite variable (#160) : lignes plus serrees pres d'un « aimant » (foyers qui derivent) ou dans des zones
-    param_radio(rz, ui_name("coral.density_map"), "bg_rd_dens", (("Aucune", "none"), ("Magnet", "magnet"), ("Zones", "zones")),
+    rd_dens_var = param_radio(rz, ui_name("coral.density_map"), "bg_rd_dens", (("Aucune", "none"), ("Magnet", "magnet"), ("Zones", "zones")),
                 tooltip="Espacement des lignes variable dans l'image : serrees pres d'un ou plusieurs foyers (comme un aimant sur un ferrofluide), ou dans des "
                         "zones qui derivent. Le motif met un moment a se reorganiser : la derive est lente.")
+    for v in (rd_scale_var, rd_speed_var, rd_sym_var, rd_dens_var):
+        v.trace_add("write", refresh_speed_note)
+    refresh_speed_note()
     param_slider(rz, ui_name("coral.density_amount"), "bg_rd_dens_amount", 0.0, 1.0, 0.05, "0 = rien, 1 = lignes environ 2 fois plus serrees au plus dense.")
     param_slider(rz, ui_name("coral.density_reach"), "bg_rd_dens_reach", 0.1, 1.0, 0.05, "Etendue d'un foyer, ou taille des zones.")
     param_slider(rz, ui_name("coral.focus_count"), "bg_rd_dens_count", 1, 4, 1, "Nombre de foyers de l'aimant.")
@@ -424,4 +429,4 @@ def install(c):
     tab_fond.update_idletasks()
 
     import types
-    return types.SimpleNamespace(refresh_plant_note=refresh_plant_note, refresh_mask_preview=refresh_mask_preview, apply_bgv=apply_bgv, bg_color1_var=bg_color1_var, bg_color2_var=bg_color2_var, bg_presets=bg_presets, bg_var=bg_var, bgv_status=bgv_status, bgv_var=bgv_var, bgvid_box=bgvid_box, load_overlay_preset=load_overlay_preset, pattern_box=pattern_box, rd_box=rd_box, save_overlay_preset=save_overlay_preset, sto_box=sto_box, update_overlay_preset=update_overlay_preset)
+    return types.SimpleNamespace(rd_speed_note=rd_speed_note, refresh_plant_note=refresh_plant_note, refresh_mask_preview=refresh_mask_preview, apply_bgv=apply_bgv, bg_color1_var=bg_color1_var, bg_color2_var=bg_color2_var, bg_presets=bg_presets, bg_var=bg_var, bgv_status=bgv_status, bgv_var=bgv_var, bgvid_box=bgvid_box, load_overlay_preset=load_overlay_preset, pattern_box=pattern_box, rd_box=rd_box, save_overlay_preset=save_overlay_preset, sto_box=sto_box, update_overlay_preset=update_overlay_preset)

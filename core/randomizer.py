@@ -300,6 +300,10 @@ def random_background_params(rng: random.Random, palettes=None, sto_choices=None
         values.update({"bg_rd_dens": dens_mode if dens_on else "none", "bg_rd_dens_amount": round(rng.uniform(0.5, 1.0), 2),
                        "bg_rd_dens_reach": round(rng.uniform(0.25, 0.8), 2), "bg_rd_dens_count": float(rng.randint(1, 3)),
                        "bg_rd_dens_drift": round(rng.uniform(0.2, 0.8), 2)})
+        # redessin continu (#532) : une fois sur trois, tire apres la densite
+        redraw_on, redraw_mode = rng.random() < 1 / 3, rng.choice(("wave", "living"))
+        values.update({"bg_rd_redraw": redraw_mode if redraw_on else "none", "bg_rd_redraw_rate": round(rng.uniform(0.5, 1.5), 2),
+                       "bg_rd_redraw_angle": float(rng.randrange(0, 360, 5))})
     return params_schema.migrate_bg_palette(values)          # #460 : classic / duo -> damier + son style (le tirage lui-meme est inchange)
 
 

@@ -5,6 +5,7 @@ ici : parametres du modele selon la forme voulue, taille de la grille, germes et
 """
 from __future__ import annotations
 
+import functools
 import math
 import random
 from typing import NamedTuple
@@ -13,18 +14,17 @@ from typing import NamedTuple
 # motif toujours actif apres 12000 pas). En RG16F elle semblait ne jamais se diviser : c'etait un artefact d'arrondi (voir engine/reaction.py).
 SPOTS = (0.0367, 0.0649)
 MAZE = (0.0290, 0.0570)         # (F, K) : taches soudees en lignes sinueuses (labyrinthe)
-BASE_GRID = (384, 216)          # grille de simulation a l'echelle 1 (independante de la fenetre)
-STEPS_PER_S = 600.0             # pas de simulation par seconde a vitesse 1
-MAX_STEPS = 64                  # plafond par image (au-dela, l'exces est jete : pas de retard qui s'accumule) ; 24 avant #319 (vitesse du motif)
+BASE_GRID = (384, 216)          # grille AFFICHEE a l'echelle 1 (independante de la fenetre) ; la grille simulee est plus petite, voir `Plan`
+STEPS_PER_S = 600.0             # temps simule par seconde a vitesse 1 (en pas de duree 1)
+MAX_STEPS = 110                 # plafond par image (au-dela, l'exces est jete : pas de retard qui s'accumule) : x16 avec des basses a fond
 SCALE_MIN, SCALE_MAX = 0.3, 2.0     # taille du motif (grille de 1280 x 720 a 0,3 : lignes tres fines)
-# Cellules x pas au plus par image : une grille fine (1280 x 720 = 11 fois plus de cellules qu'a l'echelle 1) ne peut pas faire autant de
-# pas par image. Mesure (Radeon integree) : 0,85 ns par cellule et par pas, soit ~4,2 ms a 5 millions ; a l'echelle 0,3 la simulation tourne
-# alors a ~5 pas par image (300 / s au lieu de 600 : le motif evolue deux fois moins vite), a l'echelle 0,5 a 10 pas (inchange).
-MAX_CELL_STEPS = 5_000_000
+# Cellules x pas au plus par image, le frein des grilles fines : ~8 ms sur la puce integree du poste de dev (0,66 ns par cellule et par pas en 32 bits, 0,3 en
+# 16 bits). Depuis #407 la grille simulee est assez petite pour que x16 tienne dedans a toutes les tailles ; seule la densite variable plafonne.
+MAX_CELL_STEPS = 12_500_000
+PASS_CELLS = 12_000             # cout fixe d'une passe, en cellules (mesure : une petite grille coute plus cher par cellule)
 # Demi-precision (#225) : l'etat en RG16F (W = 1 - U, voir engine/reaction.py) rend un pas ~2 fois moins cher aux grilles fines (mesure, Radeon
-# integree : 0,67 -> 0,36 ms a 1280 x 720, 0,30 -> 0,15 ms a 768 x 432). Le plafond monte d'autant : 10 pas par image a 1280 x 720 (le motif fin
-# retrouve sa vitesse, a cout a peu pres egal) ; HALF_STEP_COST = cout relatif d'un pas pour la securite GPU.
-MAX_CELL_STEPS_HALF = 9_500_000
+# integree : 0,67 -> 0,36 ms a 1280 x 720, 0,30 -> 0,15 ms a 768 x 432) ; HALF_STEP_COST = cout relatif d'un pas pour la securite GPU.
+MAX_CELL_STEPS_HALF = 20_000_000
 HALF_STEP_COST = 0.55
 RESIZE_MIN_S = 0.4              # echelle automatisee : au plus un changement de taille de la grille par ce delai
 SEED_COUNT = 40                 # germes de l'etat initial
@@ -79,11 +79,57 @@ DENS_SPEED = 0.03               # cycles de derive des foyers / zones par second
 DENS_R0, DENS_R1 = 0.15, 0.7    # rayon d'un foyer (hauteur de l'image = 1) = DENS_R0 + DENS_R1 x portee
 DENS_THR = (0.35, 0.8)          # zones : densite = smoothstep(ces seuils, bruit)
 
+# Redessin continu (#532, bg_rd_redraw). Wave : une bande traverse l'image, y eteint le motif, et des germes poses juste derriere en font pousser un neuf.
+# Living : un autre couple (F, K), ou le motif ne se stabilise jamais. Tout est compte en temps SIMULE : le redessin suit la vitesse du motif.
+REDRAW_MODES = ("none", "wave", "living")
+WAVE_FK = (0.037, 0.100)        # (F, K) dans la bande : la matiere y meurt bien plus vite que dans un Vide (la bande passe en ~200 unites de temps)
+WAVE_TIME = 2400.0              # temps simule d'un passage a Redraw rate = 1 (4 s a x1)
+WAVE_WIDTH = 0.18               # largeur de la bande (hauteur de l'image = 1 ; 10 % de la largeur en 16:9)
+WAVE_TRAIL = 0.16               # largeur semee derriere la bande : un germe est tenu ~180 unites de temps (a 60, une partie mourait)
+WAVE_EDGE = 0.02                # bord progressif
+WAVE_WOBBLE, WAVE_FREQ = 0.03, 7.0      # ondulation du front : amplitude (hauteur = 1) et pulsation
+WAVE_KICK = 1.5                 # un kick a fond (reaction 1) multiplie l'allure de la bande par 1 + ceci, le temps de son enveloppe
+LIVING = ((0.0180, 0.0550), (0.0180, 0.0510))   # (F, K) a la forme 0 (points qui se divisent) et 1 (vers et anneaux) ; mesure : jamais fige
+LIVING_GAIN = 1.25              # affichage : V y plafonne plus bas, une partie des anneaux passait sous le seuil des couleurs (0,25)
+LIVING_TIME = 1500.0            # temps simule de la bascule vers Living, ou du retour
+SOW_SHARE = 0.6                 # part des mailles semees par la bande : placees au hasard et clairsemees, on ne voit pas de rangees et les lignes ont la place de s'etirer
+LIVING_KICK_SEEDS = 9           # germes de plus par kick en Living, a la reaction 1
+SOW_RADIUS = 3.0                # rayon d'un germe du semis, en cellules affichees
+SOW_CELLS = 17.0                # maille du semis, en cellules affichees : a peu pres l'ecart naturel des taches (plus serre, les germes s'affament et meurent)
+
 
 def feed_kill(shape: float) -> tuple[float, float]:
     """(F, K) du modele : 0 = taches, 1 = labyrinthe, interpolation lineaire (forme bornee a 0..1)."""
     s = min(max(float(shape), 0.0), 1.0)
     return (SPOTS[0] + (MAZE[0] - SPOTS[0]) * s, SPOTS[1] + (MAZE[1] - SPOTS[1]) * s) if 0.0 < s < 1.0 else (SPOTS if s == 0.0 else MAZE)
+
+
+GAIN_SHAPE = 0.6
+
+
+class Plan(NamedTuple):
+    """Comment la simulation est calculee (#407). Diviser la diffusion par `reduce`^2 donne le meme motif avec `reduce` fois moins de cellules dans
+    chaque sens, et rend stable un pas de temps plus grand : `dt` x `ds` <= 1 (rupture mesuree a 1,1). `gain` : une grille grossiere diffuse un peu moins bien,
+    le motif sortait plus fin (points 11 %, lignes et taches 4 %) ; correction calee par balayage. Points : 1,24 rend l'ecart exact mais les etire (allongement
+    1,15, contre 1,08 sur la grille entiere) ; 1,12 les garde ronds mais 7 % trop serres ; 1,18 : ronds, 3 % de points en plus."""
+    reduce: float               # cellules affichees par cellule simulee
+    dt: float                   # duree maximale d'un pas
+    gain: tuple[float, float] = (1.0, 1.0)     # correction de la diffusion : points (forme 0), lignes et au-dela (forme >= GAIN_SHAPE)
+
+    def ds(self, shape: float) -> float:
+        """Facteur de diffusion a la forme `shape` (0..2)."""
+        k = min(max(float(shape) / GAIN_SHAPE, 0.0), 1.0)
+        return (self.gain[0] + (self.gain[1] - self.gain[0]) * k) / (self.reduce * self.reduce)
+
+
+FULL = Plan(1.0, 1.0)           # calcul d'avant #407 : grille affichee = grille simulee (reference des tests)
+PLAN = Plan(2.0, 3.0, (1.18, 1.08))           # 4 fois moins de cellules, 3 fois moins de pas : lignes de ~7,6 cellules au lieu de 16
+PLAN_DENS = Plan(2.0 ** 0.5, 1.8, (1.08, 1.03))     # densite variable (#160) : elle divise deja la diffusion par 4 au plus dense, il faut garder au moins ~5 cellules par ligne
+
+
+def plan(dens: bool) -> Plan:
+    """Le calcul a employer ; `dens` : une densite variable est choisie."""
+    return PLAN_DENS if dens else PLAN
 
 
 class Mask(NamedTuple):
@@ -106,6 +152,27 @@ class Dens(NamedTuple):
     t: float = 0.0              # derive integree
 
 
+class Redraw(NamedTuple):
+    """Redessin continu (#532) pour une image ; les valeurs par defaut ne demandent rien."""
+    wave: bool = False          # une bande traverse l'image
+    pos: float = 0.0            # avancee du passage, 0..1 (hors de l'image aux deux bouts)
+    turn: int = 0               # numero du passage : change les germes et l'ondulation
+    stretch: float = 0.0        # avancee pendant cette image : la bande et le semis s'allongent d'autant, rien n'est saute a grande vitesse
+    pace: float = 1.0           # allure (1 = un passage en WAVE_TIME) : le semis s'allonge d'autant, chaque germe est tenu aussi longtemps
+    angle: float = 0.0          # sens de la bande (degres, 0 = vers la droite)
+    living: float = 0.0         # part du regime Living, 0..1 (glisse pendant une bascule)
+    sow: tuple[float, float] = (0.0, 0.0)      # semis de la bascule : germes dont le tirage tombe dans cet intervalle
+
+    @property
+    def on(self) -> bool:
+        return self.wave or self.living > 0.0
+
+    @property
+    def sows(self) -> bool:
+        """Des germes sont poses pendant cette image (en plus de ceux des kicks)."""
+        return self.wave or self.sow[1] > self.sow[0]
+
+
 class Zone(NamedTuple):
     """Reglages des zones et de la symetrie pour un pas de simulation (mix 0 et sym none = comportement d'origine)."""
     mix: float = 0.0            # variete des zones (ecart de forme autour de la forme de base)
@@ -117,6 +184,7 @@ class Zone(NamedTuple):
     void: float = 0.0           # zones vides (et denses) : 0 = tout est rempli comme avant
     mask: Mask = Mask()         # masque d'expansion (#178) : aucun par defaut
     dens: Dens = Dens()         # densite variable (#160) : aucune par defaut
+    redraw: Redraw = Redraw()   # redessin continu (#532) : aucun par defaut
 
 
 def shape_feed_kill(s: float) -> tuple[float, float]:
@@ -128,6 +196,93 @@ def shape_feed_kill(s: float) -> tuple[float, float]:
         return BLOB
     t = s - 1.0
     return (MAZE[0] + (BLOB[0] - MAZE[0]) * t, MAZE[1] + (BLOB[1] - MAZE[1]) * t)
+
+
+def living_feed_kill(shape: float) -> tuple[float, float]:
+    """(F, K) du regime Living selon Shape (0..1 ; au-dela, comme 1)."""
+    s = min(max(float(shape), 0.0), 1.0)
+    (f0, k0), (f1, k1) = LIVING
+    return f0 + (f1 - f0) * s, (k0 + (k1 - k0) * s if s < 1.0 else k1)
+
+
+class RedrawClock:
+    """Avancee du redessin (#532), en temps simule. Rien ne saute quand on change de mode : le regime Living glisse, la bande entre par le bord."""
+
+    def __init__(self):
+        self.reset("none")
+
+    def reset(self, mode: str) -> None:
+        """Le motif repart des germes (activation du fond) : Living est la d'emblee, la bande attend au bord."""
+        self.living = 1.0 if mode == "living" else 0.0
+        self.pos, self.turn = 0.0, 0
+
+    def advance(self, time: float, mode: str, rate: float, kick: float) -> Redraw:
+        """Avance de `time` unites de temps simule. `kick` = enveloppe du kick x reaction du fond : elle presse la bande un instant."""
+        time, before = max(float(time), 0.0), self.living
+        self.living = min(before + time / LIVING_TIME, 1.0) if mode == "living" else max(before - time / LIVING_TIME, 0.0)
+        sow = (before, self.living) if self.living > before else (0.0, 0.0)
+        if mode != "wave":
+            self.pos, self.turn = 0.0, 0
+            return Redraw(living=self.living, sow=sow)
+        old = self.pos
+        if old >= 1.0:                                   # le bout du passage a ete montre : le suivant part du bord
+            old, self.turn = 0.0, self.turn + 1
+        pace = max(float(rate), 0.0) * (1.0 + WAVE_KICK * max(float(kick), 0.0))
+        self.pos = min(old + time / WAVE_TIME * pace, 1.0)
+        if self.pos > 1.0 - 1e-9:
+            self.pos = 1.0
+        return Redraw(wave=True, pos=self.pos, turn=self.turn, stretch=self.pos - old, pace=pace, living=self.living)
+
+
+def redraw_seeds(mode: str, react: float) -> int:
+    """Germes de plus par kick : seulement en Living, selon la reaction du fond."""
+    return round(LIVING_KICK_SEEDS * min(max(float(react), 0.0), 2.0)) if mode == "living" else 0
+
+
+@functools.lru_cache(maxsize=64)
+def _wave_span(sym: str, branches: int, aspect: float, angle: float) -> tuple[float, float]:
+    """Etendue de l'image repliee le long du sens de la bande (repere isotrope centre) : la bande ne perd pas de temps hors du domaine."""
+    ca, sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    d = [(x - 0.5) * aspect * ca + (y - 0.5) * sa
+         for x, y in (_fold(i / 32, j / 18, sym, branches, aspect) for i in range(33) for j in range(19))]
+    return min(d) - 0.02, max(d) + 0.02
+
+
+def wave_uniforms(redraw: Redraw, sym: str, branches: int, aspect: float) -> tuple[float, float, float]:
+    """(position du front, longueur effacee, longueur semee) le long du sens de la bande, pour cette image."""
+    lo, hi = _wave_span(sym, branches, round(aspect, 3), round(float(redraw.angle), 1))
+    around = 2.0 * (WAVE_WOBBLE + WAVE_EDGE)
+    trail = WAVE_TRAIL * max(redraw.pace, 0.5)
+    path = hi - lo + around + WAVE_WIDTH + WAVE_TRAIL
+    grow = 1.1 * redraw.stretch * path / max(1.0 - 1.1 * redraw.stretch, 0.1)
+    return lo - 0.5 * around + redraw.pos * (path + grow), WAVE_WIDTH + grow, trail + grow
+
+
+def wave_value(redraw: Redraw, x: float, y: float, aspect: float, sym: str = "none", branches: int = 4) -> tuple[float, float]:
+    """(part effacee 0..1, 1 si seme) au point (x, y), y vers le haut. Replique de rd_zone.frag."""
+    if not redraw.wave:
+        return 0.0, 0.0
+    front, end, trail = wave_uniforms(redraw, sym, branches, aspect)
+    x, y = _fold(x, y, sym, branches, aspect)
+    a = math.radians(redraw.angle)
+    px, py = (x - 0.5) * aspect, y - 0.5
+    d, side = px * math.cos(a) + py * math.sin(a), -px * math.sin(a) + py * math.cos(a)
+    behind = front + WAVE_WOBBLE * math.sin(side * WAVE_FREQ + 1.7 * (redraw.turn % 64)) - d
+
+    def smooth(v: float) -> float:
+        v = min(max(v, 0.0), 1.0)
+        return v * v * (3.0 - 2.0 * v)
+    return smooth(behind / WAVE_EDGE) * (1.0 - smooth((behind - end) / WAVE_EDGE)), 1.0 if end <= behind <= end + trail else 0.0
+
+
+def redraw_uniforms(redraw: Redraw, sym: str, branches: int, aspect: float, rows: int) -> list[tuple[str, object]]:
+    """Uniforms de rd_zone.frag pour le redessin ; `rows` = hauteur de la grille affichee, en cellules."""
+    a = math.radians(redraw.angle)
+    front, end, trail = wave_uniforms(redraw, sym, branches, aspect) if redraw.wave else (0.0, 0.0, 0.0)
+    return [("u_wave", int(redraw.wave)), ("u_wave_dir", (math.cos(a), math.sin(a))), ("u_wave_front", front), ("u_wave_len", (end, trail)),
+            ("u_wave_edge", WAVE_EDGE), ("u_wave_wobble", (WAVE_WOBBLE, WAVE_FREQ, 1.7 * (redraw.turn % 64))), ("u_wave_fk", WAVE_FK),
+            ("u_living", float(redraw.living)), ("u_living_fk", list(LIVING)), ("u_sow", tuple(redraw.sow)), ("u_sow_grid", rows / SOW_CELLS),
+            ("u_sow_radius", SOW_RADIUS / SOW_CELLS), ("u_sow_share", SOW_SHARE), ("u_sow_salt", float(redraw.turn % 64)), ("u_sow_jitter", FREE_JITTER)]
 
 
 def void_threshold(void: float) -> float:
@@ -348,26 +503,40 @@ def grid_size(scale: float) -> tuple[int, int]:
     return round(BASE_GRID[0] / s), round(BASE_GRID[1] / s)
 
 
-def step_load(scale: float, half: bool = False, speed: float = 1.0) -> float:
-    """Charge GPU de la simulation a 60 images/s rapportee a l'echelle 1 en RG32F (10 pas sur 384 x 216) : 1 a l'echelle 1, ~4 a 0,5, ~5 a 0,3
-    (les pas par image sont plafonnes par MAX_CELL_STEPS). `half` : etat en demi-precision, un pas compte HALF_STEP_COST et le plafond est
-    MAX_CELL_STEPS_HALF (10 pas a 0,3 : un peu plus de charge qu'en RG32F, mais le motif fin va a pleine vitesse). `speed` : vitesse effective
-    du motif (`bg_rd_speed`, seul reglage depuis #339, 1 =10 pas par image a 60 i/s) : les pas suivent la vitesse, plafonnes comme la simulation (#319)."""
+def sim_size(scale: float, plan_: Plan = FULL) -> tuple[int, int]:
+    """Taille de la grille SIMULEE : la grille affichee (`grid_size`) divisee par la reduction du calcul."""
     w, h = grid_size(scale)
-    steps = min(10.0 * max(float(speed), 0.0), max_steps(w * h, half))
-    return steps * w * h * (HALF_STEP_COST if half else 1.0) / (10.0 * BASE_GRID[0] * BASE_GRID[1])
-
-
-def speed_cap(scale: float, half: bool = False) -> float:
-    """Multiplicateur de vitesse maximal que permet la finesse du motif (au-dela, `steps_for` jette l'exces) : pas par image maximaux a 60 i/s
-    rapportes a la vitesse nominale (10 pas par image). x6 a l'echelle 1, x1 a 0,3 en demi-precision (#319)."""
-    w, h = grid_size(scale)
-    return max_steps(w * h, half) * 60.0 / STEPS_PER_S
+    return max(round(w / plan_.reduce), 1), max(round(h / plan_.reduce), 1)
 
 
 def max_steps(cells: int, half: bool = False) -> int:
-    """Pas par image au plus pour une grille de `cells` cellules (au moins 1, au plus MAX_STEPS) ; `half` : etat en demi-precision."""
+    """Pas par image au plus pour une grille simulee de `cells` cellules (au moins 1, au plus MAX_STEPS) ; `half` : etat en demi-precision."""
     return max(1, min(MAX_STEPS, (MAX_CELL_STEPS_HALF if half else MAX_CELL_STEPS) // max(int(cells), 1)))
+
+
+def substeps(dt: float, speed: float, energy: float, size: tuple[int, int], plan_: Plan, half: bool = False) -> tuple[int, float]:
+    """(nombre de pas, duree de chacun) pour cette image. `dt` = duree de l'image, deja multipliee par le master du tempo. La duree s'ajuste : le temps simule
+    est exactement celui demande, sans reste d'une image a l'autre (la vitesse ne saccade pas), sauf au-dela du plafond ou l'exces est jete."""
+    want = max(float(dt), 0.0) * STEPS_PER_S * max(float(speed), 0.0) * (1.0 + max(float(energy), 0.0))
+    if want <= 1e-9:
+        return 0, 0.0
+    n = math.ceil(want / plan_.dt - 1e-9)
+    top = max_steps(size[0] * size[1], half)
+    return (top, plan_.dt) if n > top else (n, want / n)
+
+
+def speed_cap(scale: float, plan_: Plan = PLAN, half: bool = False) -> float:
+    """Vitesse maximale obtenue a 60 images/s (au-dela, `substeps` jette l'exces) : plus de 16 partout, sauf avec la densite variable aux tailles fines (#407)."""
+    w, h = sim_size(scale, plan_)
+    return max_steps(w * h, half) * plan_.dt * 60.0 / STEPS_PER_S
+
+
+def step_load(scale: float, plan_: Plan = PLAN, half: bool = False, speed: float = 1.0) -> float:
+    """Charge GPU de la simulation a 60 images/s, rapportee a celle d'avant #407 a l'echelle 1 (10 pas en 32 bits sur 384 x 216) : suit la grille simulee, la
+    vitesse et le format, plafonnee comme la simulation."""
+    size = sim_size(scale, plan_)
+    n, _dt = substeps(1.0 / 60.0, speed, 0.0, size, plan_, half)
+    return n * (size[0] * size[1] + PASS_CELLS) * (HALF_STEP_COST if half else 1.0) / (10.0 * (BASE_GRID[0] * BASE_GRID[1] + PASS_CELLS))
 
 
 def initial_seeds(seed: int, count: int = SEED_COUNT) -> list[tuple[float, float]]:
@@ -399,15 +568,6 @@ def kick_spawns(kick_index: int, rate: float) -> bool:
 def kick_candidates(bud: bool) -> int:
     """Germes tires par kick : plus de candidats quand ils ne prennent que contre le motif."""
     return BUD_SEEDS if bud else KICK_SEEDS
-
-
-def steps_for(acc: float, dt: float, speed: float, energy: float, cells: int | None = None, half: bool = False) -> tuple[int, float]:
-    """Pas a faire pour cette image et reste de l'accumulateur. `dt` deja multiplie par le master du tempo ; `cells` = taille de la
-    grille (plafonne les pas d'une grille fine, voir MAX_CELL_STEPS ; None = plafond MAX_STEPS seul) ; `half` : etat en demi-precision
-    (plafond MAX_CELL_STEPS_HALF)."""
-    acc += max(dt, 0.0) * STEPS_PER_S * max(speed, 0.0) * (1.0 + max(energy, 0.0))
-    whole = math.floor(acc)
-    return min(whole, MAX_STEPS if cells is None else max_steps(cells, half)), acc - whole
 
 
 # Fluidite (issue #189) : l'image affichee n'est pas l'etat brut de la simulation mais une copie qui le rattrape en douceur (lissage

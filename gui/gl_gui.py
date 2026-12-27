@@ -1936,7 +1936,8 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add(sto_rows(ui_name("nf.front_direction")), lambda: sto_tex_var.get() == "tiling" and (sto_front_var.get() == "straight" or front_side()))
     gates.add(sto_rows(ui_name("nf.front_curve")), lambda: sto_tex_var.get() == "tiling" and front_side())
     gates.add(sto_rows(ui_name("nf.front_roughness"), ui_name("nf.front_origin")), lambda: sto_tex_var.get() == "tiling" and sto_front_var.get() == "organic")
-    gates.add(pal_rows(ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"), lambda: variant() != "test")
+    gates.add(pal_rows(ui_name("fx.hue"), "Reaction a l'audio"), lambda: variant() != "test")
+    gates.add(pal_rows("Vitesse"), lambda: variant() not in ("test", "labyrinthe"))                  # Coral a sa propre vitesse, Pattern speed (#407)
     gates.add(pal_rows("Zoom", "Contrast"), lambda: variant() != "test")
     gates.add(pal_rows("Edge light"), lambda: variant() == "labyrinthe")                               # lisere au bord des lignes de Coral (#499)
     gates.add(pal_rows("Tile size", "Checker contrast", "Checker rate"), lambda: variant() in ("classic", "duo"))
@@ -1950,6 +1951,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add([w for lb in (ui_name("coral.density_amount"), ui_name("coral.density_reach"), ui_name("coral.density_drift")) for w in gui_gates.row_of_label(rd_box, lb, panels=False)],
               lambda: rd_dens_var.get() != "none")
     gates.add(gui_gates.row_of_label(rd_box, ui_name("coral.focus_count"), panels=False), lambda: rd_dens_var.get() == "magnet")
+    rd_redraw_var = synced["bg_rd_redraw"]                        # redessin continu (#532) : allure et sens ne servent qu'a la bande
+    gates.add([w for lb in (ui_name("coral.redraw_rate"), ui_name("coral.redraw_angle")) for w in gui_gates.row_of_label(rd_box, lb, panels=False)],
+              lambda: rd_redraw_var.get() == "wave")
     text_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(text_box, lb, panels=False)]
     gates.add(text_rows("Sweep duration", "Periode", "Letter fade"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
     gates.add(text_rows("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Front line", "Scintillement", "Reset"), lambda: gui_logo_ctl.fill_var.get() == 1)
@@ -1957,7 +1961,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         gates.add([xbox], lambda v=xvar: v.get() == 1)
     for sec in noise_ui.sources.values():                                  # Noise synchronise (#518) : Speed ne sert plus
         gates.add(sec.speed_row, lambda v=sec.sync_var: v.get() == "free")
-    for var in (*(sec.sync_var for sec in noise_ui.sources.values()), holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
+    for var in (*(sec.sync_var for sec in noise_ui.sources.values()), holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, rd_redraw_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
                 *(v for v, _b in gui_xfx_ctl.blocks.values())):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()
@@ -3230,7 +3234,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                        "drop": drop_media, "a2w_clear": a2w_clear, "bg_clear": bg_clear, "add_random": add_random_scene, "add_random5": add_random_scenes, "duplicate": duplicate_last_scene, "flush": flush_pending_inputs, "dnd": dnd, "entry_vj": set_entry_vj, "rename_scene": rename_scene_now,
                        "thumb": thumb_photo, "add_entry": add_entry_now, "remove_entry": remove_entry_now,
                        "move_entry": move_entry_now, "move_to": move_entry_to, "apply_auto": lambda name: (vj_auto.__setitem__("on", True), apply_scene_core(name), vj_auto.__setitem__("on", False)), "undo": lambda: undo_now(), "redo": lambda: redo_now(), "panel_ops": panel_ops, "strip": lambda: proj_ui.get("strip"), "media_current": media_from_current, "media_clear": media_clear},
-            "fx_int_vars": fx_int_vars, "text_widget_sync": sync_widgets, "master_var": master_var, "bg_var": bg_var, "diag_report": diagnostic_report, "diag_btn": diag_btn, "bug_btn": gui_audio_ctl.bug_btn, "gpu_card": gui_audio_ctl.gpu_card, "bug_report": gui_audio_ctl.bug_report, "pulse_label": pulse_label, "input_label": gui_audio_ctl.input_label, "status_label": status_label, "alert_label": gui_audio_ctl.alert_label, "set_status": set_status, "update_meter": update_meter, "lead_label": gui_audio_ctl.lead_label, "lead_mode": gui_audio_ctl.lead_mode, "lead_var": gui_audio_ctl.lead_var, "pattern_box": pattern_box, "sto_box": sto_box, "rd_box": rd_box, "vj_ui": vj_ui, "synced": synced,"bgvid_box": bgvid_box, "bgv_var": bgv_var, "drop_bg_video": drop_bg_video,
+            "fx_int_vars": fx_int_vars, "text_widget_sync": sync_widgets, "master_var": master_var, "bg_var": bg_var, "diag_report": diagnostic_report, "diag_btn": diag_btn, "bug_btn": gui_audio_ctl.bug_btn, "gpu_card": gui_audio_ctl.gpu_card, "rd_speed_note": gui_fond_ctl.rd_speed_note, "bug_report": gui_audio_ctl.bug_report, "pulse_label": pulse_label, "input_label": gui_audio_ctl.input_label, "status_label": status_label, "alert_label": gui_audio_ctl.alert_label, "set_status": set_status, "update_meter": update_meter, "lead_label": gui_audio_ctl.lead_label, "lead_mode": gui_audio_ctl.lead_mode, "lead_var": gui_audio_ctl.lead_var, "pattern_box": pattern_box, "sto_box": sto_box, "rd_box": rd_box, "vj_ui": vj_ui, "synced": synced,"bgvid_box": bgvid_box, "bgv_var": bgv_var, "drop_bg_video": drop_bg_video,
             "bg_color1_var": bg_color1_var, "bg_color2_var": bg_color2_var,
             "automation": automation, "sync_automation_now": sync_automation_now, "auto_master_var": auto_master_var, "auto_vars": auto_vars,
             "source_var": source_var, "text_widget": text_widget, "apply_text": apply_text,
