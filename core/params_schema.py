@@ -180,6 +180,7 @@ TABLE: tuple[Param, ...] = (
     _p("qr_url", "", scope="device", doc="Adresse encodee dans le QR code de la projection (213 octets au plus)."),
     _p("spout_on", 0.0, 0.0, 1.0, scope="device", doc="Sortie Spout (#316) : partage l'image de la projection avec un autre logiciel du meme PC (MadMapper...), expediteur « casual-overlay » ; sauve, hors presets et scenes."),
     _p("spout_size", spout.DEFAULT_SIZE, choices=tuple(spout.SIZES), scope="device", doc="Sortie Spout : taille fixe de l'image partagee, independante de la fenetre (hd 1280x720, fullhd 1920x1080, qhd 2560x1440)."),
+    _p("bg_resolution", "auto", choices=("auto", "100", "83", "67"), scope="device", doc="Resolution du fond genere (#523), en % de l'image : auto = 100, un cran de moins quand le GPU sature, retour a 100 au changement de scene ; le logo reste net ; sauve, hors presets et scenes."),
     _p("rec_format", recording.DEFAULT_FORMAT, choices=tuple(recording.FORMATS), scope="device", doc="Enregistrement : format de l'image (vertical 1080x1920, vertical_hd 720x1280 pour les looks lourds, horizontal, carre)."),
     _p("rec_fps", 30, 30, 60, scope="device", doc="Enregistrement : images par seconde (30 ou 60 ; 60 ne tient pas en 1080x1920 sur un GPU integre)."),
     _p("rec_dir", recording.DEFAULT_DIR, scope="device", doc="Enregistrement : dossier des fichiers MP4 (~ = dossier de l'utilisateur)."),

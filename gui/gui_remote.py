@@ -49,14 +49,11 @@ def install(c):
         return server is not None and server.running()
 
     def memory_names() -> list:
-        out = []
-        for i in range(remote_auth.MEMORY_SLOTS):
-            try:
-                slot = c.master_book.get(i)
-            except Exception:
-                slot = None
-            out.append(str(slot.get("name", "")) if slot else "")
-        return out
+        try:
+            slots = c.master_book.slots()[:remote_auth.MEMORY_SLOTS]
+        except Exception:
+            slots = [None] * remote_auth.MEMORY_SLOTS
+        return [str(slot.get("name", "")) if slot else "" for slot in slots]
 
     def thumb_bytes(index: int):
         """Vignette de la scene de rang `index` (appelee par le fil HTTP) : seul un nom de fichier simple de PREVIEW_DIR est lu."""
@@ -78,7 +75,7 @@ def install(c):
 
     # ---- etat publie
     def snapshot() -> dict:
-        rows = scene_book.rows()
+        rows = scene_book.rows(light=True)
         st["thumbs"] = {r["index"]: str(r["scene"].get("preview") or "") for r in rows}
         active = c.current_index(rows)
         try:

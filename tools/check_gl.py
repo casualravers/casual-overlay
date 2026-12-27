@@ -346,7 +346,7 @@ def check_gui() -> None:
     fake_proj = FakeProjection()
     s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=fake_proj,
            commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(),
-           finished_event=threading.Event(), mode="live", pysrc=None, mode_args={}, reader=manager.reader)
+           finished_event=threading.Event(), scene_seq=0, mode="live", pysrc=None, mode_args={}, reader=manager.reader)
     original_gain = args.gain
     out: dict = {}
 
@@ -2051,6 +2051,8 @@ def check_gui() -> None:
     check(lt.get("automation_window") == (True, True, True),
           "fenetre d'automation (#427) : construite cachee (jamais montree avant d'etre prete), visible une fois finie, construite en moins de 6 s", str(lt.get("automation_window")))
     check(lt.get("xfx_tab") == (True, True, True), "onglet Extra FX : une case par effet, l'interrupteur ecrit le reglage", str(lt.get("xfx_tab")))
+    check(out.get("gpu_tip") == (True, "Fond calcule a 83 % (Background resoluti", "Budget GPU"), "resolution du fond (GUI): l'infobulle du voyant GPU la dit, largeur inchangee", str(out.get("gpu_tip")))
+    check(out.get("bg_res") == ("67", "auto", True), "resolution du fond (GUI): les choix ecrivent le reglage", str(out.get("bg_res")))
     gg = out.get("gpu_gui") or {}
     muted = gg.get("none", ("", ""))[1]
     check(gg.get("none", ("", ""))[0] == "GPU --" and gg.get("back") == gg.get("none") and gg.get("ok") == ("GPU 9 / 17 ms", "#4cd964")
@@ -13159,7 +13161,17 @@ def gui_gpu_steps(c, s, out) -> None:
 
     none, ok, warn, over = show(None), show("ok"), show("warn"), show("over")
     big = show("ok", ms=123.4)
+    s.status["bg_scale"] = 5 / 6                         # fond reduit (#523) : dit dans l'infobulle, largeur du voyant inchangee
+    small = show("warn")
+    out["gpu_tip"] = (small[2] == warn[2], ui["gpu_tip"].text[:40])
+    s.status["bg_scale"] = 1.0
     back = show(None)
+    out["gpu_tip"] += (ui["gpu_tip"].text[:10],)
+    c["synced"]["bg_resolution"].set("67")
+    out["bg_res"] = s.params["bg_resolution"]
+    c["synced"]["bg_resolution"].set("auto")
+    seq = s.scene_seq
+    out["bg_res"] = (out["bg_res"], s.params["bg_resolution"], isinstance(seq, int))
     out["gpu_gui"] = {"none": none[:2], "ok": ok[:2], "warn": warn[:2], "over": over[:2], "big": big[0], "back": back[:2],
                       "widths": {none[2], ok[2], warn[2], over[2], big[2], back[2]}}
     for key, val in saved.items():
@@ -16411,6 +16423,130 @@ def check_masters_auto_pure() -> None:
     q = {k: v for k, v in cur.items() if k != "_automation"}
     ct_.panic(q)
     check("_automation" not in q or not any(q["_automation"].get(k, {}).get("enabled") for k in keys), "la panique sans etat d'automation ne plante pas")
+
+
+def big_library(n: int = 120) -> dict:
+    """Bibliotheque de la taille d'une vraie (#264) : `n` scenes avec un overlay et toutes les courbes, un set de 25 entrees (~3 Mo une fois ecrite)."""
+    import json
+    from core import automation as au_
+    from core import params as prm_
+    from core import scenes as sc_
+    cur = dict(prm_.DEFAULT_PARAMS, _automation=au_.merge_automation(None))
+    over = json.loads(json.dumps(prm_.capture_overlay(cur)))
+    names = [f"Scene {k:02d}" for k in range(n)]
+    return {"version": 2, "scenes": [{"name": x, "bg": "live", "mode": "live", "live_preset": None, "fond": None, "overlay": over} for x in names],
+            "sets": [{"name": "grand", "entries": [sc_.SceneBook._entry({}, x) for x in names[:25]], "vj": sc_.SceneBook._clean_vj(None)}], "active_set": "grand"}
+
+
+def check_scene_cache() -> None:
+    """Le fichier des scenes et celui des memoires ne sont relus que s'ils ont change (#264, pur) ; ce qu'on recoit est une copie privee."""
+    print("-- scenes et memoires : gardees en memoire, relues seulement si le fichier change (pur)")
+    import json
+    import tempfile
+    import time as _t
+    from core import automation as au_
+    from core import params as prm_
+    from core import scenes as sc_
+    with tempfile.TemporaryDirectory() as tmp:
+        path, mpath = Path(tmp) / "scenes.json", Path(tmp) / "masters.json"
+        path.write_text(json.dumps(big_library(), indent=2), encoding="utf-8")
+        book, twin, mem = sc_.SceneBook(lambda: path), sc_.SceneBook(lambda: path), sc_.MasterBook(lambda: mpath)
+        cur = dict(prm_.DEFAULT_PARAMS, _automation=au_.merge_automation(None))
+        reads = {"n": 0}
+        real = Path.read_text
+
+        def counted(self, *a, **k):
+            reads["n"] += self in (path, mpath)
+            return real(self, *a, **k)
+
+        def lire(b=book):
+            return (b.rows(), b.vj(), b.names(), b.active_set_name(), b.set_names(), b.get("Scene 03"), b.get_set("grand"), b.list(), b.row_names(), b.temp_names(), b.index_of("scene 05"))
+
+        Path.read_text = counted
+        try:
+            mem.save(0, "Un", cur)
+            first = lire()
+            mem.slots()
+            reads["n"] = 0
+            for _ in range(10):
+                again = lire()
+                mem.slots()
+                mem.get(0)
+            check(reads["n"] == 0 and again == first, "scenes: 0 lecture du fichier tant qu'il n'a pas change, meme contenu rendu", str(reads["n"]))
+            check(lire(twin) == first and reads["n"] == 0, "scenes: deux carnets du meme fichier partagent la memoire", str(reads["n"]))
+            ms = 1e9
+            for _ in range(9):                                # le meilleur de neuf : un serveur de CI charge ne fausse pas la mesure
+                t0 = _t.perf_counter()
+                book.rows(), book.active_set_name(), book.vj(), mem.slots()
+                ms = min(ms, (_t.perf_counter() - t0) * 1000)
+            check(ms < 10.0, "scenes: une publication de la telecommande lit l'etat en moins de 10 ms sur 120 scenes", f"{ms:.1f} ms")
+            # copies privees : rien de ce qu'on modifie ne revient dans la memoire
+            r, lst, one, st, vj, sl = book.rows(), book.list(), book.get("Scene 03"), book.get_set("grand"), book.vj(), mem.slots()
+            r[0]["scene"]["overlay"]["_automation"]["holo_speed"]["points"][0] = 9.0
+            r[1]["scene"]["name"] = "volee"
+            r.clear()
+            lst[2]["overlay"]["master"] = "x"
+            lst.pop()
+            one["overlay"].clear()
+            st["entries"].clear()
+            vj["random"].clear()
+            sl[0]["values"].clear()
+            sl[0]["automation"]["hue_master"]["points"].clear()
+            check(lire() == first and mem.get(0)["values"] and mem.get(0)["automation"]["hue_master"]["points"], "scenes: modifier ce qui est rendu ne change pas la memoire")
+            # operations refusees : aucune trace
+            refus = [book.move_entry(0, -1), book.rename_scene("Scene 01", "Scene 02"), book.rename_set("grand", ""), book.delete("absente"), book.remove_entry(99), book.set_star("absente", True),
+                     book.set_entry_vj(99, 20), book.new_set("GRAND")]
+            check(not any(refus) and lire() == first, "scenes: une operation refusee ne laisse aucune trace", str(refus))
+            # ecriture par l'application : visible tout de suite (par les deux carnets), sans relire le fichier
+            reads["n"] = 0
+            book.set_star("Scene 07", True)
+            book.put({"name": "Neuve", "bg": "pattern", "fond": {"bg_hue": (1, 2)}, "overlay": {}})
+            fresh = json.loads(real(path, encoding="utf-8"))
+            check(reads["n"] == 0 and twin.get("Scene 07").get("star") is True and "Neuve" in twin.names() and twin.rows()[-1]["name"] == "Neuve", "scenes: une ecriture est visible tout de suite, sans relecture", str(reads["n"]))
+            check(twin.list() == fresh["scenes"] and twin.get("Neuve")["fond"]["bg_hue"] == [1, 2], "scenes: la memoire est exactement ce que le fichier contient (un tuple y est une liste)")
+            check(real(path, encoding="utf-8") == json.dumps(fresh, indent=2, ensure_ascii=False), "scenes: le texte ecrit scene par scene est celui de json.dumps, au caractere pres")
+            clean = book._load()
+            for change in ({"scenes": []}, {"sets": clean["sets"][:1]}, {"active_set": 'a "b" \\ e\u0301'}):
+                want = dict(clean, version=2, **change)
+                text, back = sc_.TextMemory().render(want)
+                ref = {k: want[k] for k in ("version", "scenes", "sets", "active_set")}
+                check(text == json.dumps(ref, indent=2, ensure_ascii=False) and back == json.loads(text), "scenes: meme texte que json.dumps (cas limites)", str(list(change)))
+            light, full = book.rows(light=True), book.rows()
+            check([dict(r, scene=None) for r in light] == [dict(r, scene=None) for r in full] and not any(k in r["scene"] for r in light for k in book.HEAVY)
+                  and light[0]["scene"]["mode"] == "live", "scenes: les lignes legeres sont les memes, sans les reglages")
+            s0 = book.stamps()
+            same = s0 == twin.stamps() and s0 == book.stamps() and len(s0) == len(book.rows())
+            book.set_entry_vj(2, 25.0)
+            s1 = book.stamps()
+            mod = book.get("Scene 03")
+            mod["overlay"]["master"] = 1.25
+            book.put(mod)
+            s2 = book.stamps()
+            book.set_star("Scene 99", True)                   # hors du set : le panneau n'a rien a refaire pour ses lignes
+            check(same and [i for i, (a, b) in enumerate(zip(s0, s1)) if a != b] == [2] and [i for i, (a, b) in enumerate(zip(s1, s2)) if a != b] == [3] and book.stamps() == s2,
+                  "scenes: seule l'empreinte de la ligne changee change (l'entree ou sa scene)")
+            mem.save(1, "Deux", cur)
+            check(mem.get(1)["name"] == "Deux" and mem.get(0)["name"] == "Un" and reads["n"] == 0, "memoires: une ecriture est visible tout de suite, sans relecture")
+            # annuler / retablir
+            book.put({"name": "Encore", "bg": "live", "overlay": {}})
+            check(book.undo() is not None and "Encore" not in book.names() and book.redo() is not None and "Encore" in book.names(), "scenes: annuler puis retablir suit la memoire")
+            # fichier modifie par un autre
+            other = json.loads(real(path, encoding="utf-8"))
+            other["scenes"][0]["name"], other["sets"][0]["entries"][0]["scene"] = "Dehors", "Dehors"
+            path.write_text(json.dumps(other), encoding="utf-8")
+            check(book.names()[0] == "Dehors" and book.rows()[0]["name"] == "Dehors", "scenes: un fichier modifie de l'exterieur est relu")
+            path.unlink()
+            check(book.names() == [] and book.set_names() == [sc_.DEFAULT_SET], "scenes: un fichier disparu rend un carnet vide")
+            path.write_text("{ casse", encoding="utf-8")
+            check(book.names() == [], "scenes: un fichier illisible rend un carnet vide, sans erreur")
+        finally:
+            Path.read_text = real
+    d = au_.default_automation()
+    d["holo_speed"]["points"][0] = 9.0
+    d["holo_speed"]["period"] = 1.0
+    d.pop("bg_hue")
+    e = au_.default_automation()
+    check(e["holo_speed"]["points"][0] <= 1.0 and e["holo_speed"]["period"] != 1.0 and "bg_hue" in e and list(e) == list(au_.AUTOMATION_SPECS), "automations: les courbes par defaut gardees en memoire sont rendues en copies privees")
 
 
 def check_automation_plage() -> None:
@@ -22487,10 +22623,10 @@ def check_brain_engine() -> None:
 
 
 def check_fluidite_vj() -> None:
-    """Fluidite de la partie VJ (#264) : un set de 40 scenes dans une vraie fenetre de reglages (panneau etendu ouvert), et les trois gestes
+    """Fluidite de la partie VJ (#264) : une bibliotheque de 120 scenes completes (~3 Mo) et un set de 40 scenes dans une vraie fenetre de reglages (panneau etendu ouvert), et les trois gestes
     de la soiree chronometres (duree de l'appel + de ce que Tk repeint ensuite) : clic sur une scene, scene suivante du VJ, bascule de l'ordre
     (Full Randomizer <-> dans l'ordre). `FLUID_VERBOSE=1` affiche le detail par poste (core.uistats)."""
-    print("Fluidite VJ : 40 scenes, clic de scene, scene suivante, bascule d'ordre")
+    print("Fluidite VJ : 120 scenes dont 40 dans le set, clic de scene, scene suivante, bascule d'ordre")
     try:
         import tkinter as tk
         probe = tk.Tk()
@@ -22499,6 +22635,7 @@ def check_fluidite_vj() -> None:
         print(f"  (ignore: pas d'affichage tkinter disponible: {exc})")
         return
     import copy
+    import json
     import queue
     import tempfile as _tf
     import threading
@@ -22528,7 +22665,7 @@ def check_fluidite_vj() -> None:
             pass
 
     s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=Proj(),
-           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), mode="live",
+           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), scene_seq=0, mode="live",
            pysrc=None, mode_args={}, reader=manager.reader, recording=NS(active=False))
     out: dict = {"builds": 0}
 
@@ -22537,9 +22674,16 @@ def check_fluidite_vj() -> None:
         sbook, sc, vj = c["scene_book"], c["scenes"], c["vj"]
         for _ in range(8):
             root.update()
-        for k in range(40):
-            sbook.put({"name": f"Scene {k:02d}", "bg": "live", "mode": "live", "live_preset": None, "fond": None, "overlay": {}})
+        big = big_library(120)
+        big["sets"][0]["entries"] = [_scenes.SceneBook._entry({}, x["name"]) for x in big["scenes"][:40]]
+        _scenes.SCENES_PATH.write_text(json.dumps(big, indent=2), encoding="utf-8")
         sbook.set_vj(order="seq")
+        reads = {"n": 0}
+        real_read = Path.read_text
+
+        def counted(self, *a, **k):
+            reads["n"] += self in (_scenes.SCENES_PATH, _scenes.MASTERS_PATH)
+            return real_read(self, *a, **k)
         sc["expand"](True)
         for _ in range(400):                              # le panneau se remplit par lots : on attend la fin avant de mesurer
             root.update()
@@ -22581,8 +22725,44 @@ def check_fluidite_vj() -> None:
                 top = sorted(stats.ops.items(), key=lambda kv: -kv[1][1])[:8]
                 out[name + "_ops"] = [(k, v[0], round(v[1]), round(v[2])) for k, v in top]
 
-        gesture("clic", lambda k: sc["apply"](f"Scene {(k * 7 + 3) % 40:02d}"))
-        gesture("suivante", lambda k: vj["advance"]())
+        Path.read_text = counted
+        try:
+            gesture("clic", lambda k: sc["apply"](f"Scene {(k * 7 + 3) % 40:02d}"))
+            gesture("suivante", lambda k: vj["advance"]())
+            sc["expand"](False)
+            sc["expand"](True)
+            root.update()
+            # le panneau n'est pas reconstruit pour un detail (#525)
+            pst = sc["panel_state"]
+
+            def settle_() -> None:
+                for _k in range(300):
+                    root.update()
+                    time.sleep(0.005)
+                    if _k > 5 and not pst.get("filling"):
+                        break
+            settle_()
+            builds, frames = pst["builds"], {i: r["frame"] for i, r in pst["rows"].items()}
+            t0 = time.perf_counter()
+            sc["expand"](False)
+            hidden = not sc["panel"].winfo_ismapped() or sc["panel"].winfo_manager() == ""
+            t1 = time.perf_counter()
+            sc["expand"](True)
+            out["reopen_ms"] = (time.perf_counter() - t1) * 1000.0
+            root.update()
+            out["reopen"] = (hidden, sc["panel"].winfo_manager() == "pack", pst["builds"] == builds, all(pst["rows"][i]["frame"] is f for i, f in frames.items()), len(frames))
+            sbook.set_entry_vj(3, 45.0)                          # une ligne change : elle seule est refaite, a sa place
+            c["scenes"]["refresh_panel"]()
+            root.update()
+            order = [w for w in pst["rows_holder"].pack_slaves()]
+            out["one_row"] = (pst["builds"] == builds, [i for i, f in frames.items() if pst["rows"][i]["frame"] is not f], order.index(pst["rows"][3]["frame"]), "45" in pst["rows"][3]["dur"].cget("text"))
+            s.thumb_dirty = True
+            time.sleep(0.9)
+            settle_()
+            out["thumbs"] = pst["builds"] == builds and not s.thumb_dirty
+        finally:
+            Path.read_text = real_read
+        out["lectures"] = reads["n"]
         order_btn = next(w for w in _walk(sc["panel"]) if w.winfo_class() == "Menubutton" and str(w.cget("text")).startswith("ordre"))
 
         def toggle(k: int) -> None:
@@ -22623,8 +22803,14 @@ def check_fluidite_vj() -> None:
         (core_params.OVERLAY_PRESETS_PATH, core_params.BACKGROUND_PRESETS_PATH, _scenes.SCENES_PATH, _scenes.MASTERS_PATH,
          core_autosave.AUTOSAVE_PATH, live.preset_store.path, core_params.BRAIN_UI_PATH) = saved_paths
     check("error" not in out, "fluidite VJ: le scenario se deroule sans exception", out.get("error", ""))
+    check(out.get("lectures") == 0, "fluidite VJ: clics, scenes suivantes et ouverture du panneau ne relisent jamais le fichier des scenes", str(out.get("lectures")))
+    check(out.get("reopen") == (True, True, True, True, 40), "panneau: reduit puis rouvert, rien n'est reconstruit (memes lignes)", str(out.get("reopen")))
+    check(out.get("reopen_ms", 1e9) < 1000.0, "panneau: la reouverture rend la main en moins d'une seconde (0,15 a 0,4 s sur le poste de dev)", f"{out.get('reopen_ms', 0):.0f} ms")
+    check(out.get("one_row") == (True, [3], 3, True), "panneau: une ligne changee est refaite seule, a sa place", str(out.get("one_row")))
+    check(out.get("thumbs") is True, "panneau: des vignettes pretes ne reconstruisent pas le panneau")
+    # 450 ms : 120 scenes completes depuis la suite de #264 (220 ms valait pour 40 scenes vides) ; mesure 275 a 360 ms selon la charge du PC, plus de 1200 quand le fichier etait relu
     # budgets (#264) : medianes en ms, GPU logiciel, fenetre sans projection. Avant les corrections : ~300, ~300 et ~2400 ; mesures apres : ~85, ~85 et ~150.
-    for name, budget, what in (("clic", 220, "un clic sur une scene"), ("suivante", 220, "la scene suivante du VJ"), ("ordre", 500, "la bascule de l'ordre (Full Randomizer <-> dans l'ordre)")):
+    for name, budget, what in (("clic", 450, "un clic sur une scene"), ("suivante", 450, "la scene suivante du VJ"), ("ordre", 500, "la bascule de l'ordre (Full Randomizer <-> dans l'ordre)")):
         got = sorted(out.get(name, []))
         median = got[len(got) // 2] if got else 1e9
         check(median <= budget, f"fluidite VJ (40 scenes): {what} repond en moins de {budget} ms (mediane)", f"{median:.0f} ms")
@@ -22708,7 +22894,7 @@ def check_brain_gui() -> None:
         log.publish("kick", 0.9, t=t0 + 0.5 * k)
     log.publish("ripple", 0.8, reason="ripple : kick fort", cause="kick", t=t0 - 0.5)
     s = NS(params=params, manager=manager, live_args=args, render_size=(1280, 720), audio=audio, projection=Proj(),
-           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), mode="live",
+           commands=queue.SimpleQueue(), status={}, stop_event=threading.Event(), finished_event=threading.Event(), scene_seq=0, mode="live",
            pysrc=None, mode_args={}, reader=manager.reader, brain=log, recording=NS(active=False))
 
     class Counting:
@@ -24838,12 +25024,13 @@ def only_fragile(labels: list[str]) -> bool:
 
 # `--pur` : seulement les verifications qui n'ont besoin ni de GPU, ni de fenetre, ni de micro, ni de ffmpeg (integration continue : GitHub Actions)
 SANS_GPU = "--pur" in sys.argv
-PURES = ("check_reader", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
+PURES = ("check_reader", "check_background_scale_pure", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
          "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
+    "check_scene_cache", "check_shader_variants_pure", "check_shader_variants", "check_background_scale_pure", "check_background_scale",
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
@@ -24946,6 +25133,203 @@ def write_step_summary(durations: dict, title: str) -> None:
                 fh.write(f"| {name} | {secs:.0f} |\n")
     except OSError:
         pass
+
+
+def check_background_scale_pure() -> None:
+    """Resolution du fond genere (#523, pur) : crans, decision Auto, cout pour la securite GPU."""
+    print("-- resolution du fond (pur)")
+    from core import bgscale, params_schema as ps, safety as sf
+    spec = ps.BY_KEY["bg_resolution"]
+    check(spec.default == "auto" and spec.choices == ("auto", "100", "83", "67") and spec.scope == "device", "resolution du fond: reglage du PC, Auto par defaut")
+    check("bg_resolution" in ps.OVERLAY_PRESET_EXCLUDED and "bg_resolution" not in ps.keys("bg"), "resolution du fond: ni dans les presets ni dans les scenes")
+    full = (1920, 1080)
+    check([bgscale.scaled(full, s) for s in bgscale.STEPS] == [(1920, 1080), (1600, 900), (1280, 720)] and bgscale.scaled((1, 1), 0.5) == (1, 1), "resolution du fond: tailles des trois crans")
+    a = bgscale.BackgroundScale()
+    check(a.update("auto", 1) is None and a.scale == 1.0, "Auto: part a 100 %")
+    check(a.update("auto", 1, over=True) == "baisse" and a.percent == 83 and a.update("auto", 1) is None and a.percent == 83, "Auto: surcharge = un cran de moins, et il y reste")
+    check(a.update("auto", 1, over=True) == "baisse" and a.percent == 67 and a.update("auto", 1, over=True) is None and a.percent == 67, "Auto: jamais sous 67 % (l'alerte GPU prend le relais)")
+    check(not any(a.update("auto", 1) for _ in range(500)) and a.percent == 67, "Auto: ne remonte jamais pendant une scene")
+    check(a.update("auto", 2, frozen=True) is None and a.percent == 67 and a.update("auto", 2, over=True, frozen=True) is None, "Auto: fige pendant un enregistrement ou une sortie Spout")
+    check(a.update("auto", 2) == "scene" and a.percent == 100, "Auto: remonte au changement de scene (apres le gel si elle a change pendant)")
+    check(a.update("67", 2) == "choix" and a.percent == 67 and a.update("67", 3, over=True) is None and a.percent == 67, "choix a la main: fixe, ni surcharge ni scene ne le changent")
+    check(a.update("100", 3, frozen=True) == "choix" and a.percent == 100, "choix a la main: applique meme pendant un enregistrement")
+    a.update("67", 3)
+    check(a.update("auto", 3) == "choix" and a.percent == 100, "retour a Auto: repart a 100 %")
+    check(a.update("n'importe quoi", 3) is None and a.percent == 100, "valeur inconnue = Auto")
+    check([bgscale.lowest("auto", 1.0), bgscale.lowest("auto", 0.9, frozen=True), bgscale.lowest("100", 1.0)] == [bgscale.STEPS[-1], 0.9, 1.0], "cran le plus bas que la scene suivante pourra prendre")
+    sto = {"bg_mode": "pattern", "bg_palette": "stochastique", "bg_sto_field": "noise"}
+    ref = sf.background_cost(sto, full)
+    check(abs(sf.background_cost(sto, full, 0.5) - ref / 4) < 1e-9 and sf.background_cost(sto, full, 1.0) == ref, "securite GPU: le cout du fond suit le carre de l'echelle")
+    lab = {"bg_mode": "pattern", "bg_palette": "labyrinthe", "bg_rd_mix": 1.0}
+    check(sf.background_cost(lab, full, 0.5) == sf.background_cost(lab, full), "securite GPU: reduire le labyrinthe ne rapporte rien (mesure), son cout reste entier")
+    check([bgscale.pays(v) for v in (sto, lab, dict(sto, bg_mode="live"), {})] == [True, False, False, False], "Auto: ne reduit que le fond ou cela soulage le GPU")
+    duo = {"bg_mode": "pattern", "bg_palette": "duo"}
+    nxt = dict(sto, cell_on=1.0)
+    check(sf.cap_values(nxt, duo, 5.5, 16.7, full)[1] == ["cellules"] and sf.cap_values(nxt, duo, 5.5, 16.7, full, 1.0, bgscale.STEPS[-1])[1] == [],
+          "securite GPU: en Auto, le fond peut baisser avant qu'on coupe un effet de la scene")
+
+
+def check_background_scale() -> None:
+    """Resolution du fond (#523) : 100 % identique, fond plus petit sans decalage, logo intact, aucune image noire."""
+    print("Resolution du fond : rendu")
+    from core import bgscale
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:
+        check(False, "contexte OpenGL standalone", str(exc))
+        return
+    size = (480, 270)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    state = {"bass": 0.5, "mid": 0.3, "high": 0.3, "rms": 0.4, "beat": 0.4, "since_beat": 0.1, "beats": 3}
+    base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", auto_master=0.0, logo_jitter=0.0, fx_on=[0] * 5, fxl_on=[0] * 4)
+    logo = gl.render_text("AB")
+
+    def shots(over: dict, scales, with_logo: bool = True):
+        r = gl.Renderer(ctx, (64, 36), None)
+        if with_logo:
+            r.set_logo(logo)
+        got = []
+        for sc in scales:
+            r.bg_scale = sc
+            r._bg_scroll = r._bg_flip_t = r._sto_flick = 0.0
+            r.draw(fbo, size, state, dict(base, **over), 5.0)
+            image = np.frombuffer(fbo.read(components=3, alignment=1), np.uint8).reshape(size[1], size[0], 3).astype(int)
+            layer = np.frombuffer(r.layer_tex.read(), np.uint8).copy()
+            got.append((r.scene_tex.size, image, layer))
+        return got
+    for name, over in {"duo": dict(bg_palette="damier", bg_damier_style="duo", bg_checker=0.0), "noise field": dict(bg_palette="stochastique", bg_sto_border=2.0)}.items():
+        one, low, back = shots(over, (1.0, bgscale.STEPS[2], 1.0))
+        check([x[0] for x in (one, low, back)] == [size, (320, 180), size], f"{name}: seule la texture du fond change de taille", str([x[0] for x in (one, low, back)]))
+        check(np.array_equal(one[1], back[1]), f"{name}: revenu a 100 %, l'image est identique")
+        check(np.array_equal(one[2], low[2]) and one[2].any(), f"{name}: la couche du logo est identique a 67 %")
+        box = lambda im: im[:264, :].reshape(22, 12, 40, 12, 3).mean(axis=(1, 3))        # moyenne par pave : la finesse change, pas la place des formes
+        gap = np.abs(box(one[1]) - box(low[1]))
+        check(low[1].mean() > 5 and gap.mean() < 4.0, f"{name}: meme motif au meme endroit, pas d'image noire", f"ecart moyen {gap.mean():.2f}, max {gap.max():.1f}")
+    live = shots(dict(bg_mode="live"), (bgscale.STEPS[2],))
+    check(live[0][0] == size, "fond Live / video : jamais reduit", str(live[0][0]))
+    src = (ROOT / "engine" / "projection.py").read_text(encoding="utf-8")
+    i_up, i_auto, i_lvl = src.find("guard.update("), src.find("over=True"), src.find("core_gpu.level(")
+    check(0 < i_up < i_auto < i_lvl and "guard.calm()" in src, "boucle GL: Auto agit entre la mesure et l'alerte", str((i_up, i_auto, i_lvl)))
+    g = gl.PerfGuard(60)
+    for i in range(30):
+        g.update(20.0, 0.1 * i, {})
+    was = g.active
+    g.calm()
+    check(was and not g.active and g.update(20.0, 3.1, {}) is None and g.update(20.0, 5.2, {}) is not None, "garde-fou: apres un cran, 2 s de mesures avant la suite")
+
+
+def check_shader_variants_pure() -> None:
+    """Variantes allegees des shaders (#522, pur) : cle tiree des valeurs, texte fige, moment de la compilation."""
+    print("-- shaders : variantes sans les effets coupes (pur)")
+    from core import shader_variants as sv
+    fond = {"u_pass": 0.0, "u_bg_mode": 1.0, "u_bg_palette": 2.0, "u_glow": 0.0, "u_melt": 0.4}
+    check(dict(sv.scene_key(fond)) == {"u_pass": 0.0, "u_bg_mode": 1.0, "u_bg_palette": 2.0}, "variantes: la passe du fond ne depend pas des reglages du logo", str(sv.scene_key(fond)))
+    check(dict(sv.scene_key(dict(fond, u_bg_mode=0.0))) == {"u_pass": 0.0, "u_bg_mode": 0.0}, "variantes: fond video, la palette ne compte pas")
+    logo = {"u_pass": 1.0, "u_glow": 0.8, "u_melt": 0.0, "u_melt_style": 2.0, "u_cell": 0.5, "u_cell_style": 1.0, "u_dissolve": 0.0, "u_use_pre": 1.0, "u_ola": (0.0, 0.0, 2.0, 0.1), "u_fill_k": (1.0, 0.5, 0.0, 0.0),
+            "u_bg_palette": 2.0}
+    check(dict(sv.scene_key(logo)) == {"u_pass": 1.0, "u_melt": 0.0, "u_dissolve": 0.0, "u_cell_style": 1.0, "u_ola": 0.0},
+          "variantes: passe du logo, effets coupes figes a 0, style fige seulement si l'effet est allume", str(sv.scene_key(logo)))
+    check(sv.scene_key(dict(logo, u_glow=0.3, u_cell=0.9)) == sv.scene_key(logo), "variantes: bouger un curseur allume ne change pas la cle")
+    check(sv.scene_key({}) == () and sv.post_key({}) == (), "variantes: valeurs pas encore envoyees = programme complet")
+    post = {"u_holo": 0.7, "u_holo_type": 3.0, "u_foudre": 0.0, "u_foudre_new": 1.0, "u_trans": -1.0, "u_strobe": 0.0, "u_flash": 0.0, "u_fx_bg": (0.0,) * 4, "u_fx_logo": (0.0, 0.2, 0.0, 0.0)}
+    key = dict(sv.post_key(post))
+    check(key == {"u_holo_type": 3.0, "u_foudre": 0.0, "u_trans": -1.0, "u_fx_bg": 0.0}, "variantes: post-traitement (type du halo fige, foudre coupee, pas de transition)", str(key))
+    check(sv.post_key(dict(post, u_strobe=1.0, u_flash=0.4)) == sv.post_key(post), "variantes: un eclair ou un flash ne change pas la cle")
+    check("u_trans" not in dict(sv.post_key(dict(post, u_trans=0.3))), "variantes: pendant une transition, elle n'est pas figee")
+    src = "#version 330\nuniform float u_melt;          // fonte\nuniform vec4  u_fx_bg;\nuniform float u_melt_style;\nuniform vec4 u_au[4];\nuniform sampler2D u_t;\nvoid main() {}\n"
+    froze = sv.freeze(src, (("u_au", 0.0), ("u_fx_bg", 0.0), ("u_melt", 0.0), ("absent", 1.0)))
+    check("const float u_melt = 0.0;          // fonte" in froze and "const vec4 u_fx_bg = vec4(0.0);" in froze and "uniform float u_melt_style;" in froze and "uniform vec4 u_au[4];" in froze
+          and froze.count("\n") == src.count("\n"), "variantes: seule la declaration visee devient une constante, lignes inchangees", froze)
+    check(sv.uniform_types(src) == {"u_melt": ("float", False), "u_fx_bg": ("vec4", False), "u_melt_style": ("float", False), "u_au": ("vec4", True), "u_t": ("sampler2D", False)}, "variantes: types des uniforms lus dans le texte")
+    names = {n: (ROOT / "gl_shaders" / n).read_text(encoding="utf-8") for n in ("scene.frag", "post.frag")}
+    want = {"scene.frag": ("u_pass", "u_bg_mode", "u_bg_palette") + sv.SCENE_LOGO_ZERO + sv.SCENE_LOGO_FIRST + tuple(b for _a, b in sv.SCENE_LOGO_EXACT),
+            "post.frag": ("u_trans",) + sv.POST_ZERO + sv.POST_ZERO_VEC + tuple(b for _a, b in sv.POST_EXACT)}
+    gone = [(f, n) for f, ns in want.items() for n in ns if f"const" not in sv.freeze(names[f], ((n, 0.0),)).split(n)[0].rsplit("\n", 1)[-1] and sv.freeze(names[f], ((n, 0.0),)) == names[f]]
+    check(not gone, "variantes: chaque interrupteur des listes existe dans son shader", str(gone))
+    c = sv.Chooser(1.0)
+    a, b = (("u_melt", 0.0),), (("u_cell", 0.0),)
+    got = [c.want(k, i / 60) for i in range(90) for k in (a, b)]
+    check(got.count(True) == 2 and got.index(True) == 120, "variantes: deux cles qui alternent dans l'image sont demandees chacune une fois, apres une seconde", str((got.count(True), got.index(True) if True in got else None)))
+    c2 = sv.Chooser(1.0)
+    check(not any(c2.want(a, t) for t in (0.0, 0.2, 0.4, 0.9, 1.3, 1.5)) and c2.want(a, 1.7) is False, "variantes: une cle vue par intermittence n'est pas compilee")
+
+
+def check_shader_variants() -> None:
+    """Variantes des shaders (#522) sur une vraie fenetre cachee : meme image que le programme complet, compilees a cote, coupees sans dommage."""
+    print("Shaders : variantes compilees a cote, meme image")
+    from engine import variants as va
+    glfw = gl.glfw
+    if glfw is None or not glfw.init():
+        print("  (ignore: glfw indisponible)")
+        return
+    for hint, value in ((glfw.VISIBLE, False), (glfw.CONTEXT_VERSION_MAJOR, 3), (glfw.CONTEXT_VERSION_MINOR, 3), (glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)):
+        glfw.window_hint(hint, value)
+    win = glfw.create_window(64, 64, "variantes", None, None)
+    if not win:
+        print("  (ignore: pas de fenetre OpenGL)")
+        return
+    glfw.make_context_current(win)
+    ctx = gl.moderngl.create_context()
+    try:
+        comp = va.Compiler()
+    except Exception as exc:
+        print(f"  (ignore: {exc})")                   # pilote sans programme binaire : l'appli garde les programmes complets
+        glfw.destroy_window(win)
+        return
+    logiciel = "llvmpipe" in str(ctx.info.get("GL_RENDERER", "")).lower()
+    size = (160, 90)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    state = {"bass": 0.6, "mid": 0.3, "high": 0.4, "rms": 0.4, "beat": 0.7, "since_beat": 0.1, "beats": 3, "snare": 0.5, "hat": 0.5, "hits": 3, "bands": [0.3] * 8}
+    base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", auto_master=0.0, logo_jitter=0.0, strobe_auto=0.0)
+    logo = gl.render_text("AB")
+    cases = {"tout coupe": dict(bg_palette="duo", logo_glow=0.0, fx_on=[0] * 5), "effets du fond": dict(bg_palette="damier"), "noise field, cellules": dict(bg_palette="stochastique", cell_on=1.0),
+             "halo et fonte": dict(bg_palette="duo", holo_on=1.0, melt_on=1.0), "symetrie, trainee, VHS": dict(bg_palette="duo", comp_sym=4, comp_trail=0.5, comp_warp=0.5)}
+    if logiciel:
+        cases = dict(list(cases.items())[:2])         # chaque variante coute plusieurs secondes de compilation avec un OpenGL logiciel
+
+    def image(over: dict):
+        r = gl.Renderer(ctx, (64, 36), None)
+        r.rng = np.random.default_rng(3)
+        r.set_logo(logo)
+        r.set_compiler(comp)
+        for prog in (r.scene_prog, r.post_prog):
+            prog.chooser.hold_s = 0.0
+        t_end = time.monotonic() + (240 if logiciel else 20)
+        while time.monotonic() < t_end:           # on dessine le temps que les variantes arrivent
+            r.draw(fbo, size, state, dict(base, **over), 5.0)
+            if len(r.scene_prog.ready) >= 2 and len(r.post_prog.ready) >= 1 and r.post_prog.last is not None and r.scene_prog.last is not None:
+                break
+            time.sleep(0.005)
+        got = (len(r.scene_prog.ready), len(r.post_prog.ready), r.scene_prog.failed + r.post_prog.failed)
+        kept, shots = (r.scene_prog.ready, r.post_prog.ready), []
+        r.set_compiler(None)
+        for ready in (False, False, False, True, False, True):      # meme instant ; les premieres images laissent se poser ce qui avance a chaque dessin (trainee, glitch)
+            r.scene_prog.ready, r.post_prog.ready = kept if ready else ({}, {})
+            r.draw(fbo, size, state, dict(base, **over), 5.0)
+            shots.append((r.post_prog.last is not None, np.frombuffer(fbo.read(components=3), dtype=np.uint8).astype(int)))
+        r.scene_prog.ready, r.post_prog.ready = kept
+        r.scene_prog.release_variants()
+        r.post_prog.release_variants()
+        gap = lambda a, b: int(np.abs(shots[a][1] - shots[b][1]).max())
+        return got, (shots[3][0], shots[4][0]), (gap(3, 4), gap(2, 4))
+    try:
+        for name, over in cases.items():
+            got, used, gap = image(over)
+            check(got[0] >= 2 and got[1] >= 1 and got[2] == 0, f"variantes ({name}): compilees a cote et chargees", str(got))
+            check(used == (True, False) and gap[0] <= max(1, gap[1] + 1), f"variantes ({name}): meme image que le programme complet", f"{used}, ecart max {gap[0]} ; entre deux images completes {gap[1]}")
+        check(ctx.error == "GL_NO_ERROR", "variantes: aucune erreur OpenGL", str(ctx.error))
+        r = gl.Renderer(ctx, (64, 36), None)
+        r.set_compiler(comp)
+        comp.request(r.post_prog, (("u_hud", 0.0),), r.post_prog.vertex, "#version 330\nvoid main() { erreur }")
+        t_end = time.monotonic() + 20
+        while r.post_prog.failed == 0 and time.monotonic() < t_end:
+            r.draw(fbo, size, state, base, 1.0)
+            time.sleep(0.005)
+        check(r.post_prog.failed == 1, "variantes: une variante refusee laisse le programme complet, sans arret")
+    finally:
+        comp.close()
+        glfw.destroy_window(win)
+    check(not comp.thread.is_alive(), "variantes: le fil de compilation s'arrete avec la projection")
 
 
 def check_programmes_partages() -> None:

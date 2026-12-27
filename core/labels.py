@@ -68,6 +68,7 @@ RENAMED: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("ui.library_caps", "LIBRARY", ("BIBLIOTHEQUE",)),
     ("ui.stage_mode", "Stage mode", ("Mode scene",)),
     ("ui.brain", "Brain", ("Cerveau",)),
+    ("ui.bg_resolution", "Background resolution", ("Resolution du fond",)),
     # zones
     ("ui.background", "Background", ("Fond",)),
     ("ui.background_caps", "BACKGROUND", ("FOND",)),

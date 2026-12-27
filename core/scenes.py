@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import marshal
 import random
 import re
 import sys
@@ -24,6 +25,7 @@ from core import controls
 from core import params as prm
 from core import params_schema
 from core import randomizer
+from core.filememory import FileMemory, private_copy
 from core.labels import label as ui_name
 
 SCENES_PATH = Path.home() / ".audio2wave" / "scenes.json"
@@ -53,6 +55,36 @@ def live_preset_name(name: str) -> str:
     return f"scene-{slug}"
 
 
+class TextMemory:
+    """Texte JSON (indente) de chaque scene, garde d'une ecriture a l'autre (#264) : refaire les 3 Mo a chaque clic d'une case du set prenait ~0,1 a 0,3 s.
+    Le texte rendu est EXACTEMENT celui de `json.dumps(..., indent=2, ensure_ascii=False)` : le format du fichier ne change pas."""
+
+    def __init__(self) -> None:
+        self.kept: dict = {}                       # scene serialisee -> (texte, scene decodee) ; seulement celles de la derniere ecriture
+
+    def render(self, data: dict) -> tuple[str, dict]:
+        """(texte du fichier, son contenu decode)."""
+        made, parts = {}, []
+        for scene in data["scenes"]:
+            try:
+                key = marshal.dumps(scene, 2)
+            except ValueError:                     # valeur que marshal ne connait pas (sous-classe de nombre) : pas de memoire pour celle-la
+                key = None
+            got = self.kept.get(key) if key is not None else None
+            if got is None:
+                text = json.dumps(scene, indent=2, ensure_ascii=False)
+                got = (text.replace("\n", "\n    "), json.loads(text))
+            if key is not None:
+                made[key] = got
+            parts.append(got)
+        self.kept = made
+        sets = json.dumps(data["sets"], indent=2, ensure_ascii=False)
+        scenes_text = "[\n    " + ",\n    ".join(p[0] for p in parts) + "\n  ]" if parts else "[]"
+        text = ('{\n  "version": 2,\n  "scenes": ' + scenes_text + ',\n  "sets": ' + sets.replace("\n", "\n  ")
+                + ',\n  "active_set": ' + json.dumps(data["active_set"], ensure_ascii=False) + "\n}")
+        return text, {"version": 2, "scenes": [p[1] for p in parts], "sets": json.loads(sets), "active_set": data["active_set"]}
+
+
 class MasterBook:
     """Memoires de masters : `MASTER_SLOTS` emplacements, chacun `{"name", "values"}` ou vide (None). `values` ne garde que les cles de
     `params.MEMORY_KEYS` (reglages de salle sans etats du moment), validees par `coerce_params`. Fichier JSON illisible = emplacements vides."""
@@ -65,11 +97,11 @@ class MasterBook:
         return Path(self._path_getter())
 
     def slots(self) -> list:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            raw = data.get("slots") if isinstance(data, dict) else None
-        except (OSError, ValueError):
-            raw = None
+        return private_copy(self._memory.entry(self.path)[2])
+
+    @staticmethod
+    def _clean(data) -> list:
+        raw = data.get("slots") if isinstance(data, dict) else None
         out: list = [None] * MASTER_SLOTS
         for i, slot in enumerate(raw[:MASTER_SLOTS] if isinstance(raw, list) else []):
             if isinstance(slot, dict) and isinstance(slot.get("values"), dict) and isinstance(slot.get("name"), str):
@@ -89,13 +121,14 @@ class MasterBook:
         state = params.get("_automation")
         if isinstance(state, dict) and any(k in state for k in auto.MASTER_AUTOMATION_KEYS):
             slots[index]["automation"] = json.loads(json.dumps({k: state[k] for k in auto.MASTER_AUTOMATION_KEYS if k in state}))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"version": 1, "slots": slots}, indent=2), encoding="utf-8")
+        self._memory.write(self.path, json.dumps({"version": 1, "slots": slots}, indent=2))
         return True
 
     def get(self, index: int) -> dict | None:
         slots = self.slots()
         return slots[index] if 0 <= index < len(slots) else None
+
+    _memory = FileMemory(lambda raw: MasterBook._clean(raw))
 
 
 class SceneBook:
@@ -125,12 +158,9 @@ class SceneBook:
     def path(self) -> Path:
         return Path(self._path_getter())
 
-    def _read(self) -> dict:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def _shared(self) -> dict:
+        """Contenu valide garde en memoire, EN LECTURE SEULE : ne jamais le modifier ni le rendre a un appelant (voir `private_copy`)."""
+        return self._memory.entry(self.path)[2]
 
     @staticmethod
     def _clean_vj(raw) -> dict:
@@ -182,11 +212,16 @@ class SceneBook:
         return [dict(x, name=alias[x["name"].lower()]) if x["name"].lower() in alias else x for x in library], alias
 
     def _load(self) -> dict:
-        """Contenu valide et complet (ancien format migre, entrees orphelines retirees, toujours au moins un set)."""
-        raw = self._read()
+        """Contenu valide et complet, en copie privee : c'est le point de depart des methodes qui ecrivent."""
+        return private_copy(self._shared())
+
+    @classmethod
+    def _clean(cls, raw) -> dict:
+        """Contenu brut du fichier -> contenu valide et complet (ancien format migre, entrees orphelines retirees, toujours au moins un set)."""
+        raw = raw if isinstance(raw, dict) else {}
         items = raw.get("scenes")
         library = [x for x in items if isinstance(x, dict) and isinstance(x.get("name"), str)] if isinstance(items, list) else []
-        library, alias = self._rename_old_folders(library)
+        library, alias = cls._rename_old_folders(library)
         known = {x["name"].lower() for x in library}
         raw_sets = raw.get("sets")
         sets = []
@@ -198,11 +233,11 @@ class SceneBook:
                 for e in item.get("entries") if isinstance(item.get("entries"), list) else []:
                     ref = alias.get(e["scene"].lower(), e["scene"]) if isinstance(e, dict) and isinstance(e.get("scene"), str) else None
                     if ref is not None and ref.lower() in known:
-                        entries.append(self._entry(e, next(x["name"] for x in library if x["name"].lower() == ref.lower())))
-                sets.append({"name": item["name"], "entries": entries, "vj": self._clean_vj(item.get("vj"))})
+                        entries.append(cls._entry(e, next(x["name"] for x in library if x["name"].lower() == ref.lower())))
+                sets.append({"name": item["name"], "entries": entries, "vj": cls._clean_vj(item.get("vj"))})
         if not sets:                                   # ancien format (ou fichier vide) : un set principal avec toutes les scenes
-            sets = [{"name": DEFAULT_SET, "entries": [self._entry({}, x["name"]) for x in library],
-                     "vj": self._clean_vj(raw.get("vj"))}]
+            sets = [{"name": DEFAULT_SET, "entries": [cls._entry({}, x["name"]) for x in library],
+                     "vj": cls._clean_vj(raw.get("vj"))}]
         active = raw.get("active_set")
         if not any(x["name"] == active for x in sets):
             active = sets[0]["name"]
@@ -211,19 +246,14 @@ class SceneBook:
     def _save(self, data: dict, track: bool = True) -> None:
         if track:
             self._track(sys._getframe(1).f_code.co_name)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        out = {"version": 2, "scenes": data["scenes"], "sets": data["sets"], "active_set": data["active_set"]}
-        self.path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+        self._memory.write(self.path, *self._texts.render(data))
 
     # ---- annuler / retablir : l'etat d'avant chaque ecriture est garde en memoire (partage entre les fenetres reconstruites)
     def _hist(self) -> dict:
         return SceneBook._HISTORY.setdefault(str(self.path), {"undo": [], "redo": [], "depth": 0, "pushed": False, "label": None})
 
     def _text(self) -> str:
-        try:
-            return self.path.read_text(encoding="utf-8")
-        except OSError:
-            return ""
+        return self._memory.entry(self.path)[1]
 
     def _track(self, method: str) -> None:
         h = self._hist()
@@ -266,15 +296,14 @@ class SceneBook:
             return None
         label, text = h[src_key].pop()
         h[dst_key].append((label, self._text()))
-        keep_active = self._read().get("active_set")
+        keep_active = self._shared()["active_set"]
         try:
             data = json.loads(text) if text.strip() else {}
         except ValueError:
             data = {}
         if isinstance(data, dict) and keep_active and any(isinstance(x, dict) and x.get("name") == keep_active for x in data.get("sets", [])):
             data["active_set"] = keep_active              # annuler ne change pas le set affiche (sauf s'il n'existait pas encore)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        self._memory.write(self.path, json.dumps(data, indent=2, ensure_ascii=False))
         return label
 
     def undo(self) -> str | None:
@@ -298,18 +327,18 @@ class SceneBook:
 
     # ---- bibliotheque de scenes
     def list(self) -> list[dict]:
-        return self._load()["scenes"]
+        return private_copy(self._shared()["scenes"])
 
     def names(self) -> list[str]:
-        return [x["name"] for x in self.list()]
+        return [x["name"] for x in self._shared()["scenes"]]
 
     def index_of(self, name: str) -> int | None:
-        return self._find(self.list(), name)
+        return self._find(self._shared()["scenes"], name)
 
     def get(self, name: str) -> dict | None:
-        items = self.list()
+        items = self._shared()["scenes"]
         i = self._find(items, name)
-        return items[i] if i is not None else None
+        return private_copy(items[i]) if i is not None else None
 
     def put(self, scene: dict, add_to_set: bool = True) -> bool:
         """Ajoute la scene a la bibliotheque (et, si elle est nouvelle, a la fin du set actif), ou remplace celle du meme nom :
@@ -339,15 +368,15 @@ class SceneBook:
 
     # ---- sets
     def set_names(self) -> list[str]:
-        return [x["name"] for x in self._load()["sets"]]
+        return [x["name"] for x in self._shared()["sets"]]
 
     def get_set(self, name: str) -> dict | None:
-        items = self._load()["sets"]
+        items = self._shared()["sets"]
         i = self._find(items, name)
-        return items[i] if i is not None else None
+        return private_copy(items[i]) if i is not None else None
 
     def active_set_name(self) -> str:
-        return self._load()["active_set"]
+        return self._shared()["active_set"]
 
     def set_active(self, name: str) -> bool:
         data = self._load()
@@ -397,15 +426,30 @@ class SceneBook:
         return True
 
     # ---- entrees du set actif : (scene, media) dans l'ordre de passage
-    def rows(self) -> list[dict]:
-        """Entrees du set actif : `{"index", "name", "scene", "media"}`. Le rang donne la touche F1..F9 (`KEYS` premieres)."""
-        data = self._load()
+    HEAVY = ("overlay", "fond", "live_overrides")          # les reglages d'une scene : inutiles pour afficher une liste
+
+    def rows(self, light: bool = False) -> list[dict]:
+        """Entrees du set actif : `{"index", "name", "scene", "media"}`. Le rang donne la touche F1..F9 (`KEYS` premieres).
+        `light` : les scenes sans leurs reglages (`HEAVY`), pour les listes et les compteurs."""
+        entry = self._memory.entry(self.path)
+        data = entry[2]
         lib = {x["name"].lower(): x for x in data["scenes"]}
-        return [{"index": i, "name": e["scene"], "scene": lib[e["scene"].lower()], "media": e["media"],
-                 "a2w": e["a2w"], "bg_video": e.get("bg_video"), "seconds": e["seconds"], "skip": e["skip"]} for i, e in enumerate(self._active(data)["entries"])]
+        return [{"index": i, "name": e["scene"], "scene": self._light(lib[e["scene"].lower()]) if light else self._memory.private(entry, lib[e["scene"].lower()]), "media": private_copy(e["media"]),
+                 "a2w": private_copy(e["a2w"]), "bg_video": e.get("bg_video"), "seconds": e["seconds"], "skip": e["skip"]} for i, e in enumerate(self._active(data)["entries"])]
+
+    def _light(self, scene: dict) -> dict:
+        return private_copy({k: v for k, v in scene.items() if k not in self.HEAVY})
+
+    def stamps(self) -> list[int]:
+        """Une empreinte par entree du set actif (l'entree et toute sa scene) : la meme = cette ligne n'a pas change (session en cours seulement)."""
+        entry = self._memory.entry(self.path)
+        data = entry[2]
+        lib = {x["name"].lower(): x for x in data["scenes"]}
+        entries = self._active(data)["entries"]
+        return [hash((marshal.dumps(e, 2), self._memory.blob(entry, lib[e["scene"].lower()]))) for e in entries]
 
     def row_names(self) -> list[str]:
-        return [r["name"] for r in self.rows()]
+        return [e["scene"] for e in self._active(self._shared())["entries"]]
 
     def add_entry(self, scene_name: str, media: dict | None = None, at: int | None = None) -> bool:
         """Ajoute une entree au set actif : a la fin, ou au rang `at` (glisser-deposer depuis la bibliotheque)."""
@@ -510,7 +554,7 @@ class SceneBook:
 
     # ---- scenes provisoires (tirees par « + » / « +5 » : a trier)
     def temp_names(self) -> list[str]:
-        return [x["name"] for x in self.list() if x.get("temp")]
+        return [x["name"] for x in self._shared()["scenes"] if x.get("temp")]
 
     def keep_scene(self, name: str, new_name: str | None = None) -> str | None:
         """Garde une scene provisoire (retire le drapeau `temp`), en la renommant si `new_name` est donne. Rend le nom final,
@@ -648,14 +692,16 @@ class SceneBook:
     # ---- reglages du VJ : propres a chaque set
     def vj(self) -> dict:
         """Reglages du mode VJ du set actif (duree par scene en secondes, ordre), valides, completes par les valeurs par defaut."""
-        data = self._load()
-        return dict(self._active(data)["vj"])
+        return private_copy(self._active(self._shared())["vj"])
 
     def set_vj(self, **kw) -> None:
         data = self._load()
         st = self._active(data)
         st["vj"] = self._clean_vj({**st["vj"], **kw})
         self._save(data)
+
+    _memory = FileMemory(lambda raw: SceneBook._clean(raw))
+    _texts = TextMemory()
 
 
 def next_scene_index(count: int, current: int | None, order: str, rng=random) -> int | None:

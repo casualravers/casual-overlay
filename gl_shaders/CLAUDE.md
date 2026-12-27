@@ -8,3 +8,5 @@ Avant de modifier un shader, lis la fiche du theme touche :
 - `rd_step.frag`, `rd_zone.frag` (labyrinthe), `sto_field.frag` (champ du stochastique precalcule, #229) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
 - `foudre_veins.frag` (style Veins de la foudre, #399), `foudre.vert`, `foudre.frag` : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
 - `mode_*.vert` / `mode_*.frag` (Snap, Ridge, Sphere dessines en GL) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
+
+**Nouvel effet dans `scene.frag` ou `post.frag`** : ajouter son interrupteur aux listes de `core/shader_variants.py`, sinon il coute au GPU meme coupe (#522, [docs/fonctions/projection.md](../docs/fonctions/projection.md)).

@@ -40,7 +40,7 @@ from core import textfx
 from core import stotex
 from core import halo_types
 from core import holo as core_holo
-from core import gpu_level as core_gpu
+from core import bgscale, gpu_level as core_gpu
 from core import noise_drive
 from core.noise_drive import NOISE_SMOOTH, NOISE_SPEED, NoiseDrive, _hash01, noise_value      # noqa: F401 (re-exportes par la facade)
 from core import routing
@@ -50,7 +50,9 @@ from core.textfx import FillClock, OlaClock, clean_fill, clean_ola, fill_times, 
 from engine.textfill import TextPattern
 from core import explain as core_explain
 from engine.deps import PIL_Image, PIL_ImageDraw, PIL_ImageFont, moderngl, np
+from core import shader_variants
 from engine.programs import make_program
+from engine.variants import LiveProgram
 from core import plant as core_plant
 from engine.plant import PlantAtlas
 from engine.reaction import PlantArgs, ReactionDiffusion
@@ -352,6 +354,7 @@ class Renderer:
         self.shader_dir = shader_dir
         self.video_size = video_size
         self.hud = False
+        self.bg_scale = 1.0                            # resolution du fond genere (#523, core.bgscale), posee par la projection
         self.gpu_level: str | None = None              # budget GPU visible (#318) : "ok" / "warn" / "over" (core.gpu_level), None sans mesure ; barre du HUD
         self.gpu_ratio = 0.0                           # temps GPU moyen / budget d'une image
         self.rng = np.random.default_rng(3)
@@ -483,6 +486,7 @@ class Renderer:
         self._blit_prog = self._blit_vao = None
         self.vbo = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
         self.scene_prog = self.post_prog = self.scene_vao = self.post_vao = None
+        self.compiler = None                       # engine.variants.Compiler, pose par la projection : None = toujours les programmes complets
         self.scene_tex = self.scene_fbo = self.layer_tex = self.layer_fbo = self.holo_tex = self.holo_fbo = None
         self.pre_tex = self.pre_fbo = None         # logo seul, une fois (#380) : le contour lumineux le relit au lieu de le recalculer 25 fois par pixel
         self.pre_pass_enabled = True               # faux : le chemin d'avant (les tests comparent les deux images)
@@ -681,8 +685,9 @@ class Renderer:
         actif et ShaderError porte le message du compilateur."""
         try:
             vert = self._read("quad.vert")
-            scene = make_program(self.ctx, vert, self._read("scene.frag"))
-            post = make_program(self.ctx, vert, self._read("post.frag"))
+            scene_src, post_src = self._read("scene.frag"), self._read("post.frag")
+            scene = make_program(self.ctx, vert, scene_src)
+            post = make_program(self.ctx, vert, post_src)
             holo = make_program(self.ctx, vert, self._read("holo.frag"))
             holo_jfa = make_program(self.ctx, vert, self._read("holo_jfa.frag"))
             holo_legacy = make_program(self.ctx, vert, self._read("holo_legacy.frag"))
@@ -691,34 +696,42 @@ class Renderer:
             sto_field = make_program(self.ctx, vert, self._read("sto_field.frag"))
         except Exception as exc:
             raise ShaderError(str(exc)) from exc
-        self.scene_prog, self.post_prog, self.holo_prog, self.foudre_prog = scene, post, holo, foudre
+        old = (self.scene_prog, self.post_prog)
+        # (#522) les deux gros shaders : programme complet + variantes sans les effets coupes, meme image (engine/variants.py)
+        self.scene_prog = self.scene_vao = LiveProgram(self.ctx, self.vbo, scene, vert, scene_src, shader_variants.scene_key)
+        self.post_prog = self.post_vao = LiveProgram(self.ctx, self.vbo, post, vert, post_src, shader_variants.post_key)
+        for live in old:
+            if live is not None:
+                live.release_variants()
+        self.set_compiler(self.compiler)
+        self.holo_prog, self.foudre_prog = holo, foudre
         self.sto_field_prog = sto_field                 # champ du stochastique (#229), une passe par image
         self.sto_field_vao = self.ctx.vertex_array(sto_field, [(self.vbo, "2f", "in_pos")])
         self.foudre_veins_prog = foudre_veins                    # foudre, style Veins (#399) : veines procedurales plein ecran
         self.foudre_veins_vao = self.ctx.vertex_array(foudre_veins, [(self.vbo, "2f", "in_pos")])
         self.foudre_vao = self.ctx.vertex_array(foudre, [(self.foudre_vbo, "2f 2f 1f 1f 1f 1f 1f", "in_ctr", "in_off", "in_across", "in_vig", "in_dist", "in_fine", "in_cov")])
-        self.scene_vao = self.ctx.vertex_array(scene, [(self.vbo, "2f", "in_pos")])
-        self.post_vao = self.ctx.vertex_array(post, [(self.vbo, "2f", "in_pos")])
         self.holo_vao = self.ctx.vertex_array(holo, [(self.vbo, "2f", "in_pos")])
         self.holo_jfa_prog = holo_jfa                   # halo (#240) : distance au contour du sujet par jump flooding, a basse resolution
         self.holo_jfa_vao = self.ctx.vertex_array(holo_jfa, [(self.vbo, "2f", "in_pos")])
         self.holo_legacy_prog = holo_legacy             # halo d'origine (#291, case « Halo d'origine ») : holo.frag du commit 4ad3246, tel quel
         self.holo_legacy_vao = self.ctx.vertex_array(holo_legacy, [(self.vbo, "2f", "in_pos")])
 
+    def set_compiler(self, compiler) -> None:
+        """Active les variantes allegees des shaders (#522) ; None = programmes complets seulement."""
+        self.compiler = compiler
+        self.scene_prog.compiler = self.post_prog.compiler = compiler
+
     def _ensure_scene(self, size: tuple[int, int]) -> None:
-        if self.scene_tex is not None and self.scene_tex.size == size:
+        if self.layer_tex is not None and self.layer_tex.size == size:
             return
-        for old in (self.scene_tex, self.layer_tex, self.pre_tex, self.holo_tex, self.foudre_tex, self.trans_tex, getattr(self, "sto_field_tex", None), *self.fb_tex, *self.holo_jfa_tex):
+        for old in (self.layer_tex, self.pre_tex, self.holo_tex, self.foudre_tex, self.trans_tex, getattr(self, "sto_field_tex", None), *self.fb_tex, *self.holo_jfa_tex):
             if old is not None:
                 old.release()
         self._prev_ok = False
-        # scene_* = couche FOND (opaque), layer_* = couche LOGO (rgba premultiplie, transparente)
-        self.scene_tex = self.ctx.texture(size, 4)
+        # layer_* = couche LOGO (rgba premultiplie, transparente) ; la couche FOND a sa propre taille (`_ensure_background`)
         self.layer_tex = self.ctx.texture(size, 4)
-        for tex in (self.scene_tex, self.layer_tex):
-            tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
-            tex.repeat_x = tex.repeat_y = False
-        self.scene_fbo = self.ctx.framebuffer(color_attachments=[self.scene_tex])
+        self.layer_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.layer_tex.repeat_x = self.layer_tex.repeat_y = False
         self.layer_fbo = self.ctx.framebuffer(color_attachments=[self.layer_tex])
         self.pre_tex = self.ctx.texture(size, 4)
         self.pre_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -756,6 +769,18 @@ class Renderer:
         self.trans_tex.repeat_x = self.trans_tex.repeat_y = False
         self.trans_fbo = self.ctx.framebuffer(color_attachments=[self.trans_tex])
         self._trans_t0 = -10.0
+
+    def _ensure_background(self, size: tuple[int, int]) -> None:
+        """scene_* = couche FOND (opaque), plus petite que l'image quand la resolution du fond est reduite (#523) ; le post-traitement l'agrandit (bilineaire)."""
+        if self.scene_tex is not None and self.scene_tex.size == size:
+            return
+        if self.scene_tex is not None:
+            self.scene_fbo.release()
+            self.scene_tex.release()
+        self.scene_tex = self.ctx.texture(size, 4)
+        self.scene_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.scene_tex.repeat_x = self.scene_tex.repeat_y = False
+        self.scene_fbo = self.ctx.framebuffer(color_attachments=[self.scene_tex])
 
     def start_transition(self, kind: str = "fade") -> None:
         """Changement de scene : la prochaine image fige l'image finale d'avant et la fond dans la nouvelle (ignore si `trans_time` = 0)."""
@@ -1326,6 +1351,8 @@ class Renderer:
 
     def draw(self, target, size: tuple[int, int], state: dict, params: dict, t: float) -> None:
         width, height = size
+        if self.compiler is not None:
+            self.compiler.collect()
         p = {**DEFAULT_PARAMS, **params}       # un dict partiel (tests) reste valide
         fm = _unit(float(p["fx_master"]) * float(p["phase_fx"]), 0.0, 2.0)   # master des effets : x l'intensite de tous les effets (copie : `params` n'est pas touche)
         if fm != 1.0:
@@ -1527,6 +1554,9 @@ class Renderer:
         beat_l, high_l, bass_l = lg_pul, lg_jit, lg_glo
 
         self._ensure_scene(size)
+        bg_scale = self.bg_scale if p["bg_mode"] == "pattern" else 1.0       # fond genere seulement (#523)
+        bg_size = bgscale.scaled(size, bg_scale)
+        self._ensure_background(bg_size)
 
         # Passe 1 : video + logo (pulse, jitter, contour lumineux). L'interrupteur/intensite
         # "logo" (effet 5) module les trois reactions a l'audio; position, taille et
@@ -1541,7 +1571,8 @@ class Renderer:
         sp = self.scene_prog
         self._set(sp, "u_video", 0)
         self._set(sp, "u_logo", 1)
-        self._set(sp, "u_res", (float(width), float(height)))
+        self._set(sp, "u_res", (float(width), float(height)))        # toujours l'image finale : les tailles du fond restent en pixels d'ecran
+        self._set(sp, "u_bg_px", float(1.0 / bg_scale))
         src_tex = self.mode_tex or self.video_tex
         self._set(sp, "u_video_crop", fit_cover(src_tex.size, (width, height)) if self.video_cover else (0.0, 0.0, 1.0, 1.0))
         self._set(sp, "u_logo_rect", rect)
@@ -1667,7 +1698,7 @@ class Renderer:
         # Passe 1a: couche fond. 1b: couche logo seule (videe si pas de logo: le post-traitement
         # ne la lit alors pas, mais elle reste coherente).
         self._set(sp, "u_pass", 0.0)
-        self.scene_fbo.viewport = (0, 0, width, height)
+        self.scene_fbo.viewport = (0, 0, *bg_size)
         self.scene_fbo.use()
         self.scene_vao.render(moderngl.TRIANGLE_STRIP)
         # (#380) Le contour lumineux relit le logo 24 fois par pixel : avec un logo cher a calculer (cellules, fonte, remplissage, vague de lettres) c'etait
@@ -1989,6 +2020,10 @@ class PerfGuard:
         self.avg = 0.0
         self.over_since: float | None = None
         self.active = False
+
+    def calm(self) -> None:
+        """Le fond vient de changer de resolution (#523) : on laisse `HOLD_S` a la nouvelle charge avant de juger."""
+        self.over_since, self.active = None, False
 
     def update(self, gpu_ms: float, now: float, params: dict) -> str | None:
         self.avg = gpu_ms if self.avg == 0.0 else self.avg + self.ALPHA * (gpu_ms - self.avg)

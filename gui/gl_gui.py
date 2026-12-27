@@ -75,7 +75,7 @@ from core import controls as core_controls
 from core import halo_types
 from core import params_schema
 from core import params as core_params
-from core import appicon, explain, safety, scenes, sessionlog, uistats
+from core import appicon, bgscale, explain, safety, scenes, sessionlog, uistats
 from core.latency import effective_lead_ms
 from core.labels import label as ui_name
 
@@ -2390,7 +2390,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
             if getattr(s, "thumb_dirty", False) and time.monotonic() - panel_state.get("thumb_at", 0.0) >= 0.8 and not boot_waiting():
                 s.thumb_dirty = False                      # une vignette est prete (calculee dans un fil) : au plus un rafraichissement
                 panel_state["thumb_at"] = time.monotonic() # toutes les 0,8 s, les vignettes arrivent en rafale
-                refresh_scene_panel()
+                gui_panel_ctl.ops.fill_thumbs()            # posees sur place : le panneau n'est pas reconstruit (#525)
             update_vj_button()
             update_master_panel()
             brain_vj_status()
@@ -2484,6 +2484,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                          bgv: str | None = None) -> None:
         """Applique une scene (de la bibliotheque, ou temporaire : tirage du VJ aleatoire). `bgv` : video de fond propre a l'entree."""
         record_history(scene, media, index, a2w, bgv)
+        s.scene_seq += 1
         if float(params.get("trans_time", 0.0)) > 0.001:
             s.commands.put("scene_change")                 # transition fondu / zoom depuis l'image d'avant
         elif vj_auto["on"]:
@@ -2504,8 +2505,12 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
                 values.update(scenes.media_values(media, params))
         if vj_auto["on"] and float(params.get("gpu_cap", 1.0)) >= 0.5:
             # securite GPU : la scene posee par le VJ est allegee si, avec ses effets, l'image ne tiendrait plus dans le budget
+            bg_now = float(s.status.get("bg_scale", 1.0))
+            recorder = getattr(s, "recording", None)
+            frozen = bool(recorder is not None and recorder.active) or float(params.get("spout_on", 0.0)) >= 0.5
+            bg_low = bgscale.lowest(str(params.get("bg_resolution", "auto")), bg_now, frozen)      # #523 : le fond baissera avant qu'un effet soit coupe
             values, lightened = safety.cap_values(values, params, float(s.status.get("gpu_ms", 0.0)), float(s.status.get("gpu_budget_ms", 16.7)),
-                                                  getattr(s, "render_size", None))
+                                                  getattr(s, "render_size", None), bg_now, bg_low)
             if lightened:
                 note += f" (allegee pour le GPU : {', '.join(lightened)} coupe(s))"
                 sessionlog.event(f"Securite GPU : scene '{scene.get('name')}' allegee ({', '.join(lightened)})")

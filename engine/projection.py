@@ -4,11 +4,12 @@ Extrait tel quel de `audio2wave_gl` (qui re-exporte ces noms).
 """
 from __future__ import annotations
 
+import os
 import queue
 import sys
 import threading
 import time
-from core import gpu_level as core_gpu, gpulog, params as core_params, params_schema, sessionlog
+from core import bgscale, gpu_level as core_gpu, gpulog, params as core_params, params_schema, sessionlog
 from core.automation import AutomationEngine, clear_status, set_fx_link
 from core.automod import EventCounters, audio_inputs
 from core.barclock import BarClock
@@ -25,6 +26,7 @@ from engine.render import PerfGuard, Renderer, ShaderError, load_logo, render_te
 from engine.deps import PIL_Image, glfw, moderngl
 from engine.session import Session
 from engine.spout import SpoutControl
+from engine.variants import Compiler
 from engine.video import HEX_DIGITS, BgVideoManager, LogoVideo
 from engine.window import (Window, fullscreen_blocked, fullscreen_misplaced, is_zoomed, monitor_contains, pick_monitor, resolve_fullscreen, window_monitor_name,
                            window_rect)
@@ -229,6 +231,11 @@ def _gl_main(s: Session) -> None:
         renderer.hud = args.hud
         renderer.brain = getattr(s, "brain", None)          # visualizer du cerveau (#192) : eclairs, effets et sante publies par le rendu
         s.renderer, s.window = renderer, window
+        if not os.environ.get("CASUAL_NO_VARIANTS"):        # (#522) shaders sans les effets coupes, compiles a cote ; en cas de refus : programmes complets
+            try:
+                renderer.set_compiler(Compiler())
+            except Exception as exc:
+                sessionlog.event(f"Projection : shaders complets ({exc})")
         loop(s, window, ctx, renderer)
     finally:
         if s.recording is not None:
@@ -243,6 +250,7 @@ def _gl_main(s: Session) -> None:
             except Exception as exc:
                 sessionlog.event(f"Sortie Spout : erreur a la fermeture : {exc}")
             s.spout = None
+        s.status.pop("bg_scale", None)
         s.status.pop("gpu_level", None)                  # budget GPU visible (#318) : plus de projection, le voyant redevient gris
         clear_status(s.status)                           # curseur de lecture des courbes (#349) : plus de projection, plus de phase
         if s.renderer is not None:
@@ -253,6 +261,8 @@ def _gl_main(s: Session) -> None:
             if getattr(src, "native", False):
                 src.release_gl()                      # les ressources GL d'un mode se liberent dans le fil GL
         if s.renderer is not None:
+            if s.renderer.compiler is not None:
+                s.renderer.compiler.close()
             s.renderer.release_logo_video()
         s.renderer = None
         if window is not None:
@@ -482,6 +492,21 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
     guard = PerfGuard(glfw.get_video_mode(window.monitor).refresh_rate or 60)
     renderer.perf = guard                  # jauge GPU du cerveau (#192), lue par le rendu
     gpu_log = gpulog.GpuLog(guard.budget_ms)
+    bg_scaler = bgscale.BackgroundScale()  # resolution du fond genere (#523)
+
+    def scale_background(over: bool = False) -> bool:
+        """Resolution du fond pour les images suivantes ; True si elle vient de changer (note au journal, et le garde-fou recommence ses 2 s)."""
+        generated = params.get("bg_mode") == "pattern"
+        frozen = recording.active or float(params.get("spout_on", 0.0)) >= 0.5          # pas de changement de finesse dans une video ni chez MadMapper
+        why = bg_scaler.update(str(params.get("bg_resolution", "auto")), s.scene_seq, over=over and bgscale.pays(params), frozen=frozen)
+        renderer.bg_scale = bg_scaler.scale
+        s.status["bg_scale"] = bg_scaler.scale if generated else 1.0
+        if why is None:
+            return False
+        reason = {"baisse": f"GPU a {guard.avg:.0f} ms pour {guard.budget_ms:.0f} ms", "scene": "nouvelle scene", "choix": "reglage"}[why]
+        sessionlog.event(f"Resolution du fond : {bg_scaler.percent} % ({reason})")
+        guard.calm()
+        return True
     frame_i = 0
     perf_warned = False
     gpu_lvl: str | None = None             # niveau du budget GPU (#318), garde d'une mesure a l'autre pour l'hysterese
@@ -606,6 +631,7 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
         frame_i += 1
         target, draw_size = recording.frame_target(ctx.screen, size)       # enregistrement : cible hors ecran du format (UN seul draw par image), sinon la fenetre
         target, draw_size = spout.frame_target(params, target, draw_size, recording.active)       # sortie Spout : sa cible a taille fixe, sauf pendant un enregistrement (il garde la cible)
+        scale_background()
         if sample:
             with query:
                 renderer.draw(target, draw_size, state, shown, now - t0)
@@ -658,6 +684,8 @@ def loop(s: Session, window: Window, ctx, renderer: Renderer) -> None:
             gpu_ms += elapsed
             gpu_n += 1
             warning = guard.update(elapsed, time.monotonic(), params)
+            if guard.active and scale_background(over=True):
+                warning = None                  # le fond baisse d'un cran (#523) avant de demander quoi que ce soit
             line = gpu_log.note(elapsed, getattr(s, "active_scene", None), time.monotonic(), recording.active)
             if line:
                 sessionlog.event(line)                 # quel temps GPU, sur quelle scene : de quoi comprendre une alerte « GPU trop charge »

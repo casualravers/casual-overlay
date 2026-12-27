@@ -54,3 +54,31 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   retire). Deux affichages qui ne font que le lire : le **voyant `GPU 9 / 17 ms`** de la barre des scenes (a gauche du voyant de kick, `width=15` fixe,
   `gui_bar.py` + `gpu_tick` dans `gui_vj.py`, gris `GPU --` sans niveau) et une **sixieme barre du HUD** (touche H, `post.frag` : hauteur = temps / budget, memes trois
   couleurs ; uniforms `u_gpu_ratio` et `u_gpu_level`, -1 = pas de barre). Non verifie sans materiel : la lisibilite des couleurs sur le videoprojecteur.
+- **Shaders sans les effets coupes** (#522, `core/shader_variants.py`, `engine/variants.py`) : `scene.frag` et `post.frag` contiennent tous les effets, et le GPU en payait une partie meme
+  coupes (+1 a +3 ms par image entre le 10 et le 25/12, a chaque effet ajoute). Une **variante** est le meme texte ou les interrupteurs eteints sont figes (`const float u_melt = 0.0;`) : le
+  compilateur du pilote retire le code mort, l'image est identique par construction. Une cle par passe (fond, logo, logo seul, post-traitement) est tiree a chaque image des valeurs envoyees ;
+  la variante est demandee quand sa cle tient depuis 1 s (`Chooser`), et le **programme complet dessine en attendant**, comme pendant une transition ou pour une cle jamais vue.
+  **Compilation** : 0,2 a 0,9 s, qui figerait l'image ; un second contexte PARTAGE la fige aussi (verrou du pilote, mesure : 870 ms). Elle se fait donc dans un contexte independant, dans un
+  fil, par ctypes, et passe par la forme binaire du programme (`glProgramBinary`, ~1,5 ms). Pilote sans format binaire, erreur : programme complet, comme avant (une ligne dans la console).
+  `CASUAL_NO_VARIANTS=1` les coupe (comparaison). **Ajouter un effet** : mettre son interrupteur dans une liste de `core/shader_variants.py` (jamais un interrupteur qui bat avec le son) ;
+  sinon il recommence a couter partout. `scene_prog` / `post_prog` sont des `LiveProgram` : `prog[nom].value` marche, mais la valeur part au dessin.
+  Mesures (puce AMD integree, 1080p, logo texte) : tout coupe 2,9 -> 1,2 ms ; logo seul 4,6 -> 1,6 ; logo + halo 8,3 -> 5,5 ; huit vraies scenes -1,2 a -3,3 ms (12,7-19,5 -> 10,0-16,9 ms).
+  Tests : `check_shader_variants_pure`, `check_shader_variants` (image comparee au programme complet, ecart 0 ; ignore si le pilote n'exporte pas ses programmes).
+- **Resolution du fond genere** (#523, `core/bgscale.py`) : reglage **Background resolution** de l'onglet Display (`bg_resolution`, portee `device` : `auto` / `100` / `83` / `67`). La passe du
+  fond ecrit dans `scene_tex`, qui a sa propre taille (`Renderer._ensure_background`, `Renderer.bg_scale`) et que `post.frag` agrandit en bilineaire ; la couche du logo, le QR code et le HUD
+  restent a la taille de l'image. `u_res` reste la taille de l'IMAGE (cases, points, bordures : memes places, memes epaisseurs) ; seuls les bords lisses suivent `u_bg_px` (cote d'un pixel
+  calcule, en pixels d'ecran). Tout nouveau motif : tailles en `u_res`, bords lisses en `u_bg_px` (ou `fwidth`). Live, Snap, Ridge, Sphere et la video ne sont jamais reduits.
+  **Auto** (`BackgroundScale`) : un cran de moins quand `PerfGuard` leve son alerte (2 s au-dessus de 90 % du budget), et l'alerte se tait tant qu'il reste un cran (`PerfGuard.calm` : 2 s de
+  mesures neuves entre deux crans) ; retour a 100 % **seulement** quand une scene est posee (`Session.scene_seq`), jamais pendant. Sans scene (reglages a la main), choisir 100 % puis Auto le
+  fait repartir. Fige pendant un enregistrement ou avec la sortie Spout ; un choix a la main s'applique toujours. Chaque changement va au journal, l'infobulle du voyant GPU le dit.
+  Auto ne reduit que le **Noise field** (`bgscale.pays`). Mesures (puce AMD integree, 1080p, vraies scenes avec logo, image entiere, variantes de #522 actives) : six scenes Noise field de
+  10,1-17,0 ms -> 8,0-14,2 ms a 83 % (-13 a -26 %) et 6,2-11,6 ms a 67 % (-23 a -48 %) ; deux scenes Coral -1 % et -2 % (leur cout est la simulation) : perdre en finesse n'y servirait a rien.
+  **Securite GPU du VJ** : `cap_values` compte le fond de la scene suivante a son cran le plus bas, donc le fond baisse avant qu'un effet soit coupe.
+- **Carte graphique dediee** (essai #524, rien d'integre) : sur un PC a deux cartes, `python.exe` recoit la puce integree, meme avec « Hautes performances » regle dans Windows. Un petit lanceur
+  `.exe` qui **exporte** `AmdPowerXpressRequestHighPerformance` et `NvOptimusEnablement` (= 1) et appelle `Py_Main` de `python312.dll` **dans le meme processus** obtient la carte dediee
+  (constate : `Radeon RX 5500M` au lieu de `AMD Radeon(TM) Graphics`, pilote de 2020 ; l'application entiere demarre ainsi, le journal annonce la RX 5500M).
+  Mesures (fenetre 1080p, vraies scenes avec logo, fond a 100 %, variantes actives, sans limite d'images, trois passes) : deux Noise field 15,5 -> 3,9-4,6 ms et 17,2 -> 5,5 ms (56 -> 147-165 et
+  49 -> 119-122 images/s) ; Coral 13,7-15,2 -> 6,9-7,1 ms (37-45 -> 71-79) ; Live 3,5 -> 1,6 ms (156 -> 235). La recopie vers l'ecran est comprise dans les images/s. 99 % des images : 19-23 -> 8-15 ms
+  sur les Noise field. A 60 images/s, les deux Noise field tiennent 60 (56 et 50 avant). La pointe de 0,6-0,8 s au depart du Coral reste sur les deux cartes. Images identiques a l'oeil.
+  **Piege** : a 60 images/s la carte dediee affiche 11,5-12,5 ms sur ces memes scenes (sans doute parce qu'elle baisse sa frequence quand elle a du temps) : le temps GPU n'y dit plus la marge reelle,
+  or `PerfGuard`, le voyant et la securite GPU du VJ s'y fient. Non verifie : videoprojecteur en HDMI, vsync, Spout, micro (analyse lancee par `sys.executable`, donc par le lanceur), chaleur, batterie.

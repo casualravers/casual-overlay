@@ -10,6 +10,7 @@ import types
 
 import skin
 from core import scenes
+from gui_vj import GPU_TIP
 
 
 def install(c):
@@ -57,14 +58,14 @@ def install(c):
     vj_ui = c.vj_ui
 
     def bar_signature() -> tuple:
-        """Tout ce que la barre affiche SAUF la scene active et les reglages du VJ (ordre, duree, drop : les variables de son menu sont mises a
+        """Tout ce que la barre affiche SAUF la scene active, l'etat du panneau (libelle « Etendre / Reduire » change en place, #525) et les reglages du VJ (ordre, duree, drop : les variables de son menu sont mises a
         jour en place, #264) : identique = rien a reconstruire (le VJ qui enchaine les scenes ne la detruit plus a chaque changement)."""
-        rows_ = scene_book.rows()
+        rows_ = scene_book.rows(light=True)
         return (
             tuple((r["index"], r["name"], str(r["media"]), r["scene"].get("bg"), r["scene"].get("mode")) for r in rows_),
             scene_book.active_set_name(), tuple((n, len(scene_book.get_set(n)["entries"])) for n in scene_book.set_names()),
             tuple(scene_book.names()), scene_book.undo_label(), scene_book.redo_label(),
-            bool(scene_state["adding"]), bool(getattr(s, "scenes_expanded", False)), bool(getattr(s, "scene_lock", False)),
+            bool(scene_state["adding"]), bool(getattr(s, "scene_lock", False)),
             projection is not None, str(root.cget("bg")))
 
     def sync_vj_vars() -> None:
@@ -78,12 +79,15 @@ def install(c):
         when_v.set(f"b{vjs['bars']}" if vjs["unit"] == "bars" else f"s{int(vjs['seconds'])}")
         drop_v.set(int(bool(vjs["on_drop"])))
 
+    def expand_label() -> str:
+        return "Reduire le panneau (le set en detail)" if getattr(s, "scenes_expanded", False) else "Etendre le panneau (le set en detail)"
+
     @STATS.watched("refresh_scene_bar")
     def refresh_scene_bar() -> None:
         sig = bar_signature()
         if proj_ui.get("bar_sig") == sig and proj_ui.get("bar_btns") and proj_ui.get("strip") is not None \
                 and scene_bar.winfo_children():
-            current_ = current_index(scene_book.rows())
+            current_ = current_index(scene_book.rows(light=True))
             active_ = None
             for btn_, i_ in proj_ui["bar_btns"]:
                 on_ = i_ == current_
@@ -92,6 +96,7 @@ def install(c):
                     active_ = btn_
             proj_ui["bar_active"] = active_
             sync_vj_vars()
+            proj_ui["bar_menu"].entryconfigure(0, label=expand_label())
             proj_ui["bar_show"]()
             refresh_scene_panel()
             return
@@ -117,14 +122,14 @@ def install(c):
         Tooltip(rec_bar_btn, "REC (touche E dans la fenetre de rendu) : enregistre la projection en video + le son de l'entree audio dans un MP4 pret a poster ; "
                              "un second clic arrete. Format, cadence et dossier : onglet Rec. Grise tant que la projection n'est pas ouverte.")
         vj_ui["rec_bar_btn"] = rec_bar_btn
-        expanded = bool(getattr(s, "scenes_expanded", False))
         # Un seul menu \u00ab \u2261 \u00bb (#327) : Etendre / Reduire le panneau puis les reglages du VJ (avant : deux boutons, ~140 px de plus dans une barre deja pleine en demi-ecran)
         opts = tk.Menubutton(scene_bar, text="\u2261", relief="flat", bd=0, padx=8, pady=3, cursor="hand2",
                              bg=a2w.GUI_PANEL_BG, fg=SCENE_COLOR, activebackground=a2w.GUI_BG,
                              activeforeground=SCENE_COLOR, font=("Segoe UI", 11, "bold"))
         opts.pack(side="right", padx=(0, 6), pady=5)
         menu = tk.Menu(opts, tearoff=0)
-        menu.add_command(label="Reduire le panneau (le set en detail)" if expanded else "Etendre le panneau (le set en detail)", command=lambda: set_expanded(not expanded))
+        menu.add_command(label=expand_label(), command=lambda: set_expanded(not getattr(s, "scenes_expanded", False)))
+        proj_ui["bar_menu"] = menu
         menu.add_separator()
         order_var = tk.StringVar(value=scene_book.vj()["order"])
         when_var = tk.StringVar(value=f"b{scene_book.vj()['bars']}" if scene_book.vj()["unit"] == "bars" else f"s{int(scene_book.vj()['seconds'])}")
@@ -190,9 +195,7 @@ def install(c):
         gpu = tk.Label(scene_bar, text="GPU --", bg=a2w.GUI_PANEL_BG, fg=a2w.GUI_MUTED_FG, font=("Segoe UI", 9, "bold"), width=15, anchor="e")      # largeur fixe : le texte ne decale rien
         gpu.pack(side="right", padx=(2, 2), pady=5)
         vj_ui["gpu"] = gpu
-        Tooltip(gpu, "Budget GPU (temps moyen par image / temps disponible), en direct. Vert : large marge (moins de 70 % du budget). Orange : on approche de la "
-                     "limite (de 70 % a 90 %). Rouge : budget depasse, l'image va saccader (meme alerte que le message « GPU trop charge »). Gris : pas de mesure "
-                     "(projection arretee ou enregistrement en cours). La meme couleur se retrouve dans une barre du HUD (touche H).")
+        vj_ui["gpu_tip"] = Tooltip(gpu, GPU_TIP)
         Tooltip(kick, "Voyant de kick : le rond s'allume a chaque kick detecte par l'analyse audio. A droite, le BPM estime a partir des kicks, en gros et "
                       "en clair des qu'il est fiable (il faut environ 6 kicks reguliers, soit 5 secondes de musique) ; '-- BPM' sinon. ▼ (cassure) / ▲ (montee) "
                       "quand l'analyse repere une baisse des basses / une montee. Le meme BPM sert au tempo auto et est repris dans le titre de la fenetre.")

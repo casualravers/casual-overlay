@@ -241,6 +241,18 @@ def install(c):
     Tooltip(bug_btn, "Ecrit sur le Bureau un zip pour diagnostiquer un probleme : journal, plantages, diagnostic, ecrans, fluidite, "
                      "reglages (sans cle ni jeton). Prive : a lire ou a donner a Claude.")
 
+    bg_res_var = tk.StringVar(value=str(params.get("bg_resolution", "auto")))          # resolution du fond genere (#523)
+    bind_param("bg_resolution", bg_res_var, str)
+    frame = tk.Frame(tab_aff)
+    frame.grid(row=zone_aff.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    bg_res_label = tk.Label(frame, text=ui_name("ui.bg_resolution"))
+    bg_res_label.pack(side="left", padx=(0, 6))
+    for text, val in (("Auto", "auto"), ("100 %", "100"), ("83 %", "83"), ("67 %", "67")):
+        tk.Radiobutton(frame, text=text, value=val, variable=bg_res_var).pack(side="left", padx=(0, 6))
+    Tooltip(bg_res_label, "Finesse du fond genere ; le logo, le texte et le QR code restent toujours nets. Auto : 100 %, un cran de moins quand le GPU sature sur un Noise field, "
+                          "retour a 100 % au changement de scene ; Auto ne bouge pas pendant un enregistrement ou une sortie Spout. "
+                          "Propre a ce PC : ni dans les presets ni dans les scenes.")
+
     auto_master_var = tk.IntVar(value=int(float(params["auto_master"]) >= 0.5))
     bind_param("auto_master", auto_master_var, float)
     frame = tk.Frame(tab_aff)

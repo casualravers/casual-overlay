@@ -9,6 +9,7 @@ Avant de modifier un module, lis sa fiche :
 - `video.py`, `reaction.py` : [docs/fonctions/fond.md](../docs/fonctions/fond.md) ; `video.py` (ProducerManager) : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
 - `live_mode.py`, `live_link.py` (fond Live en GL, #501) : [docs/fonctions/fond.md](../docs/fonctions/fond.md)
 - `native_modes.py`, `sphere_mode.py` : [docs/fonctions/gui.md](../docs/fonctions/gui.md)
+- `variants.py` (shaders sans les effets coupes, compiles hors de l'image, #522) : [docs/fonctions/projection.md](../docs/fonctions/projection.md)
 - `preview.py` : [docs/fonctions/scenes-vj.md](../docs/fonctions/scenes-vj.md)
 - `doodle_feed.py`, `recorder.py`, `remote.py`, `spout.py` (sortie Spout, #316) : [docs/fonctions/medias-externes.md](../docs/fonctions/medias-externes.md)
 - `discret.py` (mode discret des verifications : fenetres transparentes, sans focus, priorite faible, #304) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
