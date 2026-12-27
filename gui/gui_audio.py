@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import audio2wave_gl as gl
-from core import params_schema
+from core import gpu_card, params_schema
 from engine import diagnostics
 import tkinter as tk
 from core.labels import label as ui_name
@@ -253,6 +253,34 @@ def install(c):
                           "retour a 100 % au changement de scene ; Auto ne bouge pas pendant un enregistrement ou une sortie Spout. "
                           "Propre a ce PC : ni dans les presets ni dans les scenes.")
 
+    # carte graphique (#528) : fixee au lancement, donc un fichier a part, ecrit au clic
+    card_at_start = gpu_card.load()
+    card_var = tk.StringVar(value=card_at_start)
+    frame = tk.Frame(tab_aff)
+    frame.grid(row=zone_aff.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    card_label = tk.Label(frame, text=ui_name("ui.gpu_card"))
+    card_label.pack(side="left", padx=(0, 6))
+    for val in gpu_card.CHOICES:
+        tk.Radiobutton(frame, text=gpu_card.LABELS[val], value=val, variable=card_var).pack(side="left", padx=(0, 6))
+    card_note = tk.Label(tab_aff, anchor="w", width=62, fg=a2w.GUI_MUTED_FG)          # largeur fixe : ni le nom de la carte ni la mention ne decalent rien
+    card_note.grid(row=zone_aff.next_row(), column=0, columnspan=3, sticky="w", padx=ROW_PADX, pady=ROW_PADY)
+    Tooltip(card_label, "Carte qui dessine la projection sur un PC a deux cartes, prise au prochain lancement par start.bat. Auto : la carte dediee sur secteur, la puce integree "
+                        "sur batterie. Dedicated : plus fluide, mais elle chauffe et vide la batterie. Integrated : la puce integree. "
+                        "Avec la sortie Spout, MadMapper doit tourner sur la meme carte. Propre a ce PC, ecrit tout de suite.")
+
+    def card_tick() -> None:
+        text = f"Carte : {gpu_card.short_name(s.status.get('gpu_name'))}" + ("  (choix au prochain lancement)" if card_var.get() != card_at_start else "")
+        if card_note.winfo_exists() and card_note.cget("text") != text:
+            card_note.configure(text=text)
+
+    def on_card(*_a) -> None:
+        if not gpu_card.save(card_var.get()):
+            s.status["msg"] = "Carte graphique : choix non enregistre (dossier ~/.audio2wave refuse)"
+        card_tick()
+    card_var.trace_add("write", on_card)
+    c.ui_every("gpu_card", 1000, card_tick)
+    card_tick()
+
     auto_master_var = tk.IntVar(value=int(float(params["auto_master"]) >= 0.5))
     bind_param("auto_master", auto_master_var, float)
     frame = tk.Frame(tab_aff)
@@ -346,4 +374,4 @@ def install(c):
             status_label.config(text=text)
 
     import types
-    return types.SimpleNamespace(set_status=set_status, alert_label=alert_label, pulse_label=pulse_label, input_label=input_label, lead_label=lead_label, lead_gate=lead_gate, lead_mode=lead_mode, lead_var=lead_var, remote_box=remote_box, auto_master_var=auto_master_var, bars=bars, diag_btn=diag_btn, diagnostic_report=diagnostic_report, bug_btn=bug_btn, bug_report=bug_report, meter=meter, status_label=status_label)
+    return types.SimpleNamespace(gpu_card={"var": card_var, "note": card_note, "tick": card_tick}, set_status=set_status, alert_label=alert_label, pulse_label=pulse_label, input_label=input_label, lead_label=lead_label, lead_gate=lead_gate, lead_mode=lead_mode, lead_var=lead_var, remote_box=remote_box, auto_master_var=auto_master_var, bars=bars, diag_btn=diag_btn, diagnostic_report=diagnostic_report, bug_btn=bug_btn, bug_report=bug_report, meter=meter, status_label=status_label)

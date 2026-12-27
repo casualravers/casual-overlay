@@ -54,6 +54,13 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   retire). Deux affichages qui ne font que le lire : le **voyant `GPU 9 / 17 ms`** de la barre des scenes (a gauche du voyant de kick, `width=15` fixe,
   `gui_bar.py` + `gpu_tick` dans `gui_vj.py`, gris `GPU --` sans niveau) et une **sixieme barre du HUD** (touche H, `post.frag` : hauteur = temps / budget, memes trois
   couleurs ; uniforms `u_gpu_ratio` et `u_gpu_level`, -1 = pas de barre). Non verifie sans materiel : la lisibilite des couleurs sur le videoprojecteur.
+- **Pas de fausse alerte sur une carte dediee** (#530, `core/gpu_load.py`, pur) : une carte dediee baisse sa frequence quand elle a du temps, le meme travail y dure alors plus longtemps
+  (RX 5500M a 60 images/s : 3,5 a 18 ms d'une mesure a l'autre pour un travail de ~3,6 ms ; puce integree : 15,3 a 15,5). Deux corrections, les memes sur toutes les cartes :
+  1. `GpuLoad.late` : l'alerte, le rouge et la baisse Auto du fond demandent AUSSI des images manquees : moins de 90 % de la cible (ecran, limite d'images, 60 au plus) sur la derniere seconde, sans
+     son plus long intervalle (la pointe d'un depart de Coral ne compte pas), retrouvee a 95 %. Et le GPU doit occuper au moins 40 % de l'image : une fenetre cachee, que Windows bride a 4 images/s,
+     n'est pas une surcharge. Temps haut et cadence tenue = orange au plus ; l'alerte tombe des que la cadence revient.
+  2. `GpuLoad.cost` (`status["gpu_cost_ms"]`) : cout reel de la scene = premier decile des mesures des 3 dernieres secondes, vide a chaque scene ; la moyenne si le GPU est vraiment en retard ou avec
+     moins de 8 mesures. C'est ce que lit la **securite GPU du VJ** ; le voyant garde la moyenne (son infobulle previent). Verifie sur une vraie bibliotheque de 124 scenes : aucune allegee depuis les scenes mesurees.
 - **Shaders sans les effets coupes** (#522, `core/shader_variants.py`, `engine/variants.py`) : `scene.frag` et `post.frag` contiennent tous les effets, et le GPU en payait une partie meme
   coupes (+1 a +3 ms par image entre le 10 et le 25/12, a chaque effet ajoute). Une **variante** est le meme texte ou les interrupteurs eteints sont figes (`const float u_melt = 0.0;`) : le
   compilateur du pilote retire le code mort, l'image est identique par construction. Une cle par passe (fond, logo, logo seul, post-traitement) est tiree a chaque image des valeurs envoyees ;
@@ -74,11 +81,24 @@ Fiche de [CLAUDE.md](../../CLAUDE.md) (issue #132 : detail deplace tel quel). Fi
   Auto ne reduit que le **Noise field** (`bgscale.pays`). Mesures (puce AMD integree, 1080p, vraies scenes avec logo, image entiere, variantes de #522 actives) : six scenes Noise field de
   10,1-17,0 ms -> 8,0-14,2 ms a 83 % (-13 a -26 %) et 6,2-11,6 ms a 67 % (-23 a -48 %) ; deux scenes Coral -1 % et -2 % (leur cout est la simulation) : perdre en finesse n'y servirait a rien.
   **Securite GPU du VJ** : `cap_values` compte le fond de la scene suivante a son cran le plus bas, donc le fond baisse avant qu'un effet soit coupe.
-- **Carte graphique dediee** (essai #524, rien d'integre) : sur un PC a deux cartes, `python.exe` recoit la puce integree, meme avec « Hautes performances » regle dans Windows. Un petit lanceur
+- **Choix de la carte graphique** (#528, `core/gpu_card.py` pur, `lanceur/casual-gpu.exe`, `start.bat`) : reglage **Graphics card** de l'onglet Display, sous Background resolution : **Auto** (defaut :
+  carte dediee sur secteur, puce integree sur batterie ; pas de batterie ou etat inconnu = secteur), **Dedicated**, **Integrated**. La carte est fixee au demarrage du processus : le choix vaut pour le
+  prochain lancement (mention dans l'onglet, a cote du nom de la carte du moment, `status["gpu_name"]`), et l'alimentation n'est lue qu'a ce moment-la.
+  - **Fichier a part** `~/.audio2wave/gpu_card.json`, ecrit au clic : `gl_params.json` n'est ecrit que par Sauver. Ni preset, ni scene, ni `params`.
+  - **`start.bat`** (`:choisir_carte`) lance `python -I -S core\gpu_card.py` (code 10 = dediee), puis essaie le lanceur **a blanc** (`--essai`, code 77 = Python se charge) avant de s'en servir. Lanceur absent,
+    bloque ou abime : message, et l'appli demarre avec `python.exe`. L'essai a blanc evite de confondre un refus du lanceur avec une erreur de l'appli, qui la lancerait deux fois.
+  - **Lanceur** (`lanceur/casual-gpu.c`, 60 Ko) : exporte les deux symboles, trouve la DLL de Python a partir de `CASUAL_PYTHON` (a cote du python.exe, sinon la ligne `home` de `pyvenv.cfg`) et appelle `Py_Main`.
+    `__PYVENV_LAUNCHER__` fait croire a Python qu'il est lance par ce python.exe : `sys.executable` et le venv sont les memes, et les **processus a part** (analyse du son, capture, diagnostic du rapport de
+    bug) tournent avec `python.exe`, donc sur la puce integree : la ligne OpenGL du diagnostic d'un rapport de bug parle d'elle, la vraie carte est dans `systeme.json` (`gpu_name`, `lanceur_carte_dediee`).
+  - **Modifier le lanceur** : recompiler avec la commande de `lanceur/casual-gpu.json` et y noter les deux empreintes (`check_lanceur_gpu` echoue sinon).
+  - Lance sans `start.bat` (`python audio2wave_gl.py`), le reglage est sans effet : c'est `python.exe` qui tourne. Le journal dit choix, alimentation et programme (« Carte graphique : ... »).
+  - Verifie sur le PC de dev, par `start.bat` : les trois choix, lanceur absent et abime, erreur de l'appli, dossier portable, fenetre de reglages + projection + vrai micro. Plein ecran 1080p, fond genere :
+    ~33 -> ~62 images/s. Non verifie : videoprojecteur en HDMI, Spout avec MadMapper, sur batterie, carte NVIDIA, SmartScreen (le .exe n'est pas signe), installeur.
+- **Carte graphique dediee** (essai #524, integre par #528) : sur un PC a deux cartes, `python.exe` recoit la puce integree, meme avec « Hautes performances » regle dans Windows. Un petit lanceur
   `.exe` qui **exporte** `AmdPowerXpressRequestHighPerformance` et `NvOptimusEnablement` (= 1) et appelle `Py_Main` de `python312.dll` **dans le meme processus** obtient la carte dediee
   (constate : `Radeon RX 5500M` au lieu de `AMD Radeon(TM) Graphics`, pilote de 2020 ; l'application entiere demarre ainsi, le journal annonce la RX 5500M).
   Mesures (fenetre 1080p, vraies scenes avec logo, fond a 100 %, variantes actives, sans limite d'images, trois passes) : deux Noise field 15,5 -> 3,9-4,6 ms et 17,2 -> 5,5 ms (56 -> 147-165 et
   49 -> 119-122 images/s) ; Coral 13,7-15,2 -> 6,9-7,1 ms (37-45 -> 71-79) ; Live 3,5 -> 1,6 ms (156 -> 235). La recopie vers l'ecran est comprise dans les images/s. 99 % des images : 19-23 -> 8-15 ms
   sur les Noise field. A 60 images/s, les deux Noise field tiennent 60 (56 et 50 avant). La pointe de 0,6-0,8 s au depart du Coral reste sur les deux cartes. Images identiques a l'oeil.
   **Piege** : a 60 images/s la carte dediee affiche 11,5-12,5 ms sur ces memes scenes (sans doute parce qu'elle baisse sa frequence quand elle a du temps) : le temps GPU n'y dit plus la marge reelle,
-  or `PerfGuard`, le voyant et la securite GPU du VJ s'y fient. Non verifie : videoprojecteur en HDMI, vsync, Spout, micro (analyse lancee par `sys.executable`, donc par le lanceur), chaleur, batterie.
+  corrige par #530 pour l'alerte et la securite GPU du VJ. Non verifie : videoprojecteur en HDMI, vsync, Spout, micro (analyse lancee par `sys.executable`, donc par le lanceur), chaleur, batterie.

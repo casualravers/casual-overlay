@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core import bugreport as core_bug
-from core import sessionlog
+from core import gpu_card, sessionlog
 from engine import diagnostics
 
 REPO_DIR = Path(__file__).resolve().parent.parent          # dossier du programme (git, ou VERSION dans le portable)
@@ -81,7 +81,7 @@ def monitors() -> list[dict]:
 def system_info(gui_root=None, s=None) -> dict:
     """Systeme, Python, Tk, moniteurs ; avec `gui_root` la fenetre de reglages ; avec `s` (Session) la projection et le temps GPU."""
     info: dict = {"date": datetime.now().isoformat(timespec="seconds"), "systeme": platform.platform(), "python": sys.version.split()[0],
-                  "executable": sys.executable, "portable": install_kind(), "moniteurs": monitors()}
+                  "executable": sys.executable, "portable": install_kind(), "carte_choisie": gpu_card.load(), "lanceur_carte_dediee": gpu_card.launcher_used(), "moniteurs": monitors()}
     if gui_root is not None:                       # engine/ n'importe jamais Tk : la version vient de la fenetre de reglages
         try:
             info["tk"] = str(gui_root.tk.call("info", "patchlevel"))
@@ -97,7 +97,7 @@ def system_info(gui_root=None, s=None) -> dict:
             info["projection_ouverte"] = bool(running()) if callable(running) else bool(running)     # Projection.running est une methode
         except Exception:
             info["projection_ouverte"] = "inconnu"
-        for key in ("gpu_ms", "gpu_budget_ms", "perf", "msg"):
+        for key in ("gpu_name", "gpu_ms", "gpu_cost_ms", "gpu_budget_ms", "perf", "msg"):
             if key in status:
                 info[key] = status[key]
     return info

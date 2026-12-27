@@ -15,6 +15,9 @@ rem
 rem Premier lancement : si Python (.venv) ou ffmpeg manquent, le lanceur propose de les installer (O/N) :
 rem     .venv   = py -3.12 -m venv + pip install -r requirements-gl.txt (winget installe Python 3.12 si besoin)
 rem     ffmpeg  = winget (Gyan.FFmpeg), puis ffmpeg.exe et ffprobe.exe copies dans le dossier ffmpeg\ a cote du programme
+rem
+rem Carte graphique : reglage Graphics card de l'onglet Display (core\gpu_card.py). Pour la carte dediee, l'appli passe par lanceur\casual-gpu.exe ;
+rem s'il ne marche pas ici, elle demarre avec python.exe, donc sur la carte habituelle.
 
 setlocal EnableExtensions
 cd /d "%~dp0"
@@ -43,7 +46,8 @@ start "casual-overlay" /min cmd /c ""%~f0" %*"
 exit /b 0
 
 :lancer
-"%PY%" audio2wave_gl.py --gui %*
+call :choisir_carte
+"%RUN%" audio2wave_gl.py --gui %*
 set "CODE=%ERRORLEVEL%"
 
 rem En cas d'erreur, garde la console ouverte pour lire le message.
@@ -54,6 +58,25 @@ if not "%CODE%"=="0" (
     pause
 )
 exit /b %CODE%
+
+
+rem ---------------------------------------------------------------------------------------------
+rem Programme qui lance l'appli (RUN) : python.exe, ou le lanceur de la carte dediee si le reglage la demande. Le lanceur est essaye a blanc (77 = Python se
+rem charge) : l'appli n'est donc lancee qu'une fois, et son code d'erreur n'est jamais pris pour un refus du lanceur.
+rem ---------------------------------------------------------------------------------------------
+:choisir_carte
+set "RUN=%PY%"
+"%PY%" -I -S "%~dp0core\gpu_card.py"
+if not "%ERRORLEVEL%"=="10" goto :eof
+set "CASUAL_PYTHON=%PY%"
+"%~dp0lanceur\casual-gpu.exe" --essai
+if "%ERRORLEVEL%"=="77" goto carte_dediee
+set "CASUAL_PYTHON="
+echo Lanceur de la carte dediee absent ou bloque : l'appli demarre sur la carte habituelle.
+goto :eof
+:carte_dediee
+set "RUN=%~dp0lanceur\casual-gpu.exe"
+goto :eof
 
 
 :skip_mini

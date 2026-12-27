@@ -10,7 +10,7 @@ from core.labels import label as ui_name
 # couleurs du voyant du budget GPU (#318) : vert / orange / rouge (le rouge est celui des alertes du statut, `gui_audio.ALERT_FG`)
 GPU_COLORS = {"ok": "#4cd964", "warn": "#ff9f1c", "over": "#ff5a4d"}
 GPU_TIP = ("Budget GPU (temps moyen par image / temps disponible), en direct. Vert : large marge (moins de 70 % du budget). Orange : on approche de la "
-           "limite (de 70 % a 90 %). Rouge : budget depasse, l'image va saccader (meme alerte que le message « GPU trop charge »). Gris : pas de mesure "
+           "limite (de 70 % a 90 %). Rouge : budget depasse et images manquees (meme alerte que le message « GPU trop charge »). Une carte dediee ralentit quand elle a du temps : elle peut afficher un temps eleve sans etre saturee. Gris : pas de mesure "
            "(projection arretee ou enregistrement en cours). La meme couleur se retrouve dans une barre du HUD (touche H).")
 from core import bestof as core_bo
 from core import explain

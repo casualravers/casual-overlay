@@ -1,6 +1,6 @@
 """Budget GPU visible en live (#318) : niveau vert / orange / rouge de la charge, pour le voyant de la barre des scenes et la barre du HUD.
 
-Python pur (stdlib seulement). Le rouge n'est pas calcule ici : c'est l'alerte de `PerfGuard` (engine/render.py, delai de 2 s au-dessus de 90 % du budget),
+Python pur (stdlib seulement). Le rouge n'est pas calcule ici : c'est l'alerte de `PerfGuard` (engine/render.py, 2 s au-dessus de 90 % du budget avec des images manquees, #530),
 passee en `over` ; le voyant ne devient donc jamais rouge avant le message « GPU trop charge ». L'orange (`WARN_AT`) previent en amont, avec une hysterese
 a la descente (`WARN_OFF`) pour que la couleur ne clignote pas autour du seuil.
 """
