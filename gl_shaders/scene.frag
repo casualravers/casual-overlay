@@ -883,13 +883,17 @@ vec4 melt_variant(vec2 q) {
     return melt_wax(q);
 }
 
-vec4 logo_at(vec2 p) {
-    vec2 d = p - u_logo_rect.xy;
+// Ecart d'ecran -> ecart dans la texture du logo (rotation, puis taille). Lineaire : sert aussi aux derivees.
+vec2 logo_uv_delta(vec2 d) {
     if (u_logo_cs.y != 0.0) {
         vec2 px = d * u_res;                                                 // la rotation se fait en pixels (pas d'etirement)
         d = vec2(u_logo_cs.x * px.x + u_logo_cs.y * px.y, -u_logo_cs.y * px.x + u_logo_cs.x * px.y) / u_res;
     }
-    vec2 q = d / (2.0 * u_logo_rect.zw) + 0.5;
+    return d / (2.0 * u_logo_rect.zw);
+}
+
+vec4 logo_at(vec2 p) {
+    vec2 q = logo_uv_delta(p - u_logo_rect.xy) + 0.5;
     float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
     if (u_melt_style > 0.5 && u_melt > 0.001 && inside > 0.5) {
         return mix(melt_tex(q), melt_variant(q), u_melt_fade);
@@ -899,8 +903,9 @@ vec4 logo_at(vec2 p) {
         n = melt_field(q);
         q.y -= u_melt * 0.025 * (1.0 - n);                 // la matiere qui cede s'affaisse un peu
     }
-    // Echantillonnage toujours execute (derivees valides pour les mipmaps), masque apres coup.
-    vec4 c = texture(u_logo, clamp(q, 0.0, 1.0));
+    // Derivees explicites, jamais texture() ici : le contour lumineux appelle `logo_at` sous un `if` qui diverge, ou le niveau de mipmap de texture() est
+    // indefini (des pixels changeaient au hasard d'un dessin a l'autre). La position est lineaire : ses derivees sont le pas d'un pixel, sans dFdx (moins cher).
+    vec4 c = textureGrad(u_logo, clamp(q, 0.0, 1.0), logo_uv_delta(vec2(1.0 / u_res.x, 0.0)), logo_uv_delta(vec2(0.0, 1.0 / u_res.y)));
     c.rgb *= mix(1.0, c.a, u_logo_straight);
     if (u_fill_k.x > 0.5 && inside > 0.5) {
         float matter = fill_matter(q);
@@ -968,7 +973,7 @@ void main() {
     if (u_pass > 0.5) {
         // Couche LOGO seule: rgb premultiplie + contour lumineux ajoute (alpha = celui du logo), pour
         // que le post-traitement la deforme independamment du fond puis la pose par-dessus.
-        vec4 lg = (u_use_pre > 0.5 ? texture(u_logo_pre, vec2(p.x, 1.0 - p.y)) : logo_at(p)) * u_logo_opacity;   // premultiplie: on pondere les 4 canaux
+        vec4 lg = (u_use_pre > 0.5 ? textureLod(u_logo_pre, vec2(p.x, 1.0 - p.y), 0.0) : logo_at(p)) * u_logo_opacity;   // premultiplie: on pondere les 4 canaux
         vec3 rgb = lg.rgb;
 
         // Contour lumineux : moyenne de l'alpha sur deux anneaux autour du pixel, gardee hors du logo.
@@ -992,8 +997,8 @@ void main() {
                     vec2 pa = p + dir * radius;
                     vec2 pb = p + dir * radius * 0.5;
                     if (u_use_pre > 0.5) {
-                        acc += texture(u_logo_pre, vec2(pa.x, 1.0 - pa.y)).a;
-                        acc += texture(u_logo_pre, vec2(pb.x, 1.0 - pb.y)).a;
+                        acc += textureLod(u_logo_pre, vec2(pa.x, 1.0 - pa.y), 0.0).a;      // texture sans mipmaps : niveau 0, explicite sous ce `if`
+                        acc += textureLod(u_logo_pre, vec2(pb.x, 1.0 - pb.y), 0.0).a;
                     } else {
                         acc += logo_at(pa).a;
                         acc += logo_at(pb).a;
