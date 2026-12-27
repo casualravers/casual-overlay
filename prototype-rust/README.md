@@ -1,0 +1,75 @@
+# Prototype Rust (#271, lot 1 : #526)
+
+Une projection en Rust qui affiche de vraies scenes de casual-overlay avec les shaders de l'application (`../gl_shaders/`, lus sur place, ni copies ni modifies).
+Il sert a decider si la reecriture continue. L'application en service reste celle de Python ; la CI ne compile pas ce dossier.
+
+## Lancer
+
+Rust (variante GNU, choisie par `rust-toolchain.toml` : elle se passe des outils C++ de Microsoft), puis depuis la racine du depot, avec le Python du projet :
+
+```powershell
+python tools/export_prototype.py            # table des reglages, scenes fabriquees, references (prototype-rust/export/, ignore par git)
+cd prototype-rust
+cargo run --release                         # les scenes fabriquees ; fleches = scene, F = plein ecran, Echap = quitter
+cargo run --release -- --aide
+cargo test                                  # reglages, scenes, et chaque valeur envoyee aux shaders contre l'application
+cargo run --release -- --verifier           # les images contre celles de l'application
+cargo run --release -- --mesurer            # temps GPU
+```
+
+Avec ses propres scenes (fichier seulement lu ; les images des textes de logo vont HORS du depot) :
+
+```powershell
+python tools/export_prototype.py --textes "$env:USERPROFILE\.audio2wave\scenes.json" "$env:TEMP\textes-proto"
+cargo run --release -- "$env:USERPROFILE\.audio2wave\scenes.json" --textes "$env:TEMP\textes-proto" --liste
+```
+
+`--liste` dit, scene par scene, ce que le prototype n'en montre pas.
+
+## Organisation
+
+- `reglages.rs` : la table exportee, la validation (meme regle que `params_schema.validate`), une scene -> ses reglages, ce qui manque.
+- `uniforms.rs` : les valeurs envoyees aux shaders, portees de `Renderer.draw`. `logo.rs` : l'image du logo. `rendu.rs` : les passes OpenGL 3.3.
+- `fenetre.rs` : ecran, plein ecran, cadence, clavier. `verifier.rs` : comparaison et mesures. `build.rs` : symboles qui reclament la carte dediee.
+
+## Ce qui est repris
+
+Fonds Classic, Duo, damier fixe et Noise field (tous les champs, texture Wave), logo image ou texte (place, taille, opacite, contour, bordure), forces des quatre effets de base.
+
+**Laisse de cote, et signale** : halo (#536), Coral (#537), son et reactions (#538 : ici les entrees audio sont celles du silence), interface (#527), automations, cellules, fonte acide, vague et
+remplissage du texte, rotation des textes, effets complementaires, texture Tiling, logo video, fonds video et audio2wave (fond noir). Les vieux noms de reglages que l'application convertit
+(`noise_fx`, `holo_legacy`, `holo_react_*`) ne concernent que le son et le halo : ils ne sont pas signales.
+
+## Mesures (27/12/2026, poste de dev)
+
+**Image** : ecart moyen au plus 0,0009 sur 255 (2 acceptes) sur les 7 cas, a 1280 x 720 apres 90 images, sur les deux cartes. Les references viennent de la puce integree.
+
+**Temps GPU** (ms, 1920 x 1080, mediane de 200 images, logo compris). « Complet » : le meme programme que le prototype ; « variantes » : ce que l'application emploie vraiment depuis #522.
+
+| Cas | Integree : prototype | appli, complet | appli, variantes | RX 5500M : prototype | appli, complet | appli, variantes |
+|---|---|---|---|---|---|---|
+| duo | 5,19 | 5,77 | 2,76 | 1,00 | 3,45 | 1,76 |
+| duo-regle | 4,02 | 4,59 | 2,40 | 0,83 | 2,64 | 1,40 |
+| duo-texte | 17,64 | 18,60 | 7,52 | 3,53 | 3,82 | 2,66 |
+| classic | 5,07 | 5,71 | 2,73 | 0,98 | 2,24 | 1,71 |
+| noise | 8,68 | 9,27 | 6,11 | 1,65 | 2,26 | 2,85 |
+| noise-cellules | 11,06 | 11,68 | 8,55 | 2,04 | 2,60 | 2,59 |
+| noise-onde | 13,41 | 14,61 | 8,58 | 3,77 | 4,30 | 2,66 |
+
+A programme egal, le cout est le meme ou un peu plus bas. **Les variantes de #522 seraient a reprendre** : sans elles, le prototype coute jusqu'a 2,3 fois ce que coute l'application sur la puce
+integree. Les chiffres de la RX sont a prendre avec prudence : elle baisse sa frequence quand la charge est legere.
+
+**Demarrage**, du lancement a la fenetre visible, 5 essais : prototype **0,64 s** (0,63 a 0,65) ; application, projection seule sans reglages (`--synthetic`), 1,45 s (1,43 a 1,54). Le tout premier
+lancement d'un programme neuf est plus long, le temps que le pilote compile les shaders : 4,0 s observees une fois, donc au-dela des 3 s visees.
+
+**Images par seconde** : 144 (la frequence de l'ecran) en regime etabli avec Duo ; irregulier (47 a 121) avec `duo-texte` en plein ecran sur la RX. Le dessin prend 0,4 ms de processeur ; le reste est
+de l'attente de la carte, dont le temps par image varie de 3,6 a 11,6 ms d'un lancement a l'autre pour la meme scene. L'application, sur son visuel synthetique, tient 63 a 68 images/s sur cette carte.
+
+## Pieges
+
+- Le numero d'un champ de Noise field n'est pas son rang dans la liste : il est exporte.
+- Le halo est allume par defaut : une scene qui n'en parle pas en a un.
+- Multiplier l'alpha AVANT de reduire un grand logo, sinon ses bords prennent un lisere.
+- L'installeur des outils C++ de Microsoft n'a pas abouti sur le poste (annule deux fois) ; Tauri (#527) les demande officiellement.
+
+**Non verifie** : le videoprojecteur, un deuxieme ecran (un seul etait branche), un autre PC.

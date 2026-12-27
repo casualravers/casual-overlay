@@ -1,0 +1,5 @@
+# Variante GNU : elle se passe des outils C++ de Microsoft.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnu"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

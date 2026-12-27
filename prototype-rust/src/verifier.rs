@@ -1,0 +1,102 @@
+//! Comparaison des images avec celles de l'application, et mesure du temps GPU, hors ecran.
+
+use std::sync::Arc;
+
+use glow::HasContext;
+
+use crate::reglages::{Scene, Table, lire_json};
+use crate::rendu::{HorsEcran, Rendu};
+use crate::{dossier_export, dossier_shaders, logo};
+
+/// Ecart moyen accepte entre les deux images, sur 255 (critere 5 de #526).
+const ECART_MOYEN: f64 = 2.0;
+
+fn preparer(gl: &Arc<glow::Context>, s: &Scene) -> Result<Rendu, String> {
+    let mut r = Rendu::nouveau(gl.clone(), &dossier_shaders())?;
+    r.poser_logo(logo::charger(&s.valeurs, &[dossier_export().join("textes")])?.as_ref())?;
+    Ok(r)
+}
+
+pub fn comparer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Result<(), String> {
+    let export = dossier_export();
+    let attendu = lire_json(&export.join("cas.json"))?;
+    let taille = (attendu["taille"][0].as_u64().unwrap_or(0) as u32, attendu["taille"][1].as_u64().unwrap_or(0) as u32);
+    let (images, pas) = (attendu["images"].as_u64().unwrap_or(1), attendu["pas"].as_f64().unwrap_or(1.0 / 60.0));
+    println!("References dessinees sur : {}", attendu["carte"].as_str().unwrap_or("?"));
+    let sorties = export.join("prototype");
+    std::fs::create_dir_all(&sorties).map_err(|e| e.to_string())?;
+    let mut rates = 0;
+    for s in scenes {
+        let mut r = preparer(gl, s)?;
+        let ecran = HorsEcran::nouveau(gl, taille)?;
+        for i in 0..images {
+            r.dessiner(ecran.cible(), taille, &s.valeurs, table, i as f64 * pas)?;
+        }
+        let img = ecran.lire(gl);
+        img.save(sorties.join(format!("{}.png", s.nom))).map_err(|e| e.to_string())?;
+        let reference = image::open(export.join("reference").join(format!("{}.png", s.nom))).map_err(|e| format!("reference de {} : {e}", s.nom))?.to_rgb8();
+        if reference.dimensions() != img.dimensions() {
+            return Err(format!("reference de {} : taille differente", s.nom));
+        }
+        let ecarts = || img.as_raw().iter().zip(reference.as_raw()).map(|(a, b)| a.abs_diff(*b));
+        let moyen = ecarts().map(f64::from).sum::<f64>() / img.as_raw().len() as f64;
+        let (pire, loin) = (ecarts().max().unwrap_or(0), ecarts().filter(|e| *e > 8).count() as f64 / img.as_raw().len() as f64);
+        let bon = moyen <= ECART_MOYEN;
+        rates += !bon as u32;
+        println!("  [{}] {:16} ecart moyen {moyen:.4} / 255, pire {pire}, valeurs a plus de 8 : {:.3} %", if bon { "OK" } else { "ECHEC" }, s.nom, loin * 100.0);
+    }
+    if rates > 0 { Err(format!("{rates} image(s) trop differentes de l'application (voir {})", sorties.display())) } else { Ok(()) }
+}
+
+pub fn mesurer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Result<(), String> {
+    let taille = (1920, 1080);
+    println!("Prototype, {} x {}", taille.0, taille.1);
+    for s in scenes {
+        let mut r = preparer(gl, s)?;
+        let ecran = HorsEcran::nouveau(gl, taille)?;
+        let mut ms = Vec::new();
+        for i in 0..240 {
+            let chrono = Chrono::nouveau(gl)?;
+            r.dessiner(ecran.cible(), taille, &s.valeurs, table, 20.0 + i as f64 / 60.0)?;
+            ms.push(chrono.finir(gl));
+        }
+        let mut utiles = ms.split_off(40);
+        utiles.sort_by(f64::total_cmp);
+        println!("  {:16} {:6.2} ms", s.nom, utiles[utiles.len() / 2]);
+    }
+    Ok(())
+}
+
+/// Temps passe par la carte graphique entre la creation et `arreter`.
+pub struct Chrono(glow::Query);
+
+impl Chrono {
+    pub fn nouveau(gl: &glow::Context) -> Result<Chrono, String> {
+        unsafe {
+            let q = gl.create_query()?;
+            gl.begin_query(glow::TIME_ELAPSED, q);
+            Ok(Chrono(q))
+        }
+    }
+
+    pub fn arreter(&self, gl: &glow::Context) {
+        unsafe { gl.end_query(glow::TIME_ELAPSED) }
+    }
+
+    /// Le resultat en millisecondes s'il est pret (`attendre` : on bloque jusque-la), puis libere la mesure.
+    pub fn resultat(&self, gl: &glow::Context, attendre: bool) -> Option<f64> {
+        unsafe {
+            if !attendre && gl.get_query_parameter_u32(self.0, glow::QUERY_RESULT_AVAILABLE) == 0 {
+                return None;
+            }
+            let ns = gl.get_query_parameter_u32(self.0, glow::QUERY_RESULT);
+            gl.delete_query(self.0);
+            Some(ns as f64 / 1e6)
+        }
+    }
+
+    fn finir(self, gl: &glow::Context) -> f64 {
+        self.arreter(gl);
+        self.resultat(gl, true).unwrap_or(0.0)
+    }
+}
