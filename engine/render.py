@@ -368,7 +368,6 @@ class Renderer:
         self._sto_phase = 0.0                      # stochastique, onde interieure : phase integree des lignes (mediums)
         self._sto_dummy = None                     # texture 1 x 1 liee a l'unite 5 quand le pavage est coupe
         self.rd: ReactionDiffusion | None = None   # palette labyrinthe : simulation creee au premier besoin
-        self._rd_acc = 0.0                         # reste de l'accumulateur de pas de simulation
         self._rd_gap = 0.0                         # ouverture de l'ecart des couches du labyrinthe (core.reaction.gap_open)
         self._rd_zone_t = 0.0                      # temps de derive des zones de formes (integre, tempo compris)
         self._rd_mask_t = 0.0                      # temps de derive du masque d'expansion (#178, integre de la meme facon ; publie dans s.status["rd_mask_t"])
@@ -376,6 +375,7 @@ class Renderer:
         self.rd_note = ""                          # message de la palette labyrinthe pour l'interface (s.status["rd"])
         self.plant_atlas: PlantAtlas | None = None  # atlas du plantage (#321), cree quand bg_rd_instant passe au-dessus de 0
         self.plant_progress: float | None = None   # avancement 0..1 de sa preparation (None : rien a dire ; publie dans s.status["rd_plant"])
+        self._rd_redraw = reaction.RedrawClock()   # redessin continu (#532) : bande et bascule vers Living, en temps simule
         self._rd_beats: int | None = None          # compteur de kicks deja semes
         self._rd_pending: list = []                # germes des kicks en attente d'un pas (motif fige : tempo ou vitesse a 0)
         self._rd_active = False                    # palette active a l'image precedente
@@ -1206,23 +1206,26 @@ class Renderer:
             if self.rd is None:
                 self.rd = ReactionDiffusion(self.ctx, self.vbo, self.shader_dir)
                 self.rd.half = str(p["bg_rd_sym"]) == "none"      # demi-precision sans symetrie (#225) ; la Liberte demande 32 bits
-            self.rd.ensure(float(p["bg_rd_scale"]), t)
+            self.rd.ensure(float(p["bg_rd_scale"]), t, reaction.plan(str(p["bg_rd_dens"]) != "none"))      # grille simulee reduite (#407)
             gw, gh = self.rd.size
             sym, branches, free = str(p["bg_rd_sym"]), int(p["bg_rd_branches"]), float(p["bg_rd_free"])
             want_half = sym == "none"
             zone = reaction.Zone(mix=float(p["bg_rd_mix"]), t=self._rd_zone_t, sym=sym, branches=branches, free=free, aspect=gw / gh,
                                  void=float(p["bg_rd_void"]), mask=self._rd_mask(p), dens=self._rd_dens(p))
             sig =(sym, branches if sym == "rot" else 0)
+            redraw = str(p["bg_rd_redraw"])
             if not self._rd_active:                    # activation : repart d'un etat seme propre (germes en orbite si symetrie)
                 self.rd.reset(self.rd.seed, zone, half=want_half)
-                self._rd_acc, self._rd_beats, self._rd_pending = 0.0, beats, []
+                self._rd_redraw.reset(redraw)
+                self._rd_beats, self._rd_pending = beats, []
                 self._rd_sig, self._rd_want = sig, None
             elif sig != self._rd_sig:                  # un motif deja installe ne prend pas la symetrie : il repart des germes
                 if self._rd_want is None or self._rd_want[0] != sig:      # (apres un delai : un curseur en mouvement ne relance pas a chaque cran)
                     self._rd_want = (sig, t)
                 elif t - self._rd_want[1] >= reaction.RESEED_DELAY_S:
                     self.rd.reset(self.rd.seed, zone, half=want_half)
-                    self._rd_acc, self._rd_beats, self._rd_pending = 0.0, beats, []
+                    self._rd_redraw.reset(redraw)
+                    self._rd_beats, self._rd_pending = beats, []
                     self._rd_sig, self._rd_want = sig, None
             else:
                 self._rd_want = None
@@ -1232,17 +1235,19 @@ class Renderer:
                 new = []
                 for k in range(self._rd_beats + 1, beats + 1):        # apparitions (#187) : seule une part des kicks seme ; contre le motif, plus de candidats
                     if reaction.kick_spawns(k, p["bg_rd_spawn"]):
-                        new += reaction.colonize(reaction.kick_seeds(k, reaction.kick_candidates(bud)), sym, branches, free, gw / gh, salt=k)
+                        new += reaction.colonize(reaction.kick_seeds(k, reaction.kick_candidates(bud) + reaction.redraw_seeds(redraw, react)), sym, branches, free, gw / gh, salt=k)
                 # sans symetrie : au plus 4 germes en attente comme avant (comportement d'origine) ; avec : file bornee des orbites
-                self._rd_pending = reaction.queue_seeds(self._rd_pending, new)[-(4 if sym == "none" else reaction.MAX_PENDING_SEEDS):]
+                self._rd_pending = reaction.queue_seeds(self._rd_pending, new)[-(4 if sym == "none" and redraw != "living" else reaction.MAX_PENDING_SEEDS):]
             self._rd_beats = beats
-            n, self._rd_acc = reaction.steps_for(self._rd_acc, dt, float(p.get("bg_rd_speed", 1.0)), bass, gw * gh, half=self.rd.dtype == "f2")      # vitesse du motif (#319) : un seul reglage depuis #339 (plus multipliee par la Vitesse du fond)
+            n, step_dt = reaction.substeps(dt, float(p.get("bg_rd_speed", 1.0)), bass, (gw, gh), self.rd.plan, half=self.rd.dtype == "f2")      # vitesse du motif (#319, #407) : la meme a toutes les tailles
             if n > 0:                                  # tempo 0 ou vitesse 0 = motif fige : les germes et les zones attendent
                 self._rd_zone_t += dt * reaction.ZONE_SPEED * float(p["bg_rd_drift"])
                 self._rd_mask_t += dt * reaction.MASK_SPEED * float(p["bg_rd_mask_drift"])
                 self._rd_dens_t += dt * reaction.DENS_SPEED * float(p["bg_rd_dens_drift"])
-                zone = zone._replace(t=self._rd_zone_t, mask=self._rd_mask(p), dens=self._rd_dens(p))
-                self._rd_pending = self.rd.step(n, min(max(float(p["bg_rd_shape"]) + 0.4 * bass, 0.0), 1.0), self._rd_pending, zone, bud, self._plant_args(p, t))
+                zone = zone._replace(t=self._rd_zone_t, mask=self._rd_mask(p), dens=self._rd_dens(p),
+                                     redraw=self._rd_redraw.advance(n * step_dt, redraw, float(p["bg_rd_redraw_rate"]), react * float(bg_au[2]) if kicks_on else 0.0)
+                                     ._replace(angle=float(p["bg_rd_redraw_angle"])))
+                self._rd_pending = self.rd.step(n, min(max(float(p["bg_rd_shape"]) + 0.4 * bass, 0.0), 1.0), self._rd_pending, zone, bud, self._plant_args(p, t), dt=step_dt)
             else:
                 self._plant_args(p, t)                 # l'atlas se prepare meme quand le motif est fige (tempo 0), pour etre pret au redemarrage
             self.rd.watch(t, zone)
@@ -1250,10 +1255,8 @@ class Renderer:
             smooth = float(p.get("bg_rd_smooth", 0.0))
             if smooth > 0.0:                           # fluidite (issue #189) : l'affichage rattrape l'etat en temps reel (motif fige compris)
                 self.rd.smooth(reaction.display_alpha(dt if real_dt is None else real_dt, smooth) if self._rd_active else 1.0)
-                self._scene_units[6] = self.rd.display
-            else:
-                self._scene_units[6] = self.rd.texture
-            w, h = self.rd.size
+            self._scene_units[6] = self.rd.shown(smooth > 0.0, self._rd_redraw.living)
+            w, h = self.rd.full
             self._set(sp, "u_rd_crop", fit_cover((w, h), size) if self.video_cover and size else (0.0, 0.0, 1.0, 1.0))
             self._rd_gap = reaction.gap_open(self._rd_gap, float(bg_au[2]), dt)       # zone morte + fermeture douce : plus de vibration constante
             self._set(sp, "u_rd", (float(p["bg_rd_offset"]) * (1.0 + 1.5 * react * self._rd_gap), 0.5 / h,

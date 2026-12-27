@@ -42,10 +42,26 @@ uniform vec2 u_dens_pts[4];    // foyers (0..1)
 uniform vec2 u_dens_cells;     // reseau periodique des zones
 uniform float u_dens_t;        // derive des zones
 uniform float u_dens_salt;
+// Redessin continu (#532) : formules de core/reaction.py (wave_value), preparees cote Python (redraw_uniforms).
+uniform int u_wave;            // 1 = une bande traverse l'image
+uniform vec2 u_wave_dir;       // sens de la bande (cos, sin)
+uniform float u_wave_front;    // position du front
+uniform vec2 u_wave_len;       // longueur effacee, longueur semee derriere
+uniform float u_wave_edge;
+uniform vec3 u_wave_wobble;    // ondulation du front : amplitude, pulsation, phase
+uniform vec2 u_wave_fk;        // (F, K) dans la bande
+uniform float u_living;        // part du regime Living 0..1
+uniform vec2 u_living_fk[2];   // (F, K) de Living a la forme 0 et 1
+uniform vec2 u_sow;            // semis de la bascule vers Living : tirages concernes par cette image
+uniform float u_sow_grid;      // mailles du semis par hauteur d'image
+uniform float u_sow_radius;    // rayon d'un germe, en mailles
+uniform float u_sow_share;     // part des mailles semees par la bande
+uniform float u_sow_salt;
+uniform float u_sow_jitter;    // decalage du semis par la Liberte (hauteur = 1)
 
 in vec2 v_uv;
 layout(location = 0) out vec4 f_color;                      // (F, K)
-layout(location = 1) out float f_ds;                        // facteur de diffusion (#160)
+layout(location = 1) out vec2 f_ds;                         // facteur de diffusion (#160), V minimal pose par le semis (#532)
 layout(location = 2) out vec4 f_gone;                       // (gone, forme / 2, coordonnees repliees) : lu par rd_plant.frag (#321) ; ignore sans 3e attachement
 
 float zhash(vec2 c) {                                       // hachage sans sin
@@ -142,6 +158,26 @@ float dens_at(vec2 uv) {                                     // 0..1, 1 = le plu
     return smoothstep(0.35, 0.8, n);
 }
 
+float sow_at(vec2 p, bool trail) {                           // V d'un semis en mailles decalees au hasard ; `p` : repere isotrope replie, donc symetrique
+    vec2 g = p * u_sow_grid;
+    vec2 c0 = floor(g);
+    float v = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 c = c0 + vec2(float(i), float(j));
+            vec2 k = c + 211.0 + 37.0 * u_sow_salt;
+            float h = zhash(k + 5.0);
+            if ((trail && h < u_sow_share) || (h >= u_sow.x && h < u_sow.y)) {
+                float r = length(g - c - vec2(zhash(k), zhash(k + 59.0))) / u_sow_radius;
+                if (r <= 2.0) {
+                    v = max(v, 0.4 * exp(-0.6931472 * r * r));       // germe doux (core.reaction.seed_value)
+                }
+            }
+        }
+    }
+    return v;
+}
+
 void main() {
     float z = 2.0 * zone_noise(fold(v_uv)) - 1.0;
     if (u_sym > 0) {
@@ -162,12 +198,32 @@ void main() {
         gone = 1.0 - (1.0 - gone) * mask_at(fold(v_uv));        // le masque et le Vide cohabitent : une cellule est eteinte si l'un des deux l'eteint
     }
     vec2 fk = s <= 1.0 ? mix(u_fk3[0], u_fk3[1], s) : mix(u_fk3[1], u_fk3[2], s - 1.0);
+    if (u_living > 0.0) {
+        fk = mix(fk, mix(u_living_fk[0], u_living_fk[1], min(s, 1.0)), u_living);
+    }
     fk = mix(fk, u_void_fk, gone);
+    float sown = 0.0;
+    if (u_wave > 0 || u_sow.y > u_sow.x) {
+        vec2 p = (fold(v_uv) - 0.5) * vec2(u_aspect, 1.0);
+        bool trail = false;
+        if (u_wave > 0) {
+            float side = p.y * u_wave_dir.x - p.x * u_wave_dir.y;
+            float behind = u_wave_front + u_wave_wobble.x * sin(side * u_wave_wobble.y + u_wave_wobble.z) - dot(p, u_wave_dir);
+            fk = mix(fk, u_wave_fk, smoothstep(0.0, u_wave_edge, behind) * (1.0 - smoothstep(u_wave_len.x, u_wave_len.x + u_wave_edge, behind)));
+            trail = behind >= u_wave_len.x && behind <= u_wave_len.x + u_wave_len.y;
+        }
+        if (trail || u_sow.y > u_sow.x) {
+            if (u_sym > 0 && u_free > 0.0) {                  // la Liberte decale chaque copie du semis, comme pour les germes des kicks
+                p += u_free * u_sow_jitter * (2.0 * vec2(pnoise(v_uv * 6.0, vec2(6.0)), pnoise(v_uv * 6.0 + 2.5, vec2(6.0))) - 1.0);
+            }
+            sown = sow_at(p, trail) * (1.0 - gone);
+        }
+    }
     float ds = 1.0;                                           // facteur de diffusion (rd_step.frag : lap *= ds) ; exactement 1 sans densite
     if (u_dens > 0) {
         ds = 1.0 - u_dens_amount * dens_at(fold(v_uv));
     }
     f_color = vec4(fk, 0.0, 1.0);
-    f_ds = ds;
+    f_ds = vec2(ds, sown);
     f_gone = vec4(gone, s * 0.5, fold(v_uv));
 }

@@ -252,6 +252,7 @@ RADIO_ICONS = {
     # formes et placement
     "arc": "arc", "droit": "straight", "cercle": "circle", "cercles": "circles", "carre": "square", "horizontal": "hbar", "vertical": "vbar", "vertical hd": "vbar",
     "centre": "crosshair", "center": "crosshair", "gauche": "left", "droite": "right", "cote": "side", "etirer": "stretch", "remplir (recadre)": "crop",
+    "off": "none", "wave": "wave", "living": "leaf",
     "zoom": "zoom", "rotation": "refresh", "pas fixe": "steps", "continu": "flat", "back and forth": "pingpong",
     # effets de transition et de tirage
     "crossfade": "circles", "echo": "echo", "freeze": "pause", "invert": "invert", "poster": "layers", "magnet": "magnet", "mirror l-r": "mirror_h",
