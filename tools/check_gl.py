@@ -18,9 +18,18 @@ import sys
 
 os.environ.setdefault("CASUAL_NO_MAXIMIZE", "1")      # les tests mesurent la fenetre a sa taille naturelle (le vrai programme l'ouvre agrandie)
 os.environ.setdefault("CASUAL_NO_EXPAND", "1")        # les tests partent d'un panneau replie (le vrai programme etend le Mode VJ au lancement)
+import atexit
+import shutil
 import tempfile
 import time
 from pathlib import Path
+
+# Dossier personnel vide pour toute la suite (et ses sous-processus) : les reglages de la machine (`~/.audio2wave` : gl_params.json, scenes, presets...) ne
+# changent pas le resultat des tests et ne sont jamais ecrits ; comme sur le serveur de CI. A poser AVANT d'importer le programme : core/ calcule ses chemins a l'import.
+REAL_HOME = Path.home()
+TEST_HOME = Path(tempfile.mkdtemp(prefix="casual_overlay_home_"))
+atexit.register(shutil.rmtree, TEST_HOME, ignore_errors=True)
+os.environ["USERPROFILE" if sys.platform == "win32" else "HOME"] = str(TEST_HOME)
 
 ROOT = Path(__file__).resolve().parent.parent      # racine du depot (ce script est dans tools/)
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
@@ -11992,15 +12001,24 @@ def gui_expand_steps(c, s, out) -> None:
     # une reconstruction (vignette prete, Rescanner) : cases habillees quand meme, position de l'ascenseur gardee
     for _ in range(9):
         sc["add_entry"]("Scene A")
+
+    def filled() -> None:                                                # les lignes arrivent par lots : attendre le dernier, puis sa mise en page
+        end = time.monotonic() + 20
+        root.update()
+        while sc["panel_state"].get("filling") and time.monotonic() < end:
+            time.sleep(0.005)
+            root.update()
+        root.update()
+
     sc["refresh_panel"](force=True)
-    root.update()
+    filled()
     cv = sc["panel_state"]["cv"]
     cv.yview_moveto(0.5)
     root.update()
     pos = cv.yview()[0]
     sc["refresh_panel"](force=True)
-    root.update()
-    root.update()
+    time.sleep(0.6)                                                      # machine lente : la position doit tenir jusqu'au dernier lot, pas seulement 0,5 s
+    filled()
     checks = [w for w in walk_(panel) if w.winfo_class() == "Checkbutton"]
     out["x_rebuild"] = (len(checks), all(getattr(w, "_sk", None) is not None for w in checks), pos > 0.2,
                         abs(sc["panel_state"]["cv"].yview()[0] - pos) < 0.02)
@@ -25232,7 +25250,7 @@ def check_sphere_mode() -> None:
 # (et non 1) : l'integration continue relance alors la suite une fois ; un echec qui revient, ou tout autre echec, reste un echec (code 1).
 EXIT_FRAGILE = 3
 FRAGILES = ("garde sa taille quand une scene change de mode", "le bouton agrandit la fenetre", "le bouton du nom remplit sa case",
-            "cases VJ sont habillees", "la molette defile la liste", "un panneau reconstruit reste habille", "bibliotheque a gauche du set",
+            "cases VJ sont habillees", "la molette defile la liste", "bibliotheque a gauche du set",
             "un nom de scene tres long", "reduire rend sa taille d'origine", "espace de controle global a droite de la liste",
             "lecture = minuteur arme a la duree choisie")          # (minuteurs reels : un serveur charge les depasse parfois)
 
@@ -25274,12 +25292,12 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_background_scale_pure", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_rd_redraw_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_gpu_load_pure", "check_gpu_card_pure", "check_lanceur_gpu", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_rd_redraw_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_dossier_personnel", "check_spout_pure", "check_gpu_level_pure", "check_gpu_load_pure", "check_gpu_card_pure", "check_lanceur_gpu", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
     "check_scene_cache", "check_shader_variants_pure", "check_shader_variants", "check_background_scale_pure", "check_background_scale",
-    "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
+    "check_reader", "check_programmes_partages", "check_discret", "check_dossier_personnel", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
     "check_reaction_pure", "check_rd_redraw_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
     "check_rd_plant_atlas", "check_rd_plant", "check_rd_redraw", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
@@ -27285,6 +27303,18 @@ def check_gpu_hud() -> None:
     check(all(abs(a - c) < 30 for a, c in zip(none, off)), "HUD : sans niveau, pas de barre GPU (le pixel reste celui du fond)", str((none, off)))
     r, g, b = pixel("ok", ratio=0.0)
     check(not (g > r + 60 and g > b + 40), "HUD : un rapport nul ne dessine pas de barre", str((r, g, b)))
+
+
+def check_dossier_personnel() -> None:
+    """Les reglages de la machine ne doivent ni changer le resultat des tests ni etre ecrits : tous les chemins de `~/.audio2wave` sont dans TEST_HOME."""
+    print("Dossier personnel des verifications : jamais les reglages de la machine")
+    from core import bestof, curvelib, doodles, gpu_card, scenes, sessionlog
+    base = TEST_HOME / ".audio2wave"
+    paths = [core_params.PARAMS_PATH, core_params.BRAIN_UI_PATH, core_params.OVERLAY_PRESETS_PATH, core_params.BACKGROUND_PRESETS_PATH,
+             core_autosave.AUTOSAVE_PATH, scenes.SCENES_PATH, scenes.MASTERS_PATH, scenes.PREVIEW_DIR, scenes.IMPORT_DIR, curvelib.LIBRARY_PATH,
+             gpu_card.PATH, sessionlog.LOG_PATH, sessionlog.CRASH_PATH, bestof.settings_path(), doodles.config_path()]
+    outside = [str(p) for p in paths if base not in Path(p).parents]
+    check(TEST_HOME != REAL_HOME and Path.home() == TEST_HOME and not outside, "dossier personnel: reglages, scenes, presets et journal sont dans un dossier temporaire", str(outside))
 
 
 def check_discret() -> None:
