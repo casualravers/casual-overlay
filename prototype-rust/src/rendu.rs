@@ -12,6 +12,8 @@ use crate::uniforms::{self, Horloge, Logo, Uniforms};
 
 /// Le champ de Noise field est calcule au quart de la taille de l'image (`STO_FIELD_DOWNSCALE`).
 const REDUCTION_CHAMP: u32 = 4;
+/// Le champ du halo aussi (`HOLO_DOWNSCALE`).
+const REDUCTION_HALO: u32 = 4;
 
 struct Programme {
     id: glow::Program,
@@ -31,13 +33,20 @@ pub struct Rendu {
     scene: Programme,
     post: Programme,
     champ: Programme,
+    halo_graines: Programme,
+    halo: Programme,
     fond: Option<Surface>,
     couche: Option<Surface>,
     champ_tex: Option<Surface>,
+    halo_tex: Option<Surface>,
+    /// Deux textures en aller-retour : la position du point du logo le plus proche.
+    distances: Option<[Surface; 2]>,
     noir: glow::Texture,
     logo: glow::Texture,
     logo_info: Option<Logo>,
     pub horloge: Horloge,
+    /// Passes de la derniere image.
+    pub passes: usize,
 }
 
 impl Rendu {
@@ -53,9 +62,27 @@ impl Rendu {
             let vert = lire("quad.vert")?;
             let programme = |nom: &str| Programme::nouveau(&gl, &vert, &lire(nom)?, coins).map_err(|e| format!("{nom} : {e}"));
             let (scene, post, champ) = (programme("scene.frag")?, programme("post.frag")?, programme("sto_field.frag")?);
+            let (halo_graines, halo) = (programme("holo_jfa.frag")?, programme("holo.frag")?);
             let noir = texture(&gl, glow::RGBA8, (1, 1), Some(&[0, 0, 0, 0]))?;
             let logo = texture(&gl, glow::RGBA8, (1, 1), Some(&[0, 0, 0, 0]))?;
-            Ok(Rendu { gl, scene, post, champ, fond: None, couche: None, champ_tex: None, noir, logo, logo_info: None, horloge: Horloge::default() })
+            Ok(Rendu {
+                gl,
+                scene,
+                post,
+                champ,
+                halo_graines,
+                halo,
+                fond: None,
+                couche: None,
+                champ_tex: None,
+                halo_tex: None,
+                distances: None,
+                noir,
+                logo,
+                logo_info: None,
+                horloge: Horloge::default(),
+                passes: 0,
+            })
         }
     }
 
@@ -79,11 +106,16 @@ impl Rendu {
         Ok(())
     }
 
+    pub fn logo(&self) -> Option<Logo> {
+        self.logo_info
+    }
+
     fn surfaces(&mut self, taille: (u32, u32)) -> Result<(), String> {
         if self.couche.as_ref().is_some_and(|s| s.taille == taille) {
             return Ok(());
         }
-        for ancienne in [self.fond.take(), self.couche.take(), self.champ_tex.take()].into_iter().flatten() {
+        let paire = self.distances.take().into_iter().flatten();
+        for ancienne in [self.fond.take(), self.couche.take(), self.champ_tex.take(), self.halo_tex.take()].into_iter().flatten().chain(paire) {
             unsafe {
                 self.gl.delete_framebuffer(ancienne.fbo);
                 self.gl.delete_texture(ancienne.texture);
@@ -92,6 +124,17 @@ impl Rendu {
         self.fond = Some(Surface::nouvelle(&self.gl, glow::RGBA8, taille)?);
         self.couche = Some(Surface::nouvelle(&self.gl, glow::RGBA8, taille)?);
         self.champ_tex = Some(Surface::nouvelle(&self.gl, glow::R16F, ((taille.0 / REDUCTION_CHAMP).max(16), (taille.1 / REDUCTION_CHAMP).max(9)))?);
+        let petit = ((taille.0 / REDUCTION_HALO).max(1), (taille.1 / REDUCTION_HALO).max(1));
+        self.halo_tex = Some(Surface::nouvelle(&self.gl, glow::RGBA16F, petit)?);
+        let distances = [Surface::nouvelle(&self.gl, glow::RG16F, petit)?, Surface::nouvelle(&self.gl, glow::RG16F, petit)?];
+        for s in &distances {
+            unsafe {
+                lier(&self.gl, 0, s.texture);
+                self.gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+                self.gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+            }
+        }
+        self.distances = Some(distances);
         Ok(())
     }
 
@@ -101,12 +144,16 @@ impl Rendu {
         self.horloge.avancer(t, p);
         let (gl, logo) = (&self.gl, self.logo_info);
         let (fond, couche, champ_tex) = (self.fond.as_ref().unwrap(), self.couche.as_ref().unwrap(), self.champ_tex.as_ref().unwrap());
+        let (halo_tex, distances) = (self.halo_tex.as_ref().unwrap(), self.distances.as_ref().unwrap());
+        let avec_halo = uniforms::halo_allume(p, logo);
+        let mut passes = 2;
         unsafe {
             gl.disable(glow::BLEND);
             gl.disable(glow::DEPTH_TEST);
             if let Some(u) = uniforms::champ(p, &self.horloge, table, taille) {
                 self.champ.preparer(gl, &u);
                 self.champ.passe(gl, Some(champ_tex.fbo), champ_tex.taille);
+                passes += 1;
             }
             // Toutes les textures de la scene d'un coup, juste avant ses passes : aucune unite ne garde celle d'une passe annexe (#330).
             for (unite, tex) in [(0, self.noir), (1, self.logo), (2, self.noir), (3, self.noir), (5, self.noir), (6, self.noir), (7, champ_tex.texture), (8, self.noir)] {
@@ -121,15 +168,46 @@ impl Rendu {
             if logo.is_some() {
                 self.scene.poser(gl, "u_pass", &[1.0]);
                 self.scene.passe(gl, Some(couche.fbo), taille);
+                passes += 1;
             } else {
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(couche.fbo));
                 gl.clear_color(0.0, 0.0, 0.0, 0.0);
                 gl.clear(glow::COLOR_BUFFER_BIT);
             }
-            for (unite, tex) in [(0, fond.texture), (1, couche.texture), (2, self.noir), (3, self.noir), (5, self.noir), (7, self.noir)] {
+            // Le halo lit la couche du logo floutee (mipmaps). Sans lui, un filtre a mipmaps jamais reconstruites donnerait un vieux contour.
+            lier(gl, 0, couche.texture);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, if avec_halo { glow::LINEAR_MIPMAP_LINEAR } else { glow::LINEAR } as i32);
+            if avec_halo {
+                gl.generate_mipmap(glow::TEXTURE_2D);
+                let (graines, champ_halo) = uniforms::halo(p, &self.horloge, logo, taille, halo_tex.taille);
+                self.halo_graines.preparer(gl, &graines);
+                self.halo_graines.unite(gl, "u_logo", 0);
+                self.halo_graines.unite(gl, "u_state", 1);
+                self.halo_graines.poser(gl, "u_init", &[1.0]);
+                lier(gl, 1, self.noir);
+                self.halo_graines.passe(gl, Some(distances[0].fbo), halo_tex.taille);
+                self.halo_graines.poser(gl, "u_init", &[0.0]);
+                let mut cour = 0;
+                for pas in uniforms::pas_halo(halo_tex.taille) {
+                    lier(gl, 1, distances[cour].texture);
+                    cour = 1 - cour;
+                    self.halo_graines.poser(gl, "u_step", &[pas as f32]);
+                    self.halo_graines.passe(gl, Some(distances[cour].fbo), halo_tex.taille);
+                    passes += 1;
+                }
+                self.halo.preparer(gl, &champ_halo);
+                self.halo.unite(gl, "u_logo", 0);
+                self.halo.unite(gl, "u_state", 1);
+                lier(gl, 1, distances[cour].texture);
+                self.halo.passe(gl, Some(halo_tex.fbo), halo_tex.taille);
+                passes += 2;
+            }
+            self.passes = passes;
+            for (unite, tex) in [(0, fond.texture), (1, couche.texture), (2, if avec_halo { halo_tex.texture } else { self.noir }), (3, self.noir), (5, self.noir), (7, self.noir)]
+            {
                 lier(gl, unite, tex);
             }
-            self.post.preparer(gl, &uniforms::post(p, &self.horloge, logo, taille, t));
+            self.post.preparer(gl, &uniforms::post(p, &self.horloge, table, logo, taille, t));
             for (nom, unite) in [("u_scene", 0), ("u_logo", 1), ("u_holo_tex", 2), ("u_prev", 3), ("u_trans_tex", 5), ("u_foudre_tex", 7)] {
                 self.post.unite(gl, nom, unite);
             }
@@ -272,7 +350,12 @@ unsafe fn texture(gl: &glow::Context, format: u32, (l, h): (u32, u32), donnees: 
         let t = gl.create_texture()?;
         gl.active_texture(glow::TEXTURE0);
         gl.bind_texture(glow::TEXTURE_2D, Some(t));
-        let (canaux, genre) = if format == glow::R16F { (glow::RED, glow::HALF_FLOAT) } else { (glow::RGBA, glow::UNSIGNED_BYTE) };
+        let (canaux, genre) = match format {
+            glow::R16F => (glow::RED, glow::HALF_FLOAT),
+            glow::RG16F => (glow::RG, glow::HALF_FLOAT),
+            glow::RGBA16F => (glow::RGBA, glow::HALF_FLOAT),
+            _ => (glow::RGBA, glow::UNSIGNED_BYTE),
+        };
         gl.tex_image_2d(glow::TEXTURE_2D, 0, format as i32, l as i32, h as i32, 0, canaux, genre, glow::PixelUnpackData::Slice(donnees));
         for (reglage, valeur) in [
             (glow::TEXTURE_MIN_FILTER, glow::LINEAR),

@@ -1,4 +1,4 @@
-# Prototype Rust (#271, lot 1 : #526)
+# Prototype Rust (#271 ; lots faits : #526, #536)
 
 Une projection en Rust qui affiche de vraies scenes de casual-overlay avec les shaders de l'application (`../gl_shaders/`, lus sur place, ni copies ni modifies).
 Il sert a decider si la reecriture continue. L'application en service reste celle de Python ; la CI ne compile pas ce dossier.
@@ -35,14 +35,15 @@ cargo run --release -- "$env:USERPROFILE\.audio2wave\scenes.json" --textes "$env
 ## Ce qui est repris
 
 Fonds Classic, Duo, damier fixe et Noise field (tous les champs, texture Wave), logo image ou texte (place, taille, opacite, contour, bordure), forces des quatre effets de base.
+Halo du logo (#536) : tous les types sauf Oval, styles, couleurs, irregularites ; le calcul de distance garde ses formats et son nombre de passes. Halo coupe : aucune passe de plus (`--verifier` les compte).
 
-**Laisse de cote, et signale** : halo (#536), Coral (#537), son et reactions (#538 : ici les entrees audio sont celles du silence), interface (#527), automations, cellules, fonte acide, vague et
+**Laisse de cote, et signale** : halo Oval (l'ancien ; la scene s'affiche sans halo), Coral (#537), son et reactions (#538 : ici les entrees audio sont celles du silence), interface (#527), automations, cellules, fonte acide, vague et
 remplissage du texte, rotation des textes, effets complementaires, texture Tiling, logo video, fonds video et audio2wave (fond noir). Les vieux noms de reglages que l'application convertit
-(`noise_fx`, `holo_legacy`, `holo_react_*`) ne concernent que le son et le halo : ils ne sont pas signales.
+(`noise_fx`, `holo_react_*`) ne concernent que le son : ils ne sont pas signales. `holo_legacy` est converti en type Oval ou Contour.
 
 ## Mesures (27/12/2026, poste de dev)
 
-**Image** : ecart moyen au plus 0,0009 sur 255 (2 acceptes) sur les 7 cas, a 1280 x 720 apres 90 images, sur les deux cartes. Les references viennent de la puce integree.
+**Image** : ecart moyen au plus 0,0009 sur 255 (2 acceptes) sur les 7 cas sans halo et 0,0021 sur les 18 cas avec halo, a 1280 x 720 apres 90 images, sur les deux cartes. Les references viennent de la puce integree.
 
 **Temps GPU** (ms, 1920 x 1080, mediane de 200 images, logo compris). « Complet » : le meme programme que le prototype ; « variantes » : ce que l'application emploie vraiment depuis #522.
 
@@ -59,6 +60,16 @@ remplissage du texte, rotation des textes, effets complementaires, texture Tilin
 A programme egal, le cout est le meme ou un peu plus bas. **Les variantes de #522 seraient a reprendre** : sans elles, le prototype coute jusqu'a 2,3 fois ce que coute l'application sur la puce
 integree. Les chiffres de la RX sont a prendre avec prudence : elle baisse sa frequence quand la charge est legere.
 
+**Halo**, memes conditions (28/12/2026), sur le fond du cas `duo` :
+
+| Cas | Integree : prototype | appli, complet | appli, variantes | RX 5500M : prototype | appli, complet | appli, variantes |
+|---|---|---|---|---|---|---|
+| duo (sans halo) | 5,35 | 5,92 | 2,76 | 1,03 | 2,49 | 1,71 |
+| halo-contour | 9,09 | 10,17 | 7,29 | 1,83 | 3,88 | 4,13 |
+| halo-arcs | 11,13 | 12,22 | 9,22 | 2,29 | 2,91 | 3,50 |
+
+Sur la puce integree, le halo ajoute donc 3,7 ms (Contour) et 5,8 ms (Arcs), contre 4,3 et 6,3 dans le programme complet de l'application, 4,5 et 6,5 dans ses variantes.
+
 **Demarrage**, du lancement a la fenetre visible, 5 essais : prototype **0,64 s** (0,63 a 0,65) ; application, projection seule sans reglages (`--synthetic`), 1,45 s (1,43 a 1,54). Le tout premier
 lancement d'un programme neuf est plus long, le temps que le pilote compile les shaders : 4,0 s observees une fois, donc au-dela des 3 s visees.
 
@@ -68,6 +79,7 @@ de l'attente de la carte, dont le temps par image varie de 3,6 a 11,6 ms d'un la
 ## Pieges
 
 - Le numero d'un champ de Noise field n'est pas son rang dans la liste : il est exporte.
+- L'application n'a pas de rotation du logo : rien a reprendre. La pulsation au kick est dans le calcul de la place du logo (compare a Python), mais elle attend le son (#538).
 - Le halo est allume par defaut : une scene qui n'en parle pas en a un.
 - Multiplier l'alpha AVANT de reduire un grand logo, sinon ses bords prennent un lisere.
 - L'installeur des outils C++ de Microsoft n'a pas abouti sur le poste (annule deux fois) ; Tauri (#527) les demande officiellement.

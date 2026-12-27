@@ -30,6 +30,8 @@ pub struct Horloge {
     bascule: f64,
     reelle: f64,
     onde: f64,
+    halo: f64,
+    halo_onde: f64,
 }
 
 impl Horloge {
@@ -39,6 +41,8 @@ impl Horloge {
         self.defilement += dt * p.nombre("bg_speed");
         self.bascule += dt * p.nombre("bg_flip");
         self.reelle += dt;
+        self.halo += dt * p.nombre("holo_speed");
+        self.halo_onde += dt * p.nombre("holo_wobble_speed").max(0.0);
         if noise_field(p) && p.texte("bg_sto_tex") == "wave" {
             self.onde = (self.onde + dt * ONDE_REPOS.2) % 6283.185307;
         }
@@ -65,8 +69,8 @@ pub fn couleur(texte: &str, repli: &str) -> [f64; 3] {
     [0.37, 0.83, 0.78]
 }
 
-/// (cx, cy, demi-largeur, demi-hauteur) du logo, origine haut gauche : `logo_layout` sans pulsation ni tremblement (silence).
-pub fn placer_logo(largeur: f64, hauteur: f64, aspect: f64, echelle: f64, centre: (f64, f64), est_texte: bool) -> [f64; 4] {
+/// (cx, cy, demi-largeur, demi-hauteur) du logo, origine haut gauche : `logo_layout`, sans tremblement. `pulsation` (0,12 = +12 %) ne le fait jamais sortir du cadre.
+pub fn placer_logo(largeur: f64, hauteur: f64, aspect: f64, echelle: f64, centre: (f64, f64), pulsation: f64, est_texte: bool) -> [f64; 4] {
     let (mut l, mut h);
     if est_texte {
         h = (echelle * hauteur).min(0.95 * hauteur).max(2.0);
@@ -79,7 +83,11 @@ pub fn placer_logo(largeur: f64, hauteur: f64, aspect: f64, echelle: f64, centre
         (l, h) = (0.95 * largeur, 0.95 * largeur / aspect);
     }
     let (dl, dh) = (l / largeur / 2.0, h / hauteur / 2.0);
-    [centre.0.max(dl).min(1.0 - dl), centre.1.max(dh).min(1.0 - dh), dl, dh]
+    let (cx, cy) = (centre.0.max(dl).min(1.0 - dl), centre.1.max(dh).min(1.0 - dh));
+    let limite = (cx / dl).min((1.0 - cx) / dl).min(cy / dh).min((1.0 - cy) / dh).max(1.0);
+    let s = if pulsation > 0.0 { (1.0 + pulsation).min(limite) } else { 1.0 };
+    let (dl, dh) = (dl * s, dh * s);
+    [cx.max(dl).min(1.0 - dl), cy.max(dh).min(1.0 - dh), dl, dh]
 }
 
 /// Intensites des quatre deformations : (fond, logo). Lie, le logo reprend celles du fond.
@@ -93,7 +101,53 @@ fn effets(p: &Valeurs) -> (Vec<f64>, Vec<f64>) {
 fn rectangle(p: &Valeurs, logo: Option<Logo>, (l, h): (u32, u32)) -> [f64; 4] {
     let aspect = logo.map_or(1.0, |x| x.largeur as f64 / x.hauteur as f64);
     let est_texte = logo.is_some_and(|x| x.est_texte);
-    placer_logo(l as f64, h as f64, aspect, p.nombre(if est_texte { "text_scale" } else { "logo_scale" }), (p.nombre("logo_x"), p.nombre("logo_y")), est_texte)
+    placer_logo(l as f64, h as f64, aspect, p.nombre(if est_texte { "text_scale" } else { "logo_scale" }), (p.nombre("logo_x"), p.nombre("logo_y")), 0.0, est_texte)
+}
+
+/// Le halo est-il dessine ? Oval (l'ancien halo) n'est pas repris.
+pub fn halo_allume(p: &Valeurs, logo: Option<Logo>) -> bool {
+    p.allume("holo_on") && logo.is_some() && p.texte("holo_type") != "oval"
+}
+
+/// Portee du halo en hauteurs d'ecran (`core.holo.halo_range`) pour un logo de cette taille.
+pub fn portee_halo(portee: f64, largeur: f64, hauteur: f64) -> f64 {
+    let (l, h) = (largeur.max(0.0), hauteur.max(0.0));
+    let aire = l.min(3.0 * h) * h.min(3.0 * l);
+    (portee.max(0.0) * 0.9 * aire.sqrt()).clamp(0.10, 0.60)
+}
+
+/// Pas, en texels, des passes du calcul de distance (`core.holo.jfa_steps`) : puissances de deux decroissantes, puis une correction a 1.
+pub fn pas_halo((l, h): (u32, u32)) -> Vec<u32> {
+    let m = l.max(h).max(1);
+    if m <= 1 {
+        return vec![1];
+    }
+    let mut pas: Vec<u32> = std::iter::successors(Some(m.next_power_of_two() / 2), |k| (*k > 1).then_some(k / 2)).collect();
+    pas.push(1);
+    pas
+}
+
+/// Taille du logo en hauteurs d'ecran.
+fn taille_logo(rect: &[f64; 4], taille: (u32, u32)) -> (f64, f64) {
+    (2.0 * rect[2] * taille.0 as f64 / taille.1.max(1) as f64, 2.0 * rect[3])
+}
+
+/// Les valeurs des deux passes du halo : (`holo_jfa.frag`, `holo.frag`). `champ` = taille du champ de distance ; `u_init` et `u_step` sont poses par le rendu.
+pub fn halo(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32), champ: (u32, u32)) -> (Uniforms, Uniforms) {
+    let rect = rectangle(p, logo, taille);
+    let (l, h) = taille_logo(&rect, taille);
+    let mut g = Sortie(Uniforms::new());
+    g.v("u_texel", &[1.0 / champ.0 as f64, 1.0 / champ.1 as f64]);
+    g.n("u_aspect", taille.0 as f64 / taille.1.max(1) as f64);
+    g.n("u_seed_alpha", 0.03);
+    let mut u = Sortie(Uniforms::new());
+    u.v("u_res", &[taille.0 as f64, taille.1 as f64]);
+    u.v("u_holo_shape", &[portee_halo(p.nombre("holo_reach"), l, h), 0.9 * l.min(h) / 2.0, 1.0, 0.0]);
+    u.n("u_holo_lod0", (taille.1.max(1) as f64 / 720.0).log2());
+    u.v("u_ola", &[0.0, 0.0, 1.0, 0.1]);
+    u.v("u_holo_wobble", &[p.nombre("holo_wobble").clamp(0.0, 3.0), hl.halo_onde]);
+    u.v("u_holo_center", &[rect[0], 1.0 - rect[1]]);
+    (g.0, u.0)
 }
 
 struct Sortie(Uniforms);
@@ -198,7 +252,7 @@ pub fn champ(p: &Valeurs, hl: &Horloge, table: &Table, taille: (u32, u32)) -> Op
 }
 
 /// Les valeurs de `post.frag` (effets de chaque couche et composition).
-pub fn post(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32), t: f64) -> Uniforms {
+pub fn post(p: &Valeurs, hl: &Horloge, table: &Table, logo: Option<Logo>, taille: (u32, u32), t: f64) -> Uniforms {
     let mut u = Sortie(Uniforms::new());
     let rect = rectangle(p, logo, taille);
     let lie = p.allume("fx_link");
@@ -259,12 +313,39 @@ pub fn post(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32), t
         "u_cwarp",
         "u_trail",
         "u_trans_kind",
-        "u_holo",
         "u_hud",
         "u_x_on",
     ] {
         u.n(nom, 0.0);
     }
+    // halo
+    let (genre, style) = (p.texte("holo_type"), p.texte("holo_style"));
+    let (numero_style, saturation) = table.halo_styles.get(style).map_or((0.0, 0.0), |s| (s[0].as_f64().unwrap_or(0.0), s[1].as_f64().unwrap_or(0.0)));
+    let (l, h) = taille_logo(&rect, taille);
+    for (nom, v) in [
+        ("u_holo", halo_allume(p, logo) as u8 as f64),
+        ("u_holo_light", p.nombre("holo_intensity")),
+        ("u_holo_type", table.halo_types.get(genre).and_then(|n| n.as_f64()).unwrap_or(0.0)),
+        ("u_holo_a", p.nombre("holo_a")),
+        ("u_holo_b", p.nombre("holo_b")),
+        ("u_holo_style", if genre == "oval" { 0.0 } else { numero_style }),
+        ("u_holo_levels", (p.nombre("holo_levels") + 0.5).floor().clamp(2.0, 8.0)),
+        ("u_holo_edge", p.nombre("holo_edge")),
+        ("u_holo_outline", p.nombre("holo_outline") * 0.35),
+        ("u_holo_sat", saturation * p.nombre("holo_sat")),
+        ("u_holo_spread", p.nombre("holo_spread")),
+        ("u_holo_hue", p.nombre("holo_hue")),
+        ("u_holo_fill", if genre == "oval" || numero_style == 0.0 { 0.0 } else { p.nombre("holo_fill") }),
+        ("u_holo_reach", p.nombre("holo_reach").max(0.05)),
+        ("u_holo_warp", p.nombre("holo_warp")),
+        ("u_holo_dust", p.nombre("holo_dust")),
+        ("u_holo_phase", hl.halo),
+        ("u_holo_range", portee_halo(p.nombre("holo_reach"), l, h)),
+    ] {
+        u.n(nom, v);
+    }
+    u.v("u_holo_center", &[rect[0], 1.0 - rect[1]]);
+    u.v("u_holo_box", &[l / 2.0, h / 2.0]);
     for nom in ["u_drop_uv", "u_drop_fx", "u_drop_light", "u_nz_bg", "u_nz_logo"] {
         u.v(nom, &[0.0; 4]);
     }
@@ -274,8 +355,25 @@ pub fn post(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32), t
 /// Uniforms que le prototype n'envoie pas, et pourquoi l'image n'en depend pas. Un nom absent d'ici et different de l'application fait echouer la comparaison.
 #[cfg(test)]
 fn sans_effet(nom: &str) -> bool {
-    let coupes = ["u_holo_", "u_foudre_", "u_cell_", "u_melt_", "u_nz_"]; // reglages d'effets dont l'interrupteur est a zero (compare, lui)
-    let unites = ["u_video", "u_logo", "u_text_rank", "u_fill", "u_sto_tile", "u_sto_ftex", "u_rd_tex", "u_scene", "u_prev", "u_trans_tex", "u_pass"]; // numeros de texture et passe
+    let coupes = ["u_foudre_", "u_cell_", "u_melt_", "u_nz_"]; // reglages d'effets dont l'interrupteur est a zero (compare, lui)
+    let unites = [
+        "u_video",
+        "u_logo",
+        "u_text_rank",
+        "u_fill",
+        "u_sto_tile",
+        "u_sto_ftex",
+        "u_rd_tex",
+        "u_scene",
+        "u_prev",
+        "u_trans_tex",
+        "u_pass",
+        "u_holo_tex",
+        "u_state",
+        "u_init",
+        "u_step",
+        "u_ola_x",
+    ]; // numeros de texture et passe
     unites.contains(&nom) || (coupes.iter().any(|c| nom.starts_with(c)) && !matches!(nom, "u_nz_bg" | "u_nz_logo" | "u_melt_fade"))
 }
 
@@ -286,10 +384,29 @@ mod tests {
 
     #[test]
     fn logo_dans_le_cadre() {
-        let r = placer_logo(1280.0, 720.0, 1.0, 0.5, (0.0, 1.0), false);
+        let r = placer_logo(1280.0, 720.0, 1.0, 0.5, (0.0, 1.0), 0.0, false);
         assert!((r[0] - r[2]).abs() < 1e-12 && (r[1] + r[3] - 1.0).abs() < 1e-12, "un logo pousse dans un coin y reste entier : {r:?}");
-        let r = placer_logo(1280.0, 720.0, 40.0, 0.5, (0.5, 0.5), true);
+        let r = placer_logo(1280.0, 720.0, 40.0, 0.5, (0.5, 0.5), 0.0, true);
         assert!((r[2] - 0.475).abs() < 1e-12, "un texte tres long tient dans la largeur : {r:?}");
+    }
+
+    #[test]
+    fn memes_calculs_que_python() {
+        let c = lire_json(&crate::dossier_export().join("calculs.json")).unwrap();
+        let nombres = |v: &serde_json::Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
+        for cas in c["places"].as_array().unwrap() {
+            let e = nombres(&cas["entrees"]);
+            let r = placer_logo(e[0], e[1], e[2], e[3], (e[4], e[5]), e[6], cas["texte"].as_bool().unwrap());
+            assert!(r.iter().zip(nombres(&cas["attendu"])).all(|(a, b)| (a - b).abs() < 1e-9), "{cas} : {r:?}");
+        }
+        for cas in c["portees"].as_array().unwrap() {
+            let e = nombres(&cas["entrees"]);
+            assert!((portee_halo(e[0], e[1], e[2]) - cas["attendu"].as_f64().unwrap()).abs() < 1e-9, "{cas}");
+        }
+        for cas in c["pas"].as_array().unwrap() {
+            let e = nombres(&cas["entrees"]);
+            assert_eq!(pas_halo((e[0] as u32, e[1] as u32)).iter().map(|x| *x as f64).collect::<Vec<_>>(), nombres(&cas["attendu"]), "{cas}");
+        }
     }
 
     #[test]
@@ -317,9 +434,12 @@ mod tests {
             let mut hl = Horloge::default();
             (0..images).for_each(|i| hl.avancer(i as f64 * pas, &s.valeurs));
             let t = (images - 1) as f64 * pas;
+            let (graines, champ_halo) = if halo_allume(&s.valeurs, logo) { halo(&s.valeurs, &hl, logo, taille, (taille.0 / 4, taille.1 / 4)) } else { Default::default() };
             for (programme, calcule) in [
+                ("graines", graines),
+                ("halo", champ_halo),
                 ("scene", scene(&s.valeurs, &hl, logo, taille)),
-                ("post", post(&s.valeurs, &hl, logo, taille, t)),
+                ("post", post(&s.valeurs, &hl, &table, logo, taille, t)),
                 ("champ", champ(&s.valeurs, &hl, &table, taille).unwrap_or_default()),
             ] {
                 for (nom, attendu) in c["uniforms"][programme].as_object().unwrap() {

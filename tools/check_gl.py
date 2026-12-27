@@ -7847,8 +7847,11 @@ def check_export_prototype() -> None:
     for nom, fond, overlay in ex.CAS:
         v = ex.valeurs(ex.scene_fabriquee(nom, fond, overlay))
         perdus += [(nom, k, v[k]) for k, x in {**fond, **overlay}.items() if v[k] != (fixes.get(x, x) if k == "bg_palette" else x)]
-        perdus += [(nom, "halo")] if v["holo_on"] != 0.0 else []
-    check(not perdus, "export: chaque reglage d'un cas fabrique est accepte par l'application, halo coupe", str(perdus))
+        perdus += [(nom, "halo")] if v["holo_on"] != overlay.get("holo_on", 0.0) else []
+    check(not perdus, "export: chaque reglage d'un cas fabrique est accepte par l'application, halo coupe sauf demande", str(perdus))
+    from core import halo_types
+    vus = {o.get("holo_type") for _n, _f, o in ex.CAS if o.get("holo_on")}
+    check(vus >= set(halo_types.VALUES) - {halo_types.LEGACY_VALUE} and set(t["halo_types"]) == set(halo_types.VALUES), "export: un cas par type de halo, sauf Oval (#536)", str(sorted(set(halo_types.VALUES) - vus)))
     old = sys.argv
     try:
         sys.argv = ["export_prototype.py", "--textes", "absent.json", str(ROOT / "prototype-rust" / "export")]

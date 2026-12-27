@@ -6,7 +6,7 @@ use glow::HasContext;
 
 use crate::reglages::{Scene, Table, lire_json};
 use crate::rendu::{HorsEcran, Rendu};
-use crate::{dossier_export, dossier_shaders, logo};
+use crate::{dossier_export, dossier_shaders, logo, uniforms};
 
 /// Ecart moyen accepte entre les deux images, sur 255 (critere 5 de #526).
 const ECART_MOYEN: f64 = 2.0;
@@ -41,7 +41,13 @@ pub fn comparer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Res
         let ecarts = || img.as_raw().iter().zip(reference.as_raw()).map(|(a, b)| a.abs_diff(*b));
         let moyen = ecarts().map(f64::from).sum::<f64>() / img.as_raw().len() as f64;
         let (pire, loin) = (ecarts().max().unwrap_or(0), ecarts().filter(|e| *e > 8).count() as f64 / img.as_raw().len() as f64);
-        let bon = moyen <= ECART_MOYEN;
+        // Effets coupes = aucune passe de plus : fond et composition, le champ de Noise field, le logo, et le halo (graines, distances, champ).
+        let halo = if uniforms::halo_allume(&s.valeurs, r.logo()) { 2 + uniforms::pas_halo((taille.0 / 4, taille.1 / 4)).len() } else { 0 };
+        let prevues = 2 + uniforms::noise_field(&s.valeurs) as usize + r.logo().is_some() as usize + halo;
+        if r.passes != prevues {
+            println!("  {} : {} passes au lieu de {prevues}", s.nom, r.passes);
+        }
+        let bon = moyen <= ECART_MOYEN && r.passes == prevues;
         rates += !bon as u32;
         println!("  [{}] {:16} ecart moyen {moyen:.4} / 255, pire {pire}, valeurs a plus de 8 : {:.3} %", if bon { "OK" } else { "ECHEC" }, s.nom, loin * 100.0);
     }
