@@ -333,6 +333,11 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_rd_shape", 0.6, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : 0 = taches qui se repoussent, 1 = lignes sinueuses (labyrinthe)."),
     _p("bg_rd_scale", 1.0, 0.3, 2.0, scope="bg", doc="Palette labyrinthe : taille du motif (plus grand = lignes et taches plus epaisses)."),
     _p("bg_rd_speed", 1.0, 0.25, 16.0, scope="bg", doc="Palette labyrinthe : vitesse du motif (seul reglage de vitesse du motif, la Vitesse du fond n'y entre plus) ; la meme a toutes les tailles de motif (#407)."),
+    # redessin continu (#532, core/reaction.py : RedrawClock)
+    _p("bg_rd_redraw", "none", choices=("none", "wave", "living"), scope="bg",
+       doc="Palette labyrinthe : redessin continu ; none = le motif se stabilise, wave = une bande l'efface et le redessine, living = il ne se stabilise jamais."),
+    _p("bg_rd_redraw_rate", 1.0, 0.25, 2.0, scope="bg", doc="Palette labyrinthe : frequence des passages de la bande (1 = un passage en 4 s a vitesse 1 ; suit la vitesse du motif)."),
+    _p("bg_rd_redraw_angle", 20.0, 0.0, 360.0, scope="bg", doc="Palette labyrinthe : sens de la bande, en degres (0 = vers la droite, 90 = vers le haut)."),
     _p("bg_rd_instant", 0.0, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : colonisation instantanee (#321), 0 = les zones qui s'ouvrent repoussent par diffusion, 1 = elles apparaissent deja formees (motif mur plante)."),
     _p("bg_rd_offset", 0.012, 0.0, 0.05, scope="bg", doc="Palette labyrinthe : ecart entre les trois couches colorees (fraction de la hauteur)."),
     _p("bg_rd_color1", "#ff4a2a", scope="bg", doc="Palette labyrinthe : couleur de la couche 1."),

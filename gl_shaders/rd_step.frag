@@ -14,6 +14,7 @@ uniform int u_zoned;
 uniform sampler2D u_zone;      // carte (F, K) par cellule
 uniform sampler2D u_ds;        // facteur de diffusion par cellule (densite variable, #160)
 uniform int u_ds_on;           // 1 = la densite est active : u_ds est lue ; 0 = diffusion inchangee (image d'origine, aucune lecture de plus)
+uniform int u_sow_on;          // 1 = le redessin continu (#532) seme sur cette image : 2e canal de u_ds, lu seulement alors
 uniform int u_sym;             // 0 aucune, 1 miroir gauche-droite, 2 miroir haut-bas, 3 quatre quadrants, 4 rotation
 uniform float u_free;          // liberte 0..1
 uniform float u_free_noise;    // amplitude du bruit de V a liberte 1 (0 si l'etat est en 16 bits : il serait perdu)
@@ -84,6 +85,9 @@ void main() {
         if (rad > 0.0 && r <= 2.0 * rad && (u_bud == 0 || touches_matter(u_seeds[i].xy, rad))) {      // germe doux (issue #189) : gaussien, 0,4 au centre, moitie au rayon (core.reaction.seed_value)
             v = max(v, 0.4 * exp(-0.6931472 * (r / rad) * (r / rad)));
         }
+    }
+    if (u_sow_on > 0) {
+        v = max(v, texture(u_ds, v_uv).g);                  // semis du redessin continu (#532)
     }
     u = clamp(u, 0.0, 1.0);
     v = clamp(v, 0.0, 1.0);

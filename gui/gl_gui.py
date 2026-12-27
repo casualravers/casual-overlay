@@ -1951,6 +1951,9 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
     gates.add([w for lb in (ui_name("coral.density_amount"), ui_name("coral.density_reach"), ui_name("coral.density_drift")) for w in gui_gates.row_of_label(rd_box, lb, panels=False)],
               lambda: rd_dens_var.get() != "none")
     gates.add(gui_gates.row_of_label(rd_box, ui_name("coral.focus_count"), panels=False), lambda: rd_dens_var.get() == "magnet")
+    rd_redraw_var = synced["bg_rd_redraw"]                        # redessin continu (#532) : allure et sens ne servent qu'a la bande
+    gates.add([w for lb in (ui_name("coral.redraw_rate"), ui_name("coral.redraw_angle")) for w in gui_gates.row_of_label(rd_box, lb, panels=False)],
+              lambda: rd_redraw_var.get() == "wave")
     text_rows = lambda *labels: [w for lb in labels for w in gui_gates.row_of_label(text_box, lb, panels=False)]
     gates.add(text_rows("Sweep duration", "Periode", "Letter fade"), lambda: gui_logo_ctl.ola_var.get() == 1)           # vague et remplissage (#199)
     gates.add(text_rows("Letter duration", "Start offset", "Finesse", "Contraste", "Bord", "Front line", "Scintillement", "Reset"), lambda: gui_logo_ctl.fill_var.get() == 1)
@@ -1958,7 +1961,7 @@ def build_window(s, live, root, mode: str, on_ready=None) -> None:
         gates.add([xbox], lambda v=xvar: v.get() == 1)
     for sec in noise_ui.sources.values():                                  # Noise synchronise (#518) : Speed ne sert plus
         gates.add(sec.speed_row, lambda v=sec.sync_var: v.get() == "free")
-    for var in (*(sec.sync_var for sec in noise_ui.sources.values()), holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
+    for var in (*(sec.sync_var for sec in noise_ui.sources.values()), holo_var, halo_type_var, halo_style_var, melt_var, cell_var, palette_var, sto_field_var, sto_tex_var, sto_sync_var, sto_front_var, sto_origin_var, rd_sym_var, rd_mask_var, rd_dens_var, rd_redraw_var, gui_logo_ctl.ola_var, gui_logo_ctl.fill_var, gui_logo_ctl.clear_var,
                 *(v for v, _b in gui_xfx_ctl.blocks.values())):
         var.trace_add("write", lambda *_a: gates.refresh())
     gates.refresh()

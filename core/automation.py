@@ -80,6 +80,9 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     # Densite variable (#160) : coupees par defaut
     "bg_rd_dens_amount": (coral("coral.density_amount"), 0.0, 1.0, "sinus", 151, False),
     "bg_rd_dens_reach": (coral("coral.density_reach"), 0.1, 1.0, "sinus", 157, False),
+    # Redessin continu (#532) : coupes par defaut
+    "bg_rd_redraw_rate": (coral("coral.redraw_rate"), 0.25, 2.0, "sinus", 163, False),
+    "bg_rd_redraw_angle": (coral("coral.redraw_angle"), 0.0, 360.0, "sinus", 167, False),
     "bg_rd_scale":      (coral("coral.pattern_size"), 0.3, 2.0, "sinus", 127, False),     # coupee par defaut : chaque changement de taille floute un peu le motif
     # Palette stochastique (#338) : tous les curseurs numeriques, COUPES par defaut (rien ne bouge tout seul ; le front ne tourne pas sans qu'on l'ait voulu)
     "bg_sto_size":      (ui_name("auto.nf_size"), 3.0, 60.0, "sinus", 163, False),
@@ -206,6 +209,7 @@ DEFAULT_RANGES: dict[str, tuple[float, float]] = {
     "bg_flip": (0.5, 3.5), "bg_rd_shape": (0.3, 0.9), "bg_rd_offset": (0.004, 0.030), "bg_rd_mix": (0.2, 0.9), "bg_rd_layers": (0.1, 0.8),
     "bg_rd_free": (0.2, 0.8), "bg_rd_void": (0.15, 0.6), "bg_rd_scale": (0.6, 1.6),
     "bg_rd_mask_size": (0.3, 0.7), "bg_rd_mask_angle": (0.0, 360.0), "bg_rd_mask_soft": (0.1, 0.8), "bg_rd_mask_drift": (0.1, 1.2), "bg_rd_dens_amount": (0.3, 0.9), "bg_rd_dens_reach": (0.2, 0.8),
+    "bg_rd_redraw_rate": (0.5, 1.5), "bg_rd_redraw_angle": (0.0, 360.0),
     "bg_sto_size": (6.0, 20.0), "bg_sto_regular": (0.3, 1.0), "bg_sto_vary": (0.0, 0.8), "bg_sto_density": (0.3, 0.7), "bg_sto_soft": (0.0, 0.8), "bg_sto_rainbow": (0.0, 1.0),
     "bg_sto_border": (0.0, 6.0), "bg_sto_tex_scale": (0.6, 2.0), "bg_sto_tex_contrast": (0.3, 0.9), "bg_sto_front_angle": (0.0, 360.0),
     "bg_sto_front_curve": (0.2, 0.9), "bg_sto_front_rough": (0.2, 0.9), "bg_sto_erase_angle": (0.0, 360.0), "bg_sto_erase_curve": (0.2, 0.9),

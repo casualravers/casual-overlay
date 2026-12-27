@@ -5,6 +5,7 @@ ici : parametres du modele selon la forme voulue, taille de la grille, germes et
 """
 from __future__ import annotations
 
+import functools
 import math
 import random
 from typing import NamedTuple
@@ -78,6 +79,24 @@ DENS_SPEED = 0.03               # cycles de derive des foyers / zones par second
 DENS_R0, DENS_R1 = 0.15, 0.7    # rayon d'un foyer (hauteur de l'image = 1) = DENS_R0 + DENS_R1 x portee
 DENS_THR = (0.35, 0.8)          # zones : densite = smoothstep(ces seuils, bruit)
 
+# Redessin continu (#532, bg_rd_redraw). Wave : une bande traverse l'image, y eteint le motif, et des germes poses juste derriere en font pousser un neuf.
+# Living : un autre couple (F, K), ou le motif ne se stabilise jamais. Tout est compte en temps SIMULE : le redessin suit la vitesse du motif.
+REDRAW_MODES = ("none", "wave", "living")
+WAVE_FK = (0.037, 0.100)        # (F, K) dans la bande : la matiere y meurt bien plus vite que dans un Vide (la bande passe en ~200 unites de temps)
+WAVE_TIME = 2400.0              # temps simule d'un passage a Redraw rate = 1 (4 s a x1)
+WAVE_WIDTH = 0.18               # largeur de la bande (hauteur de l'image = 1 ; 10 % de la largeur en 16:9)
+WAVE_TRAIL = 0.16               # largeur semee derriere la bande : un germe est tenu ~180 unites de temps (a 60, une partie mourait)
+WAVE_EDGE = 0.02                # bord progressif
+WAVE_WOBBLE, WAVE_FREQ = 0.03, 7.0      # ondulation du front : amplitude (hauteur = 1) et pulsation
+WAVE_KICK = 1.5                 # un kick a fond (reaction 1) multiplie l'allure de la bande par 1 + ceci, le temps de son enveloppe
+LIVING = ((0.0180, 0.0550), (0.0180, 0.0510))   # (F, K) a la forme 0 (points qui se divisent) et 1 (vers et anneaux) ; mesure : jamais fige
+LIVING_GAIN = 1.25              # affichage : V y plafonne plus bas, une partie des anneaux passait sous le seuil des couleurs (0,25)
+LIVING_TIME = 1500.0            # temps simule de la bascule vers Living, ou du retour
+SOW_SHARE = 0.6                 # part des mailles semees par la bande : placees au hasard et clairsemees, on ne voit pas de rangees et les lignes ont la place de s'etirer
+LIVING_KICK_SEEDS = 9           # germes de plus par kick en Living, a la reaction 1
+SOW_RADIUS = 3.0                # rayon d'un germe du semis, en cellules affichees
+SOW_CELLS = 17.0                # maille du semis, en cellules affichees : a peu pres l'ecart naturel des taches (plus serre, les germes s'affament et meurent)
+
 
 def feed_kill(shape: float) -> tuple[float, float]:
     """(F, K) du modele : 0 = taches, 1 = labyrinthe, interpolation lineaire (forme bornee a 0..1)."""
@@ -133,6 +152,27 @@ class Dens(NamedTuple):
     t: float = 0.0              # derive integree
 
 
+class Redraw(NamedTuple):
+    """Redessin continu (#532) pour une image ; les valeurs par defaut ne demandent rien."""
+    wave: bool = False          # une bande traverse l'image
+    pos: float = 0.0            # avancee du passage, 0..1 (hors de l'image aux deux bouts)
+    turn: int = 0               # numero du passage : change les germes et l'ondulation
+    stretch: float = 0.0        # avancee pendant cette image : la bande et le semis s'allongent d'autant, rien n'est saute a grande vitesse
+    pace: float = 1.0           # allure (1 = un passage en WAVE_TIME) : le semis s'allonge d'autant, chaque germe est tenu aussi longtemps
+    angle: float = 0.0          # sens de la bande (degres, 0 = vers la droite)
+    living: float = 0.0         # part du regime Living, 0..1 (glisse pendant une bascule)
+    sow: tuple[float, float] = (0.0, 0.0)      # semis de la bascule : germes dont le tirage tombe dans cet intervalle
+
+    @property
+    def on(self) -> bool:
+        return self.wave or self.living > 0.0
+
+    @property
+    def sows(self) -> bool:
+        """Des germes sont poses pendant cette image (en plus de ceux des kicks)."""
+        return self.wave or self.sow[1] > self.sow[0]
+
+
 class Zone(NamedTuple):
     """Reglages des zones et de la symetrie pour un pas de simulation (mix 0 et sym none = comportement d'origine)."""
     mix: float = 0.0            # variete des zones (ecart de forme autour de la forme de base)
@@ -144,6 +184,7 @@ class Zone(NamedTuple):
     void: float = 0.0           # zones vides (et denses) : 0 = tout est rempli comme avant
     mask: Mask = Mask()         # masque d'expansion (#178) : aucun par defaut
     dens: Dens = Dens()         # densite variable (#160) : aucune par defaut
+    redraw: Redraw = Redraw()   # redessin continu (#532) : aucun par defaut
 
 
 def shape_feed_kill(s: float) -> tuple[float, float]:
@@ -155,6 +196,93 @@ def shape_feed_kill(s: float) -> tuple[float, float]:
         return BLOB
     t = s - 1.0
     return (MAZE[0] + (BLOB[0] - MAZE[0]) * t, MAZE[1] + (BLOB[1] - MAZE[1]) * t)
+
+
+def living_feed_kill(shape: float) -> tuple[float, float]:
+    """(F, K) du regime Living selon Shape (0..1 ; au-dela, comme 1)."""
+    s = min(max(float(shape), 0.0), 1.0)
+    (f0, k0), (f1, k1) = LIVING
+    return f0 + (f1 - f0) * s, (k0 + (k1 - k0) * s if s < 1.0 else k1)
+
+
+class RedrawClock:
+    """Avancee du redessin (#532), en temps simule. Rien ne saute quand on change de mode : le regime Living glisse, la bande entre par le bord."""
+
+    def __init__(self):
+        self.reset("none")
+
+    def reset(self, mode: str) -> None:
+        """Le motif repart des germes (activation du fond) : Living est la d'emblee, la bande attend au bord."""
+        self.living = 1.0 if mode == "living" else 0.0
+        self.pos, self.turn = 0.0, 0
+
+    def advance(self, time: float, mode: str, rate: float, kick: float) -> Redraw:
+        """Avance de `time` unites de temps simule. `kick` = enveloppe du kick x reaction du fond : elle presse la bande un instant."""
+        time, before = max(float(time), 0.0), self.living
+        self.living = min(before + time / LIVING_TIME, 1.0) if mode == "living" else max(before - time / LIVING_TIME, 0.0)
+        sow = (before, self.living) if self.living > before else (0.0, 0.0)
+        if mode != "wave":
+            self.pos, self.turn = 0.0, 0
+            return Redraw(living=self.living, sow=sow)
+        old = self.pos
+        if old >= 1.0:                                   # le bout du passage a ete montre : le suivant part du bord
+            old, self.turn = 0.0, self.turn + 1
+        pace = max(float(rate), 0.0) * (1.0 + WAVE_KICK * max(float(kick), 0.0))
+        self.pos = min(old + time / WAVE_TIME * pace, 1.0)
+        if self.pos > 1.0 - 1e-9:
+            self.pos = 1.0
+        return Redraw(wave=True, pos=self.pos, turn=self.turn, stretch=self.pos - old, pace=pace, living=self.living)
+
+
+def redraw_seeds(mode: str, react: float) -> int:
+    """Germes de plus par kick : seulement en Living, selon la reaction du fond."""
+    return round(LIVING_KICK_SEEDS * min(max(float(react), 0.0), 2.0)) if mode == "living" else 0
+
+
+@functools.lru_cache(maxsize=64)
+def _wave_span(sym: str, branches: int, aspect: float, angle: float) -> tuple[float, float]:
+    """Etendue de l'image repliee le long du sens de la bande (repere isotrope centre) : la bande ne perd pas de temps hors du domaine."""
+    ca, sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    d = [(x - 0.5) * aspect * ca + (y - 0.5) * sa
+         for x, y in (_fold(i / 32, j / 18, sym, branches, aspect) for i in range(33) for j in range(19))]
+    return min(d) - 0.02, max(d) + 0.02
+
+
+def wave_uniforms(redraw: Redraw, sym: str, branches: int, aspect: float) -> tuple[float, float, float]:
+    """(position du front, longueur effacee, longueur semee) le long du sens de la bande, pour cette image."""
+    lo, hi = _wave_span(sym, branches, round(aspect, 3), round(float(redraw.angle), 1))
+    around = 2.0 * (WAVE_WOBBLE + WAVE_EDGE)
+    trail = WAVE_TRAIL * max(redraw.pace, 0.5)
+    path = hi - lo + around + WAVE_WIDTH + WAVE_TRAIL
+    grow = 1.1 * redraw.stretch * path / max(1.0 - 1.1 * redraw.stretch, 0.1)
+    return lo - 0.5 * around + redraw.pos * (path + grow), WAVE_WIDTH + grow, trail + grow
+
+
+def wave_value(redraw: Redraw, x: float, y: float, aspect: float, sym: str = "none", branches: int = 4) -> tuple[float, float]:
+    """(part effacee 0..1, 1 si seme) au point (x, y), y vers le haut. Replique de rd_zone.frag."""
+    if not redraw.wave:
+        return 0.0, 0.0
+    front, end, trail = wave_uniforms(redraw, sym, branches, aspect)
+    x, y = _fold(x, y, sym, branches, aspect)
+    a = math.radians(redraw.angle)
+    px, py = (x - 0.5) * aspect, y - 0.5
+    d, side = px * math.cos(a) + py * math.sin(a), -px * math.sin(a) + py * math.cos(a)
+    behind = front + WAVE_WOBBLE * math.sin(side * WAVE_FREQ + 1.7 * (redraw.turn % 64)) - d
+
+    def smooth(v: float) -> float:
+        v = min(max(v, 0.0), 1.0)
+        return v * v * (3.0 - 2.0 * v)
+    return smooth(behind / WAVE_EDGE) * (1.0 - smooth((behind - end) / WAVE_EDGE)), 1.0 if end <= behind <= end + trail else 0.0
+
+
+def redraw_uniforms(redraw: Redraw, sym: str, branches: int, aspect: float, rows: int) -> list[tuple[str, object]]:
+    """Uniforms de rd_zone.frag pour le redessin ; `rows` = hauteur de la grille affichee, en cellules."""
+    a = math.radians(redraw.angle)
+    front, end, trail = wave_uniforms(redraw, sym, branches, aspect) if redraw.wave else (0.0, 0.0, 0.0)
+    return [("u_wave", int(redraw.wave)), ("u_wave_dir", (math.cos(a), math.sin(a))), ("u_wave_front", front), ("u_wave_len", (end, trail)),
+            ("u_wave_edge", WAVE_EDGE), ("u_wave_wobble", (WAVE_WOBBLE, WAVE_FREQ, 1.7 * (redraw.turn % 64))), ("u_wave_fk", WAVE_FK),
+            ("u_living", float(redraw.living)), ("u_living_fk", list(LIVING)), ("u_sow", tuple(redraw.sow)), ("u_sow_grid", rows / SOW_CELLS),
+            ("u_sow_radius", SOW_RADIUS / SOW_CELLS), ("u_sow_share", SOW_SHARE), ("u_sow_salt", float(redraw.turn % 64)), ("u_sow_jitter", FREE_JITTER)]
 
 
 def void_threshold(void: float) -> float:

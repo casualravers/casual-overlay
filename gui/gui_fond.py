@@ -239,6 +239,11 @@ def install(c):
                                 "Vitesse a laquelle le motif pousse et se reorganise. x1 = vitesse d'origine, x2 = deux fois plus vite. La meme a toutes les tailles de motif.")
     rd_speed_note = tk.Label(rd_box, text="", anchor="w", width=40)             # largeur fixe : le texte change sans rien decaler (#319)
     rd_speed_note.grid(row=rz.next_row(), column=rz.ctrl_col, sticky="w", padx=ROW_PADX)
+    param_radio(rz, ui_name("coral.redraw"), "bg_rd_redraw", (("Off", "none"), ("Wave", "wave"), ("Living", "living")),
+                tooltip="Le motif se redessine sans arret. Wave : une bande traverse l'image, efface l'ancien motif et en fait pousser un neuf derriere elle. "
+                        "Living : le motif ne se stabilise jamais, des formes naissent, se coupent et meurent. Suit Pattern speed ; les kicks le poussent selon la reaction du fond.")
+    param_slider(rz, ui_name("coral.redraw_rate"), "bg_rd_redraw_rate", 0.25, 2.0, 0.05, "Wave : frequence des passages (1 = un toutes les 4 secondes a Pattern speed 1).")
+    param_slider(rz, ui_name("coral.redraw_angle"), "bg_rd_redraw_angle", 0.0, 360.0, 5.0, "Wave : sens de la bande, en degres (0 = vers la droite, 90 = vers le haut).")
     param_slider(rz, ui_name("coral.layer_offset"), "bg_rd_offset", 0.0, 0.05, 0.002, "Decalage entre les 3 couleurs.")
     param_slider(rz, ui_name("coral.variety"), "bg_rd_mix", 0.0, 1.0, 0.05, "Points, lignes et taches melanges par zones.")
     param_slider(rz, ui_name("coral.void"), "bg_rd_void", 0.0, 1.0, 0.05, "Zones sans matiere (et zones denses) qui derivent.")

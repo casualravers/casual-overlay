@@ -28,6 +28,7 @@ class PlantArgs(NamedTuple):
 UPSCALE_FRAG = """#version 330
 uniform sampler2D u_src;
 uniform vec2 u_size;
+uniform float u_gain;
 in vec2 v_uv;
 out vec4 o;
 void main() {
@@ -43,7 +44,7 @@ void main() {
     vec2 s = (texture(u_src, vec2(a.x, a.y)).rg * w0.x + texture(u_src, vec2(b.x, a.y)).rg * w.x + texture(u_src, vec2(d.x, a.y)).rg * w3.x) * w0.y
            + (texture(u_src, vec2(a.x, b.y)).rg * w0.x + texture(u_src, vec2(b.x, b.y)).rg * w.x + texture(u_src, vec2(d.x, b.y)).rg * w3.x) * w.y
            + (texture(u_src, vec2(a.x, d.y)).rg * w0.x + texture(u_src, vec2(b.x, d.y)).rg * w.x + texture(u_src, vec2(d.x, d.y)).rg * w3.x) * w3.y;
-    o = vec4(s, 0.0, 1.0);
+    o = vec4(s.r, s.g * u_gain, 0.0, 1.0);
 }
 """
 
@@ -102,9 +103,9 @@ class ReactionDiffusion:
         """Texture a afficher : l'affichage lisse si `smooth` a deja tourne sur cette grille, sinon l'etat brut."""
         return self.disp_tex[self.disp_cur] if self._disp_ok and self.disp_tex else self.tex[self.cur]
 
-    def shown(self, smoothed: bool):
+    def shown(self, smoothed: bool, living: float = 0.0):
         """Texture a lire par `scene.frag`, a la taille de la grille affichee : l'etat (ou l'affichage lisse) tel quel si le calcul se fait deja a cette taille,
-        sinon agrandi en bicubique (#407)."""
+        sinon agrandi en bicubique (#407). `living` : part du regime Living (#532), dont V est releve a l'affichage."""
         src = self.display if smoothed else self.texture
         if self.size == self.full:
             return src
@@ -125,6 +126,7 @@ class ReactionDiffusion:
         src.use(0)
         self.up_prog["u_src"].value = 0
         self.up_prog["u_size"].value = (float(self.size[0]), float(self.size[1]))
+        self.up_prog["u_gain"].value = 1.0 + (rc.LIVING_GAIN - 1.0) * float(living)
         self.up_vao.render(moderngl.TRIANGLE_STRIP)
         if prev is not None and hasattr(prev.mglo, "use"):       # premiere image, tempo a 0 : le framebuffer actif a pu etre libere entre-temps
             prev.use()
@@ -201,7 +203,7 @@ class ReactionDiffusion:
             except Exception:
                 self.zone_tex = self.ctx.texture(size, 2, dtype=self.dtype)
             self.zone_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
-            self.ds_tex = self.ctx.texture(size, 1, dtype="f2")    # facteur de diffusion ds (#160) : R16F, lu par le pas seulement avec une densite (pas de cout sinon)
+            self.ds_tex = self.ctx.texture(size, 2, dtype="f2")    # facteur de diffusion ds (#160) et semis du redessin (#532) : RG16F, lu par le pas seulement quand l'un des deux sert
             self.ds_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
             self.zone_fbo = self.ctx.framebuffer(color_attachments=[self.zone_tex, self.ds_tex])
         self.size, self.cur = size, 0
@@ -351,7 +353,7 @@ class ReactionDiffusion:
         mask = zone.mask
         mask_on = mask.shape in rc.MASK_SHAPES[1:]
         dens_on = zone.dens.mode in rc.DENS_MODES[1:] and float(zone.dens.amount) > 0.0
-        zoned = zone.mix > 0.0 or zone.void > 0.0 or mask_on or dens_on
+        zoned = zone.mix > 0.0 or zone.void > 0.0 or mask_on or dens_on or zone.redraw.on
         if zoned:                                         # carte (F, K) des zones : une passe par appel, pas une par pas
             zp = self.zone_prog
             for name, value in (("u_mix", float(zone.mix)), ("u_base", float(shape)), ("u_zone_t", float(zone.t)),
@@ -361,7 +363,8 @@ class ReactionDiffusion:
                                 ("u_void", float(zone.void)), ("u_void_fk", rc.VOID_FK), ("u_void_cells", tuple(float(c) for c in rc.VOID_CELLS)),
                                 ("u_void_thr", rc.void_threshold(zone.void)), ("u_void_edge", rc.VOID_EDGE), ("u_dense_thr", rc.DENSE_THR),
                                 ("u_dense_pull", rc.DENSE_PULL * min(max(float(zone.void), 0.0), 1.0)), ("u_void_t", float(zone.t) * rc.VOID_SPEED),
-                                *rc.mask_uniforms(mask), *rc.dens_uniforms(zone.dens if dens_on else rc.Dens())):
+                                *rc.mask_uniforms(mask), *rc.dens_uniforms(zone.dens if dens_on else rc.Dens()),
+                                *rc.redraw_uniforms(zone.redraw, zone.sym, zone.branches, w / h, self.full[1])):
                 if name in zp:
                     zp[name].value = value
             planting = plant is not None and plant.amount > 0.0 and self._ensure_gone()
@@ -384,7 +387,7 @@ class ReactionDiffusion:
         else:
             self._gone_frames = 0
         free_noise = rc.FREE_NOISE if self.dtype == "f4" else 0.0          # en 16 bits un increment de 1e-3 serait perdu
-        for name, value in (("u_zoned", int(zoned)), ("u_zone", 1), ("u_ds", 2), ("u_ds_on", int(dens_on)), ("u_sym", sym), ("u_free", float(zone.free)),
+        for name, value in (("u_zoned", int(zoned)), ("u_zone", 1), ("u_ds", 2), ("u_ds_on", int(dens_on)), ("u_sow_on", int(zone.redraw.sows)), ("u_sym", sym), ("u_free", float(zone.free)),
                             ("u_free_noise", free_noise), ("u_bud", int(bool(bud))), ("u_bud_level", rc.BUD_LEVEL),
                             ("u_w", int(self.dtype == "f2")), ("u_dt", float(dt)), ("u_diff", self.plan.ds(shape)), ("u_cell", 1.0 / self.plan.reduce)):
             if name in prog:

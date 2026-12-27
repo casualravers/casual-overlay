@@ -768,6 +768,17 @@ def check_gui() -> None:
                 slow = [x for w in gg.row_of_label(c["pattern_box"], "Vitesse", panels=False) for x in gg.leaves(w) if x.winfo_class() == "Scale"]
                 out["rd_speed_note"] = (len(notes), t_none, t_fast, t_cap, w_none == w_cap,
                                         bool(gg.row_of_label(c["rd_box"], "Pattern speed", panels=False)), params["bg_rd_speed"], [str(w.cget("state")) for w in slow])
+            # Redessin continu (#532) : trois choix avec leur icone, allure et sens grises hors de Wave
+            def redraw_rows():
+                return [{str(x.cget("state")) for w in gg.row_of_label(c["rd_box"], lb, panels=False) for x in gg.leaves(w) if x.winfo_class() == "Scale"}
+                        for lb in ("Redraw rate", "Redraw angle")]
+            seen_rows = {}
+            for mode_ in ("none", "living", "wave"):
+                c["synced"]["bg_rd_redraw"].set(mode_)
+                root.update_idletasks()
+                seen_rows[mode_] = redraw_rows()
+            out["rd_redraw"] = (bool(gg.row_of_label(c["rd_box"], "Redraw", panels=False)), seen_rows, params["bg_rd_redraw"])
+            c["synced"]["bg_rd_redraw"].set("none")
             # Colonisation instantanee (#321) : curseur a 0 par defaut, ligne d'avancement a largeur fixe sous lui
             c["synced"]["bg_rd_instant"].set(0.6)
             root.update_idletasks()
@@ -2224,6 +2235,9 @@ def check_gui() -> None:
     sp = out.get("rd_speed_note") or (0, "", "", "", False, False, None)
     check(sp[0] == 1 and sp[5] is True and sp[1] == "" and sp[2] == "" and sp[3].startswith("Plafonne a x") and sp[4] is True and sp[6] == 1.0 and len(sp[7]) >= 1 and set(sp[7]) == {"disabled"},
           "palette labyrinthe: Pattern speed (#407) : aucun plafond a la taille la plus fine a x16, meme avec une symetrie ; seule la densite variable en met un, dit sans rien decaler", str(sp))
+    rw_ = out.get("rd_redraw") or (False, {}, None)
+    check(rw_[0] is True and rw_[1] == {"none": [{"disabled"}] * 2, "living": [{"disabled"}] * 2, "wave": [{"normal"}] * 2} and rw_[2] == "wave",
+          "palette labyrinthe: Redraw (#532) ecrit le reglage ; Redraw rate et Redraw angle grises hors de Wave", str(rw_))
     ri = out.get("rd_instant") or (False, None, 0)
     check(ri[0] is True and abs(float(ri[1]) - 0.6) < 1e-9 and ri[2] == 2 and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0,
           "palette labyrinthe: « Colonisation instantanee » (#321) : le curseur ecrit le reglage (0 par defaut) et la ligne d'avancement a largeur fixe existe", str(ri))
@@ -15817,7 +15831,7 @@ def check_automation() -> None:
         check(False, "curseur Vitesse : modules audio2wave importables", str(exc))
     from core import params_schema as ps_
     rd_auto = ("bg_rd_shape", "bg_rd_offset", "bg_rd_mix", "bg_rd_layers", "bg_rd_free", "bg_rd_void")
-    check(len(specs) == 166 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398) + 6 macros (#86), coupees par defaut
+    check(len(specs) == 168 and all(k in specs and default[k]["enabled"] for k in rd_auto)      # + 4 du masque d'expansion (#178) + 5 du halo (#247) + 2 des irregularites du halo (#256) + 12 du stochastique (#338) + 53 curseurs de rendu et de mix (#377) + 3 de la foudre (#399) + 5 de la vague d'effacement (#456) + 7 des cases de rendu (#398) + 6 macros (#86) + 2 du redessin (#532), coupees par defaut
           and all(ps_.BY_KEY[k].lo <= specs[k][1] < specs[k][2] <= ps_.BY_KEY[k].hi for k in rd_auto + ("bg_rd_scale",))
           and "bg_rd_scale" in specs and not default["bg_rd_scale"]["enabled"]
           and not any(k in specs for k in ("bg_rd_drift", "bg_rd_sym", "bg_rd_branches")),
@@ -15913,7 +15927,7 @@ def check_automation_couverture() -> None:
     check(not outside, "la plage de chaque courbe tient dans la plage du reglage (validate ne la rabote jamais)", ", ".join(outside[:6]))
     default = au_.default_automation()
     on = sorted(k for k, e in default.items() if e["enabled"])
-    check(len(on) == 24 and len(specs) == 166, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
+    check(len(on) == 24 and len(specs) == 168, "les automations de #377 et des masters (#378, moins Centre X / Y de #328) sont toutes coupees par defaut (rien ne bouge tout seul : 24 actives, comme avant)", str(len(on)))
     check("master" in non and "tempo" in non and "strobe_max_hz" in non and "sync_lead_ms" in non and "phase_react" in non
           and not any(k in non for k in au_.MASTER_AUTOMATION_KEYS),
           "master et tempo (#378), limiteur du strobe, latence et phases du morceau restent exclus ; les cinq masters ont leur courbe")
@@ -17661,6 +17675,10 @@ def check_randomizer() -> None:
               and 0.2 <= v["bg_rd_mask_soft"] <= 0.8 and v["bg_rd_mask_invert"] in (0.0, 1.0) and 0.2 <= v["bg_rd_mask_drift"] <= 0.8 for v in lb)
           and 0.2 <= mask_share <= 0.5 and not any("bg_rd_mask" in v for v in vals if v["bg_palette"] != "labyrinthe"),
           "fond aleatoire: masque d'expansion du labyrinthe (une fois sur trois environ) et ses reglages dans leurs plages", f"part avec masque {mask_share:.2f}")
+    redraw_share = sum(1 for v in lb if v["bg_rd_redraw"] != "none") / max(len(lb), 1)
+    check({v["bg_rd_redraw"] for v in lb} == {"none", "wave", "living"} and 0.2 <= redraw_share <= 0.5
+          and all(0.5 <= v["bg_rd_redraw_rate"] <= 1.5 and 0 <= v["bg_rd_redraw_angle"] < 360 for v in lb),
+          "tirage labyrinthe: redessin continu (#532) coupe deux fois sur trois, Wave et Living sortent", f"{redraw_share:.2f}")
     dens_share = sum(1 for v in lb if v["bg_rd_dens"] != "none") / max(len(lb), 1)
     check(all(v["bg_rd_dens"] in rc_.DENS_MODES and 0.5 <= v["bg_rd_dens_amount"] <= 1.0 and 0.25 <= v["bg_rd_dens_reach"] <= 0.8 and 1 <= v["bg_rd_dens_count"] <= 3
               and 0.2 <= v["bg_rd_dens_drift"] <= 0.8 for v in lb) and 0.2 <= dens_share <= 0.5 and not any("bg_rd_dens" in v for v in vals if v["bg_palette"] != "labyrinthe"),
@@ -19800,13 +19818,13 @@ def check_params_schema() -> None:
     check(all(back[k] == sto_p[k] for k in sto) and back["bg_palette"] == "stochastique" and back["bg_mode"] == "pattern",
           "stochastique: une scene capturee avec cette palette la rejoue entierement", str({k: back[k] for k in sto}))
     rd_keys = [k for k in d if k.startswith("bg_rd_")]
-    check(len(rd_keys) == 31 and all(k in gl.BG_KEYS for k in rd_keys) and d["bg_rd_shape"] == 0.6 and d["bg_rd_scale"] == 1.0 and d["bg_rd_speed"] == 1.0
+    check(len(rd_keys) == 34 and (d["bg_rd_redraw"], d["bg_rd_redraw_rate"], d["bg_rd_redraw_angle"]) == ("none", 1.0, 20.0) and all(k in gl.BG_KEYS for k in rd_keys) and d["bg_rd_shape"] == 0.6 and d["bg_rd_scale"] == 1.0 and d["bg_rd_speed"] == 1.0
           and d["bg_rd_instant"] == 0.0
           and d["bg_rd_spawn"] == 1.0 and d["bg_rd_bud"] == 0.0
           and d["bg_rd_offset"] == 0.012 and d["bg_rd_color1"] == "#ff4a2a" and d["bg_rd_ground"] == "#120d14"
           and d["bg_rd_mix"] == 0.0 and d["bg_rd_drift"] == 0.3 and d["bg_rd_layers"] == 0.0 and d["bg_rd_sym"] == "none"
           and d["bg_rd_branches"] == 4 and d["bg_rd_free"] == 0.5 and d["bg_rd_void"] == 0.0 and d["bg_rd_smooth"] == 0.5,
-          "labyrinthe: 31 reglages du fond (zones, vides, couches, symetrie, fluidite, apparitions, masque d'expansion, densite variable, vitesse du motif #319, colonisation instantanee #321), valeurs par defaut neutres (fluidite 0,5 : issue #189)")
+          "labyrinthe: 34 reglages du fond (redessin continu #532, zones, vides, couches, symetrie, fluidite, apparitions, masque d'expansion, densite variable, vitesse du motif #319, colonisation instantanee #321), valeurs par defaut neutres (fluidite 0,5 : issue #189)")
     sp = gl.coerce_params({"bg_rd_spawn": 3, "bg_rd_bud": -2})
     check(sp["bg_rd_spawn"] == 1.0 and sp["bg_rd_bud"] == 0.0, "labyrinthe: apparitions et bourgeons bornes 0..1", str((sp["bg_rd_spawn"], sp["bg_rd_bud"])))
     vz = gl.coerce_params({"bg_rd_sym": "spirale", "bg_rd_branches": 12, "bg_rd_free": 3})
@@ -19814,7 +19832,7 @@ def check_params_schema() -> None:
           "labyrinthe: symetrie inconnue ramenee a aucune, branches et liberte bornees", str((vz["bg_rd_sym"], vz["bg_rd_branches"], vz["bg_rd_free"])))
     new_rd = ("bg_rd_mix", "bg_rd_drift", "bg_rd_layers", "bg_rd_sym", "bg_rd_branches", "bg_rd_free", "bg_rd_void", "bg_rd_spawn", "bg_rd_bud",
               "bg_rd_mask", "bg_rd_mask_count", "bg_rd_mask_size", "bg_rd_mask_angle", "bg_rd_mask_soft", "bg_rd_mask_invert", "bg_rd_mask_drift",
-              "bg_rd_dens", "bg_rd_dens_amount", "bg_rd_dens_reach", "bg_rd_dens_count", "bg_rd_dens_drift")
+              "bg_rd_dens", "bg_rd_dens_amount", "bg_rd_dens_reach", "bg_rd_dens_count", "bg_rd_dens_drift", "bg_rd_redraw", "bg_rd_redraw_rate", "bg_rd_redraw_angle")
     old_scene = sc.capture_scene("Ancienne", dict(gl.DEFAULT_PARAMS, bg_mode="pattern", bg_palette="labyrinthe"), "live", None)
     for k in new_rd:
         old_scene.get("fond", {}).pop(k, None)
@@ -20415,7 +20433,7 @@ def check_rd_dens() -> None:
         return r
 
     def dsmap(r):                                              # 2e sortie de la passe de carte : facteur de diffusion, ligne 0 = bas (comme v_uv)
-        return np.frombuffer(r.ds_tex.read(), dtype=np.float16).reshape(r.size[1], r.size[0]).astype(np.float32)
+        return np.frombuffer(r.ds_tex.read(), dtype=np.float16).reshape(r.size[1], r.size[0], 2)[:, :, 0].astype(np.float32)
 
     plain = sim(0.6, 1000, rc.Zone(mix=0.5, t=1.0)).read_v()
     off = sim(0.6, 1000, rc.Zone(mix=0.5, t=1.0, dens=D(mode="none", amount=1.0))).read_v()
@@ -21801,6 +21819,8 @@ def check_plant_pure() -> None:
     check(abs(sf.background_cost(dict(lab, bg_rd_instant=1.0), full) - sf.background_cost(dict(lab, bg_rd_instant=0.0), full) - pl.PLANT_COST_MS) < 1e-9
           and sf.background_cost(dict(lab, bg_rd_instant=0.0), full) == sf.background_cost(lab, full) and pl.PLANT_COST_MS > 0.0,
           "plantage: la securite GPU compte la passe de plantage seulement quand le reglage est au-dessus de 0")
+    check(all(sf.background_cost(dict(lab, bg_rd_redraw=m_), full) > sf.background_cost(lab, full) for m_ in ("wave", "living")) and "bg_rd_redraw" in sf.BG_KEYS,
+          "securite: le redessin continu (#532) compte la passe de la carte")
 
 
 def check_rd_fluide_pure() -> None:
@@ -21889,6 +21909,171 @@ def check_rd_fluide() -> None:
     fresh.ensure(1.0)
     fresh.reset(0)
     check(np.array_equal(fresh.read_display_v(), fresh.read_v()), "sans lissage demande, l'affichage est l'etat (texture de la simulation)")
+
+
+def check_rd_redraw() -> None:
+    """Redraw (#532) sur la vraie simulation : la vague redessine tout, Living ne se fige pas, la bascule ne vide pas l'ecran."""
+    print("Reaction-diffusion : redessin continu (simulation et rendu)")
+    from core import reaction as rc
+    from engine.reaction import ReactionDiffusion
+    np = gl.np
+    try:
+        ctx = gl.moderngl.create_standalone_context()
+    except Exception as exc:                                  # noqa: BLE001
+        print("  (pas de contexte OpenGL :", exc, ")")
+        return
+    vbo = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
+
+    class Sim:
+        def __init__(self, shape, mode="none", speed=1.0, half=True, **zone):
+            self.r = ReactionDiffusion(ctx, vbo, gl.SHADER_DIR)
+            self.r.half = half
+            self.r.ensure(1.0, plan=rc.PLAN)
+            self.zone = rc.Zone(aspect=16 / 9, **zone)
+            self.r.reset(1, self.zone)
+            self.clock, self.mode, self.shape, self.speed, self.rate = rc.RedrawClock(), mode, shape, speed, 1.0
+            self.clock.reset(mode)
+            self.low, self.wiped = 1.0, None
+
+        def run(self, time, watch=0):
+            done, i = 0.0, 0
+            while done < time - 1e-6:
+                n, dt = rc.substeps(1 / 60, self.speed, 0.0, self.r.size, self.r.plan, self.r.half)
+                done, i = done + n * dt, i + 1
+                self.r.step(n, self.shape, (), self.zone._replace(redraw=self.clock.advance(n * dt, self.mode, self.rate, 0.0)._replace(angle=20.0)), dt=dt)
+                if watch and i % watch == 0:
+                    raw = self.r.read_v()
+                    self.wiped = (raw < 0.02) if self.wiped is None else self.wiped | (raw < 0.02)
+                    self.low = min(self.low, float((self.seen() > 0.25).mean()))
+            return self
+
+        def seen(self):                                       # V tel que scene.frag le lit
+            t_ = self.r.shown(False, self.clock.living)
+            return np.frombuffer(t_.read(), np.float16).reshape(self.r.full[1], self.r.full[0], 2)[::-1, :, 1].astype(np.float32)
+
+        def cover(self):
+            return float((self.seen() > 0.25).mean())
+
+    for name, kw in (("points", dict(shape=0.0)), ("lignes", dict(shape=1.0)), ("milieu, x16", dict(shape=0.6, speed=16.0)),
+                     ("quadrants, 32 bits", dict(shape=0.6, half=False, sym="quad"))):
+        s = Sim(**kw).run(6000)
+        before, c0, old = s.seen(), s.cover(), s.r.read_v() > 0.25
+        s.mode = "wave"
+        s.run(2 * rc.WAVE_TIME, watch=2 if s.speed < 2 else 1)
+        after = s.seen()
+        gone = float((s.wiped & old).sum() / old.sum())
+        corr = float(np.corrcoef(before.ravel(), after.ravel())[0, 1])
+        check(gone >= 0.8 and abs(corr) < 0.2 and abs(s.cover() - c0) <= 0.05 and s.low > 0.5 * c0,
+              f"redessin: Wave ({name}) : en deux passages tout le motif est neuf, la part couverte revient a 0,05 pres, l'ecran n'est jamais vide",
+              f"efface {gone:.2f}, ressemblance {corr:.2f}, couvert {c0:.3f} -> {s.cover():.3f}, minimum {s.low:.3f}")
+        if kw.get("sym") == "quad":
+            v = s.r.read_v()
+            check(float(np.abs(v - v[:, ::-1]).max()) < 1e-3 and float(np.abs(v - v[::-1]).max()) < 1e-3,
+                  "redessin: la bande et son semis gardent la symetrie (Freedom 0 : miroir exact)", f"{np.abs(v - v[:, ::-1]).max():.4f}")
+    for shape in (0.0, 1.0):
+        s = Sim(shape, "living").run(12000)
+        a, c = s.seen(), s.cover()
+        s.run(600)
+        moved = float((np.abs(s.seen() - a) > 0.05).mean())
+        check(moved >= 0.25 and 0.1 <= c <= 0.4, f"redessin: Living (Shape {shape:g}) : apres 12000 pas, au moins 25 % des cellules changent encore, couverture entre 0,1 et 0,4",
+              f"changent {moved:.2f}, couvert {c:.3f}")
+        s = Sim(shape).run(6000)
+        c0 = s.cover()
+        s.mode = "living"
+        s.run(4000, watch=4)
+        down = s.low
+        s.mode, s.low = "none", 1.0
+        s.run(6000, watch=4)
+        check(down > 0.45 * c0 and s.low > 0.45 * c0 and abs(s.cover() - c0) < 0.04 and s.clock.living == 0.0,
+              f"redessin: Off -> Living -> Off (Shape {shape:g}) : l'ecran ne se vide jamais et le motif d'avant revient",
+              f"couvert {c0:.3f}, minimum {down:.3f} puis {s.low:.3f}, fin {s.cover():.3f}")
+    # Rendu : reglages lus par le moteur, Off neutre, reaction du fond, instantanee ignoree par la bande
+    size = (640, 360)
+    fbo = ctx.framebuffer(color_attachments=[ctx.texture(size, 4)])
+    base = dict(gl.DEFAULT_PARAMS, bg_mode="pattern", bg_palette="labyrinthe", logo_opacity=0.0, bg_react=1.0)
+
+    quiet = {"bass": 0.0, "mid": 0.0, "high": 0.0, "rms": 0.0, "beat": 0.0, "since_beat": 9.0, "beats": 0}
+
+    def render(frames, **kw):
+        rr, p = gl.Renderer(ctx, size, None), dict(base, **kw)
+        for i in range(frames):
+            rr.draw(fbo, size, quiet, p, 0.05 * i)
+        return rr, read_target(ctx, fbo, size).astype(int)
+    _r, plain = render(40)
+    _r, tuned = render(40, bg_rd_redraw_rate=2.0, bg_rd_redraw_angle=200.0)
+    check(abs(plain - tuned).max() == 0, "redessin: Off = image identique, quels que soient Redraw rate et Redraw angle")
+    rw, _i = render(40, bg_rd_redraw="wave")
+    rl, _i = render(40, bg_rd_redraw="living")
+    check(rw._rd_redraw.pos > 0.1 and rl._rd_redraw.living == 1.0 and rw._rd_redraw.living == 0.0, "redessin: le moteur suit le mode choisi",
+          str((rw._rd_redraw.pos, rl._rd_redraw.living)))
+    rf, _i = render(40, bg_rd_redraw="wave", tempo=0.0)
+    check(rf._rd_redraw.pos == 0.0, "redessin: tempo a 0 = bande figee")
+
+
+def check_rd_redraw_pure() -> None:
+    """Redraw (#532) : horloge de la vague et du motif vivant, geometrie de la bande, (F, K) de Living (core/reaction.py)."""
+    print("Reaction-diffusion : redessin continu, logique pure (core/reaction.py)")
+    from core import reaction as rc
+    check(rc.living_feed_kill(0.0) == (0.018, 0.055) and rc.living_feed_kill(1.0) == (0.018, 0.051) and rc.living_feed_kill(2.0) == (0.018, 0.051)
+          and abs(rc.living_feed_kill(0.5)[1] - 0.053) < 1e-9, "redessin: Living suit Shape, des points qui se divisent (0) aux vers et anneaux (1)")
+    ck = rc.RedrawClock()
+    off = ck.advance(500.0, "none", 1.0, 0.0)
+    check(off == rc.Redraw() and not off.on, "redessin: Off ne demande rien (ni carte ni germes)", str(off))
+    ck = rc.RedrawClock()
+    seq = [ck.advance(10.0, "wave", 1.0, 0.0) for _ in range(120)]
+    check(all(r.on and r.wave for r in seq) and abs(seq[-1].pos - 0.5) < 1e-6 and seq[-1].turn == 0,
+          "redessin: la bande avance avec le temps simule (un passage = WAVE_TIME, soit 4 s a x1)", str(seq[-1]))
+    for _ in range(130):
+        last = ck.advance(10.0, "wave", 1.0, 0.0)
+    check(last.turn == 1 and 0.0 <= last.pos < 0.1, "redessin: le passage suivant repart du bord, avec d'autres germes", str(last))
+
+    def after(rate=1.0, kick=0.0, steps=60, dt=10.0):
+        c = rc.RedrawClock()
+        for _ in range(steps):
+            r_ = c.advance(dt, "wave", rate, kick)
+        return r_.turn + r_.pos
+    check(abs(after(rate=2.0) - 2 * after()) < 1e-6 and after(kick=1.0) > 1.5 * after() and after(kick=0.0) == after(),
+          "redessin: Redraw rate et l'enveloppe du kick pressent la bande ; sans kick, allure normale", str((after(), after(rate=2.0), after(kick=1.0))))
+    c0 = rc.RedrawClock()
+    c0.advance(10.0, "wave", 1.0, 0.0)
+    held = c0.advance(0.0, "wave", 1.0, 1.0)
+    check(held.pos == c0.pos and held.stretch == 0.0, "redessin: motif fige (aucun temps simule) = bande figee")
+    ck = rc.RedrawClock()
+    slide = [ck.advance(50.0, "living", 1.0, 0.0) for _ in range(100)]
+    lv = [r.living for r in slide]
+    check(0.0 < lv[0] < 0.2 and all(b >= a for a, b in zip(lv, lv[1:])) and lv[-1] == 1.0, "redessin: passer a Living glisse progressivement", str(lv[:4]))
+    sown = [r.sow for r in slide if r.sow[1] > r.sow[0]]
+    check(sown[0][0] == 0.0 and sown[-1][1] == 1.0 and all(a[1] == b[0] for a, b in zip(sown, sown[1:])) and slide[-1].sow == (0.0, 0.0),
+          "redessin: pendant la bascule vers Living chaque germe du semis est pose une seule fois, puis plus aucun", str(sown[:2]))
+    back = [ck.advance(50.0, "none", 1.0, 0.0) for _ in range(100)]
+    check(back[0].on and back[0].living < 1.0 and back[-1] == rc.Redraw(), "redessin: le retour a Off glisse aussi, puis plus rien n'est demande", str(back[0]))
+    ck.reset("living")
+    check(ck.living == 1.0 and ck.advance(10.0, "living", 1.0, 0.0).sow == (0.0, 0.0), "redessin: a l'activation du fond, Living est la d'emblee")
+    # geometrie : hors de l'image au debut et a la fin du passage ; chaque point est efface puis resseme, a petits et a grands pas, pour chaque symetrie
+    asp, bad = 16 / 9, []
+    pts = [((i + 0.5) / 16, (j + 0.5) / 9) for i in range(16) for j in range(9)]
+    for sym, br in (("none", 4), ("mirror_lr", 4), ("mirror_tb", 4), ("quad", 4), ("rot", 5)):
+        for angle in (0.0, 35.0, 90.0, 200.0):
+            start = rc.Redraw(wave=True, pos=0.0, angle=angle)
+            if any(rc.wave_value(start, x, y, asp, sym, br) != (0.0, 0.0) for x, y in pts):
+                bad.append((sym, angle, "deja la au depart"))
+            for adv in (10.0, 160.0, 230.0):
+                c, wiped, sowed = rc.RedrawClock(), {p: 0.0 for p in pts}, dict.fromkeys(pts, False)
+                while True:
+                    r_ = c.advance(adv, "wave", 1.0, 0.0)._replace(angle=angle)
+                    if r_.turn > 0:
+                        break
+                    for p in pts:
+                        sw, tr = rc.wave_value(r_, *p, asp, sym, br)
+                        wiped[p] += adv * sw
+                        sowed[p] = sowed[p] or (tr > 0.5 and wiped[p] > 0.0)
+                if min(wiped.values()) < 100.0 or not all(sowed.values()):
+                    bad.append((sym, angle, adv, round(min(wiped.values())), sum(sowed.values())))
+    check(not bad, "redessin: la bande balaie toute l'image et resseme derriere elle, a x1 comme a x16, avec chaque symetrie et chaque angle", str(bad[:4]))
+    a_, b_ = (rc.wave_value(rc.Redraw(wave=True, pos=0.5, angle=0.0), x, 0.37, asp, "mirror_lr") for x in (0.2, 0.8))
+    check(max(abs(p_ - q_) for p_, q_ in zip(a_, b_)) < 1e-9, "redessin: la bande est repliee par la symetrie", str((a_, b_)))
+    check(rc.redraw_seeds("living", 1.0) > rc.redraw_seeds("living", 0.0) == 0 == rc.redraw_seeds("wave", 1.0) == rc.redraw_seeds("none", 1.0),
+          "redessin: en Living un kick seme davantage, selon la reaction du fond")
 
 
 def check_reaction_pure() -> None:
@@ -25088,14 +25273,14 @@ def only_fragile(labels: list[str]) -> bool:
 SANS_GPU = "--pur" in sys.argv
 PURES = ("check_reader", "check_background_scale_pure", "check_shader_variants_pure", "check_scene_cache", "check_bench_audio", "check_multiresolution", "check_drums", "check_input_quality", "check_effets_nets", "check_analyse_processus", "check_programmes_partages", "check_features", "check_features_phone", "check_audio2wave_interne", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
          "check_params_schema", "check_uistats", "check_device_cache", "check_scenes", "check_beat_grid", "check_playback", "check_tempo", "check_remote_auth", "check_remote_fx", "check_remote_server", "check_remote_page", "check_qrcode", "check_phase", "check_symetrie_auto", "check_audio_layers_pure", "check_effets_auto", "check_routage", "check_onsets", "check_strobe_auto", "check_schedule", "check_palette",
-         "check_stage_layout", "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_gpu_load_pure", "check_gpu_card_pure", "check_lanceur_gpu", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
+         "check_stage_layout", "check_reaction_pure", "check_rd_redraw_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_calibration", "check_bench_kick", "check_capture_block", "check_drop", "check_pulse", "check_bands_pulse", "check_lead_auto", "check_ripple_downbeat", "check_rec_vertical_default", "check_highlights", "check_clips_control", "check_bestof", "check_claude_md", "check_recording", "check_recorder_audio", "check_audio_capture", "check_gpulog", "check_structure", "check_automation_plage", "check_automation_couverture", "check_masters_auto_pure", "check_icone_pure", "check_icone_appli_pure", "check_strobe_lightning_pure", "check_cycle_duree_pure", "check_cell_styles_pure", "check_melt_styles_pure", "check_bugreport", "check_groupes", "check_discret", "check_spout_pure", "check_gpu_level_pure", "check_gpu_load_pure", "check_gpu_card_pure", "check_lanceur_gpu", "check_barclock_pure", "check_curve_gestes_pure", "check_curvelib_pure", "check_curve_shapes_pure", "check_automod_pure", "check_auto_audio_loop", "check_labels_pure", "check_routage_complet_pure", "check_commandes_claude", "check_routage_automap_pure", "check_gate_levels_pure", "check_faderscale_pure", "check_ellipsize_pure", "check_xfx_pure", "check_macros_pure", "check_noise_routage_pure", "check_noise_drive_pure", "check_fond_reactions_pure", "check_automation_switches", "check_fond_damier_pure")
 
 
 SUITE = (
     "check_scene_cache", "check_shader_variants_pure", "check_shader_variants", "check_background_scale_pure", "check_background_scale",
     "check_reader", "check_programmes_partages", "check_discret", "check_menu_titres", "check_features", "check_features_phone", "check_text", "check_logo_video", "check_holo", "check_melt", "check_holo_contour", "check_holo_flux", "check_bg_stochastic", "check_bg_stochastic_tex",
-    "check_reaction_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
-    "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
+    "check_reaction_pure", "check_rd_redraw_pure", "check_plant_pure", "check_rd_fluide_pure", "check_foudre_pure", "check_foudre_styles", "check_brain_pure", "check_brain_steady", "check_brain_engine", "check_textcycle", "check_textfx", "check_stotex", "check_front_pure", "check_response", "check_holo_champ", "check_halo_types", "check_rd_mask_pure", "check_rd_dens_pure", "check_text_rank", "check_start_bat", "check_fuzz", "check_planche", "check_fuzz_reglages", "check_text_border", "check_text_ola", "check_text_fill", "check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide",
+    "check_rd_plant_atlas", "check_rd_plant", "check_rd_redraw", "check_bg_labyrinthe", "check_foudre_render", "check_cells", "check_cells_bord", "check_melt_styles", "check_noise", "check_doodles", "check_qr_projection",
     "check_icons", "check_audio2wave_interne", "check_masters", "check_portable_modules", "check_installeur_pure", "check_hue_beat", "check_core_purity", "check_engine_layer",
     "check_params_schema", "check_safeguards", "check_uistats", "check_device_cache", "check_scenes", "check_bg_video", "check_fond_saveable",
     "check_randomizer", "check_diagnostics", "check_skin", "check_scrollbar", "check_menu_style", "check_dialogs", "check_audio2wave_api",
@@ -25117,7 +25302,7 @@ ENV_AVANT = {"check_gui": {"CASUAL_MODES_PYTHON": "1"}}          # check_gui val
 # check_recording_render 197, check_rd_cover 98, check_kaleidoscope_frame 65, check_native_modes 42, check_drop_render 41, check_holo 32 ; le reste, moins de 30 chacune.
 GROUPE_PAR_DEFAUT = "reste"
 GROUPES = {
-    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_rd_plant", "check_bg_labyrinthe"),
+    "labyrinthe": ("check_reaction_sim", "check_rd_zones", "check_rd_mask", "check_rd_dens", "check_rd_symmetry", "check_rd_fluide", "check_rd_plant_atlas", "check_rd_plant", "check_rd_redraw", "check_bg_labyrinthe"),
     # ~8 min : le rendu des effets, du logo et des modes
     "moteur": ("check_text", "check_logo_video", "check_holo", "check_holo_contour", "check_melt", "check_cells", "check_cells_bord", "check_noise", "check_layers", "check_live_mode", "check_sphere_mode", "check_render"),
     # ~8 min : foudre, drop, modes dessines en GL, couches audio et routage en pixels

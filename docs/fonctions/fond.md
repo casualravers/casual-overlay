@@ -153,6 +153,20 @@ les basses).
   tailles, sauf avec la densite variable aux tailles fines (~x7,8 en 16 bits, ~x4,9 en 32 bits a 0,3) : une ligne a hauteur fixe sous le curseur le dit (« Plafonne a xN par la Density map »),
   vide sinon. La securite GPU (`step_load`, `core.safety.background_cost`) suit la grille simulee et `bg_rd_speed`. **Cout mesure** (Radeon integree, 1080p, taille 0,3, image entiere ; Duo seul
   2,8 ms) : x1 4,0 ms (6,7 avant, deja plafonne), x4 4,9, x8 6,0, x16 8,0 ; avec symetrie (32 bits) 4,8 / 6,5 / 8,7 / 13,3 ms.
+  **Redessin continu** (#532, `bg_rd_redraw` : none / wave / living, affiche « Redraw » : Off / Wave / Living ; Off par defaut = image identique bit pour bit, aucune passe de plus).
+  `core.reaction.RedrawClock` (une par `Renderer`) avance en temps SIMULE : le redessin suit Pattern speed et se fige avec le tempo. Il rend un `Redraw`, pose dans `Zone.redraw`.
+  *Wave* : une bande (`WAVE_WIDTH` 0,18 hauteur, front ondule) ou (F, K) glisse vers `WAVE_FK` traverse l'image en `WAVE_TIME` 2400 unites (4 s a x1) / `bg_rd_redraw_rate` (0,25 a 2), dans
+  le sens `bg_rd_redraw_angle` ; l'enveloppe du kick x reaction du fond la presse (`WAVE_KICK`). Derriere elle, un **semis** calcule dans `rd_zone.frag` (`sow_at`, 2e canal de la texture
+  de densite, lu par `rd_step.frag` seulement quand il sert) : mailles de `SOW_CELLS` 17 cellules affichees, 60 % semees (`SOW_SHARE`), position au hasard, autres tirages a chaque passage. Le
+  semis est en coordonnees repliees : il suit la symetrie, n'encombre pas la file des kicks et n'est pas arrete par « Only against pattern ». **Pieges mesures** : maille de 13 pleine = les
+  germes s'affament et meurent ; mailles toutes semees = des rangees visibles et des lignes qui restent des points ; germe tenu moins de ~150 unites = il meurt (la zone semee s'allonge donc
+  avec l'allure). A x16 la bande avance de presque sa largeur par image : bande et semis s'allongent de l'avancee (`stretch`), rien n'est saute.
+  *Living* : couple (F, K) `LIVING`, de (0,018 ; 0,055) a Shape 0 a (0,018 ; 0,051) a Shape 1, qui ne se stabilise jamais. La bascule glisse en `LIVING_TIME` 1500 unites et seme chaque
+  maille une fois : sans ce semis un motif installe s'eteint presque entierement. V y plafonne plus bas : `LIVING_GAIN` 1,25 a l'affichage (dans la passe d'agrandissement). Un kick y seme
+  jusqu'a `LIVING_KICK_SEEDS` 9 germes de plus, selon la reaction. **Instant colonization ignore la bande** : elle replanterait la meme tuile a chaque passage, l'inverse d'un redessin (elle
+  sert toujours aux masques et au Vide). **Mesures** (`check_rd_redraw`) : en deux passages tout l'ancien motif est efface, couverture revenue a 0,02 pres ; Living : 53 a 73 % des cellules
+  bougent (ecart de V > 0,05) en 600 unites apres 12000, couverture 0,18 a 0,20 ; bascules : jamais moins de 60 % de la couverture d'avant. Cout (Radeon integree, 1080p) : +0,4 a +1,0 ms,
+  +1,8 ms a la taille 0,3 et x16 ; compte par `BG_RD_ZONE_COST_MS`. Full Randomizer : une fois sur trois. Rate et Angle automatisables, coupes par defaut.
   **Mesures** (banc d'essai jetable, AMD Radeon integre, RG16F, 2 pas) : 0,25 ms a 768 x 432, 0,60 ms a 1280 x 720 (~0,05 / 0,12 / 0,30 ms le pas a 384 x 216 / 768 x 432 /
   1280 x 720) ; fusionner deux pas en une passe est PLUS lent (x0,8), l'arrondi stochastique ne coute rien ; laplacien en 4 lectures bilineaires x1,2 a x1,4 (#322) ; « petit motif
   ET expansion tres rapide » = motif deja forme plante dans les zones nouvelles (#321). Rendu (`scene.frag`,
@@ -212,7 +226,7 @@ les basses).
   Un masque qui bouge plus vite que le motif ne le suit pas (la zone reste vide tant qu'aucun germe n'y tombe) : `MASK_SPEED` est lent a dessein.
   **Densite variable** (issue #160 ; spec et plan : `docs/plans/2026-11-27-densite-rd-160-*.md`) : des lignes plus serrees pres d'un « aimant » (foyers) ou dans des
   zones, plusieurs densites dans la meme image (ferrofluide). **Methode** (mesure : le laplacien x `ds` donne une longueur d'onde en racine de `ds` :
-  16,1 cellules a ds 1, 11,3 a 0,5, 7,7 a 0,25) : `rd_zone.frag` ecrit en 2e sortie (`f_ds`, texture R16F `ReactionDiffusion.ds_tex`) un facteur de diffusion
+  16,1 cellules a ds 1, 11,3 a 0,5, 7,7 a 0,25) : `rd_zone.frag` ecrit en 2e sortie (`f_ds`, texture `ReactionDiffusion.ds_tex`, RG16F depuis #532 : le 2e canal porte le semis du redessin) un facteur de diffusion
   par cellule, `rd_step.frag` fait `lap *= ds` ; `ds` <= 1 (au-dela : instable, `Du` = 1 `dt` = 1), donc **plus serre** que la taille reglee, jamais plus large.
   `u_ds_on` (0 sans densite) : **aucune lecture de plus** sans densite (une premiere version, RGBA32F, coutait +1,3 ms par image pour tous les labyrinthes
   zones ; la texture a part ne coute rien hors densite). Reglages `bg_rd_dens` (none / magnet / zones), `_amount` (0..1, ds = 1 - 0,75 x intensite x d),
