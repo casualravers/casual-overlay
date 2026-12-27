@@ -1,7 +1,8 @@
 """Palette « labyrinthe » du fond genere : simulation Gray-Scott sur le GPU (textures ping-pong, `gl_shaders/rd_step.frag`).
 
 La logique pure (parametres selon la forme, grille, germes, pas par image) est dans `core/reaction.py`. Cette classe est possedee par le
-`Renderer`, qui la pilote et lie sa texture a `scene.frag`. L'etat (r = U, g = V) vit sur une grille fixe, independante de la fenetre.
+`Renderer`, qui la pilote et lie sa texture a `scene.frag`. L'etat (r = U, g = V) vit sur une grille fixe, independante de la fenetre. Depuis #407 cette grille
+est plus petite que celle qu'on affiche (`core.reaction.Plan`) : `shown` l'agrandit en bicubique, une fois par image, a la taille que `scene.frag` lisait avant.
 """
 from __future__ import annotations
 
@@ -20,6 +21,31 @@ class PlantArgs(NamedTuple):
     atlas: object
     amount: float
     offset: tuple
+
+
+# Agrandissement Catmull-Rom (9 lectures bilineaires) : passe par les valeurs de la grille, donc les seuils de couleur ne bougent pas ; un simple bilineaire montrait
+# les cellules (7 a 8 par ligne) sur le bord des formes.
+UPSCALE_FRAG = """#version 330
+uniform sampler2D u_src;
+uniform vec2 u_size;
+in vec2 v_uv;
+out vec4 o;
+void main() {
+    vec2 p = v_uv * u_size;
+    vec2 c = floor(p - 0.5) + 0.5;
+    vec2 f = p - c;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w = w1 + w2;
+    vec2 a = (c - 1.0) / u_size, b = (c + w2 / w) / u_size, d = (c + 2.0) / u_size;
+    vec2 s = (texture(u_src, vec2(a.x, a.y)).rg * w0.x + texture(u_src, vec2(b.x, a.y)).rg * w.x + texture(u_src, vec2(d.x, a.y)).rg * w3.x) * w0.y
+           + (texture(u_src, vec2(a.x, b.y)).rg * w0.x + texture(u_src, vec2(b.x, b.y)).rg * w.x + texture(u_src, vec2(d.x, b.y)).rg * w3.x) * w.y
+           + (texture(u_src, vec2(a.x, d.y)).rg * w0.x + texture(u_src, vec2(b.x, d.y)).rg * w.x + texture(u_src, vec2(d.x, d.y)).rg * w3.x) * w3.y;
+    o = vec4(s, 0.0, 1.0);
+}
+"""
 
 
 class ReactionDiffusion:
@@ -57,7 +83,10 @@ class ReactionDiffusion:
         self.tex: list = []
         self.fbo: list = []
         self.cur = 0
-        self.size: tuple[int, int] | None = None
+        self.size: tuple[int, int] | None = None          # grille simulee
+        self.full: tuple[int, int] | None = None          # grille affichee (`shown`)
+        self.plan = rc.FULL                               # calcul en cours (#407) : reduction de la grille et pas de temps
+        self.up_prog = self.up_vao = self.up_tex = self.up_fbo = None      # agrandissement, cree au premier besoin
         self.seed = 0
         self.steps = 0                                     # pas faits depuis la creation : graine du bruit de Liberte
         self._watch_t: float | None = None
@@ -72,6 +101,34 @@ class ReactionDiffusion:
     def display(self):
         """Texture a afficher : l'affichage lisse si `smooth` a deja tourne sur cette grille, sinon l'etat brut."""
         return self.disp_tex[self.disp_cur] if self._disp_ok and self.disp_tex else self.tex[self.cur]
+
+    def shown(self, smoothed: bool):
+        """Texture a lire par `scene.frag`, a la taille de la grille affichee : l'etat (ou l'affichage lisse) tel quel si le calcul se fait deja a cette taille,
+        sinon agrandi en bicubique (#407)."""
+        src = self.display if smoothed else self.texture
+        if self.size == self.full:
+            return src
+        if self.up_prog is None:
+            self.up_prog = make_program(self.ctx, (self._shader_dir / "quad.vert").read_text(encoding="utf-8"), UPSCALE_FRAG)
+            self.up_vao = self.ctx.vertex_array(self.up_prog, [(self._vbo, "2f", "in_pos")])
+        if self.up_tex is None or self.up_tex.size != self.full:
+            if self.up_tex is not None:
+                self.up_fbo.release()
+                self.up_tex.release()
+            self.up_tex = self.ctx.texture(self.full, 2, dtype="f2")
+            self.up_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self.up_tex.repeat_x = self.up_tex.repeat_y = True
+            self.up_fbo = self.ctx.framebuffer(color_attachments=[self.up_tex])
+        prev = self.ctx.fbo
+        self.up_fbo.viewport = (0, 0, *self.full)
+        self.up_fbo.use()
+        src.use(0)
+        self.up_prog["u_src"].value = 0
+        self.up_prog["u_size"].value = (float(self.size[0]), float(self.size[1]))
+        self.up_vao.render(moderngl.TRIANGLE_STRIP)
+        if prev is not None and hasattr(prev.mglo, "use"):       # premiere image, tempo a 0 : le framebuffer actif a pu etre libere entre-temps
+            prev.use()
+        return self.up_tex
 
     def smooth(self, alpha: float) -> None:
         """Un pas de lissage de l'affichage : affiche = mix(affiche, etat, alpha) (une passe a la taille de la grille, ~80 000 cellules).
@@ -149,17 +206,19 @@ class ReactionDiffusion:
             self.zone_fbo = self.ctx.framebuffer(color_attachments=[self.zone_tex, self.ds_tex])
         self.size, self.cur = size, 0
 
-    def ensure(self, scale: float, now: float | None = None) -> None:
+    def ensure(self, scale: float, now: float | None = None, plan: rc.Plan = rc.FULL) -> None:
         """Grille a la taille voulue ; une grille existante de taille differente est recopiee (bilineaire, sur le GPU : ~0,1 ms au lieu
         de ~12 ms par numpy), sans repartir de zero. Avec `now` (l'echelle est automatisee), pas plus d'un changement de taille par
-        RESIZE_MIN_S : un curseur en mouvement ne realloue pas la grille a chaque image."""
-        size = rc.grid_size(scale)
+        RESIZE_MIN_S : un curseur en mouvement ne realloue pas la grille a chaque image. `plan` (#407) : reduction de la grille simulee."""
+        size, full = rc.sim_size(scale, plan), rc.grid_size(scale)
         if size == self.size:
+            self.plan, self.full = plan, full
             return
         if self.size and now is not None and self._resize_t is not None and now - self._resize_t < rc.RESIZE_MIN_S:
             return
         self._resize_t = now
         if not self.size:
+            self.plan, self.full = plan, full
             self._alloc(size)
             self.reset(self.seed)
             return
@@ -171,6 +230,7 @@ class ReactionDiffusion:
         if not self.tex:                                  # allocation impossible : on garde l'ancienne grille
             self.fbo, self.tex, self.zone_fbo, self.zone_tex, self.ds_tex = old
             return
+        self.plan, self.full = plan, full
         src.filter = (moderngl.LINEAR, moderngl.LINEAR)
         src.repeat_x = src.repeat_y = True
         self.fbo[0].viewport = (0, 0, *size)
@@ -203,7 +263,7 @@ class ReactionDiffusion:
             dx = np.abs(xx + 0.5 - sx * w)
             dy = np.abs(yy + 0.5 - sy * h)
             dx, dy = np.minimum(dx, w - dx), np.minimum(dy, h - dy)            # grille en boucle
-            v[dx * dx + dy * dy <= rad ** 2] = 1.0
+            v[dx * dx + dy * dy <= (rad / self.plan.reduce) ** 2] = 1.0           # rayon donne en cellules affichees
         self.write(np.ones((h, w), np.float32), v)
 
     def write(self, u, v) -> None:
@@ -254,7 +314,7 @@ class ReactionDiffusion:
         sur l'etat courant, ecrite dans l'autre texture (ping-pong normal) ; les autres cellules sont recopiees telles quelles."""
         prog = self.plant_prog
         w, h = self.size
-        for name, value in (("u_state", 0), ("u_gone", 3), ("u_gone_prev", 4), ("u_atlas", 5), ("u_grid", (float(w), float(h))),
+        for name, value in (("u_state", 0), ("u_gone", 3), ("u_gone_prev", 4), ("u_atlas", 5), ("u_grid", (float(self.full[0]), float(self.full[1]))),      # la tuile mure est en cellules affichees
                             ("u_offset", (int(plant.offset[0]), int(plant.offset[1]))), ("u_amount", float(min(max(plant.amount, 0.0), 1.0))),
                             ("u_thr", float(pl.PLANT_THR)), ("u_w", int(self.dtype == "f2")), ("u_tile", int(pl.TILE)), ("u_stops", len(pl.STOPS))):
             if name in prog:
@@ -269,11 +329,13 @@ class ReactionDiffusion:
         self.plant_vao.render(moderngl.TRIANGLE_STRIP)
         self.cur = dst
 
-    def step(self, n: int, shape: float, seeds=(), zone: rc.Zone | None = None, bud: bool = False, plant: PlantArgs | None = None) -> list:
+    def step(self, n: int, shape: float, seeds=(), zone: rc.Zone | None = None, bud: bool = False, plant: PlantArgs | None = None,
+             dt: float = 1.0) -> list:
         """`n` pas Gray-Scott a la forme `shape` (axe 0..2 : points, lignes, taches). Germes : (x, y) ou (x, y, rayon), positions normalisees
         origine haut gauche, poses 4 par pas sur les pas successifs (le shader n'en prend que 4). `zone` : carte de forme qui derive et
         symetrie (None = forme uniforme). `bud` (#187) : un germe ne prend que s'il touche de la matiere (sinon il est jete). `plant` (#321) :
         plantage d'un motif forme dans les zones qui s'ouvrent (None = comme avant : aucune passe, aucune lecture de plus).
+        `dt` : duree d'un pas (`core.reaction.substeps`). Rayons des germes en cellules affichees.
         Rend les germes qui n'ont pas pu etre poses (moins de pas que de paquets de 4)."""
         if n <= 0 or not self.tex:
             return list(seeds)
@@ -324,10 +386,11 @@ class ReactionDiffusion:
         free_noise = rc.FREE_NOISE if self.dtype == "f4" else 0.0          # en 16 bits un increment de 1e-3 serait perdu
         for name, value in (("u_zoned", int(zoned)), ("u_zone", 1), ("u_ds", 2), ("u_ds_on", int(dens_on)), ("u_sym", sym), ("u_free", float(zone.free)),
                             ("u_free_noise", free_noise), ("u_bud", int(bool(bud))), ("u_bud_level", rc.BUD_LEVEL),
-                            ("u_w", int(self.dtype == "f2"))):
+                            ("u_w", int(self.dtype == "f2")), ("u_dt", float(dt)), ("u_diff", self.plan.ds(shape)), ("u_cell", 1.0 / self.plan.reduce)):
             if name in prog:
                 prog[name].value = value
-        queue = [(s[0], s[1], s[2] if len(s) > 2 else rc.SEED_RADIUS) for s in seeds]
+        cell = 1.0 / self.plan.reduce
+        queue = [(s[0], s[1], (s[2] if len(s) > 2 else rc.SEED_RADIUS) * cell) for s in seeds]
         for i in range(n):
             batch, queue = queue[:4], queue[4:]
             if "u_seeds" in prog and batch:
@@ -345,7 +408,7 @@ class ReactionDiffusion:
             self.cur = dst
         if prev is not None:                               # contexte autonome (tests) : pas de framebuffer actif a rendre
             prev.use()
-        return queue
+        return [(x, y, r / cell) for x, y, r in queue]
 
     def watch(self, now: float, zone: rc.Zone | None = None) -> bool:
         """Toutes les WATCH_S s, moyenne de V (mipmaps, niveau 1 x 1) ; motif eteint = ressemee (graine suivante, germes en orbite selon

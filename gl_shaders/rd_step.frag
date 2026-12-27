@@ -1,7 +1,8 @@
 #version 330
 
 // Un pas de reaction-diffusion Gray-Scott (palette « labyrinthe » du fond genere). Etat : r = U, g = V, grille en boucle.
-// Laplacien 3 x 3 (centre -1, voisins directs 0,2, diagonales 0,05), Du = 1, Dv = 0,5, dt = 1 (formulation de Karl Sims).
+// Laplacien 3 x 3 (centre -1, voisins directs 0,2, diagonales 0,05), Du = 1, Dv = 0,5, dt = 1 (formulation de Karl Sims). Sur une grille reduite (#407,
+// core.reaction.Plan) la diffusion est divisee par la reduction au carre et le pas de temps grandit : meme motif a l'ecran, bien moins de calcul.
 uniform sampler2D u_state;
 uniform vec2 u_texel;          // 1 / taille de la grille
 uniform vec2 u_grid;           // taille de la grille, en cellules
@@ -20,10 +21,13 @@ uniform int u_step;            // compteur de pas : le bruit de V change a chaqu
 uniform int u_w;               // 1 = l'etat stocke W = 1 - U (demi-precision RG16F, issue #225) ; 0 = U (RG32F : chemin d'origine, bit pour bit)
 uniform int u_bud;             // 1 = un germe ne prend que s'il touche de la matiere (apparitions « contre le motif », issue #187)
 uniform float u_bud_level;     // V au-dessus duquel une lecture compte comme matiere (core.reaction.BUD_LEVEL)
+uniform float u_dt = 1.0;      // duree du pas
+uniform float u_diff = 1.0;    // diffusion de la grille simulee (1 / reduction au carre)
+uniform float u_cell = 1.0;    // une cellule affichee, en cellules simulees (1 / reduction)
 
 bool touches_matter(vec2 seed, float rad) {                 // 8 lectures sur un cercle de 2 x rayon + 2 cellules autour du germe (meme decision pour tout le germe)
     vec2 c = vec2(seed.x, 1.0 - seed.y);                    // germe : origine HAUT gauche ; texture : origine bas gauche (grille en boucle : REPEAT)
-    float reach = 2.0 * rad + 2.0;
+    float reach = 2.0 * rad + 2.0 * u_cell;
     for (int k = 0; k < 8; k++) {
         float a = 0.7853982 * float(k);
         if (texture(u_state, c + vec2(cos(a), sin(a)) * reach * u_texel).g > u_bud_level) {
@@ -51,22 +55,22 @@ void main() {
                 + texture(u_state, v_uv + vec2(0.0, u_texel.y)).rg + texture(u_state, v_uv - vec2(0.0, u_texel.y)).rg);
     lap += 0.05 * (texture(u_state, v_uv + u_texel).rg + texture(u_state, v_uv - u_texel).rg
                  + texture(u_state, v_uv + vec2(u_texel.x, -u_texel.y)).rg + texture(u_state, v_uv + vec2(-u_texel.x, u_texel.y)).rg);
-    lap *= ds;                                          // densite variable (#160) : diffusion x ds <= 1 (exactement 1 sans densite : image d'origine)
+    lap *= ds * u_diff;                                     // densite variable (#160) : diffusion x ds <= 1 (exactement 1 sans densite : image d'origine)
     float u = c.r;
     float v = c.g;
     if (u_w > 0) {
         // `u` est ici W = 1 - U : W' = W + lap(W) + U V^2 - F W (meme pas, ecrit en W ; en demi-precision l'increment F x W reste representable
         // la ou le motif est vide, alors que F x (1 - U) pres de U = 1 y etait perdu et figeait le motif)
         float uvv = (1.0 - u) * v * v;
-        u += lap.r + uvv - fk.x * u;
-        v += 0.5 * lap.g + uvv - (fk.x + fk.y) * v;
+        u += u_dt * (lap.r + uvv - fk.x * u);
+        v += u_dt * (0.5 * lap.g + uvv - (fk.x + fk.y) * v);
     } else {
         float uvv = u * v * v;
-        u += 1.0 * lap.r - uvv + fk.x * (1.0 - u);
-        v += 0.5 * lap.g + uvv - (fk.x + fk.y) * v;
+        u += u_dt * (lap.r - uvv + fk.x * (1.0 - u));
+        v += u_dt * (0.5 * lap.g + uvv - (fk.x + fk.y) * v);
     }
     if (u_sym > 0 && u_free > 0.0) {                          // sans lui, un etat symetrique le resterait : motif strictement en miroir
-        v += u_free * u_free_noise * (zhash(gl_FragCoord.xy + vec2(17.0, 31.0) * float(u_step % 4096)) - 0.5);
+        v += u_free * u_free_noise * sqrt(u_dt) * (zhash(gl_FragCoord.xy + vec2(17.0, 31.0) * float(u_step % 4096)) - 0.5);
     }
     vec2 p = vec2(v_uv.x, 1.0 - v_uv.y);
     for (int i = 0; i < 4; i++) {

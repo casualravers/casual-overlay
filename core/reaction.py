@@ -13,18 +13,17 @@ from typing import NamedTuple
 # motif toujours actif apres 12000 pas). En RG16F elle semblait ne jamais se diviser : c'etait un artefact d'arrondi (voir engine/reaction.py).
 SPOTS = (0.0367, 0.0649)
 MAZE = (0.0290, 0.0570)         # (F, K) : taches soudees en lignes sinueuses (labyrinthe)
-BASE_GRID = (384, 216)          # grille de simulation a l'echelle 1 (independante de la fenetre)
-STEPS_PER_S = 600.0             # pas de simulation par seconde a vitesse 1
-MAX_STEPS = 64                  # plafond par image (au-dela, l'exces est jete : pas de retard qui s'accumule) ; 24 avant #319 (vitesse du motif)
+BASE_GRID = (384, 216)          # grille AFFICHEE a l'echelle 1 (independante de la fenetre) ; la grille simulee est plus petite, voir `Plan`
+STEPS_PER_S = 600.0             # temps simule par seconde a vitesse 1 (en pas de duree 1)
+MAX_STEPS = 110                 # plafond par image (au-dela, l'exces est jete : pas de retard qui s'accumule) : x16 avec des basses a fond
 SCALE_MIN, SCALE_MAX = 0.3, 2.0     # taille du motif (grille de 1280 x 720 a 0,3 : lignes tres fines)
-# Cellules x pas au plus par image : une grille fine (1280 x 720 = 11 fois plus de cellules qu'a l'echelle 1) ne peut pas faire autant de
-# pas par image. Mesure (Radeon integree) : 0,85 ns par cellule et par pas, soit ~4,2 ms a 5 millions ; a l'echelle 0,3 la simulation tourne
-# alors a ~5 pas par image (300 / s au lieu de 600 : le motif evolue deux fois moins vite), a l'echelle 0,5 a 10 pas (inchange).
-MAX_CELL_STEPS = 5_000_000
+# Cellules x pas au plus par image, le frein des grilles fines : ~8 ms sur la puce integree du poste de dev (0,66 ns par cellule et par pas en 32 bits, 0,3 en
+# 16 bits). Depuis #407 la grille simulee est assez petite pour que x16 tienne dedans a toutes les tailles ; seule la densite variable plafonne.
+MAX_CELL_STEPS = 12_500_000
+PASS_CELLS = 12_000             # cout fixe d'une passe, en cellules (mesure : une petite grille coute plus cher par cellule)
 # Demi-precision (#225) : l'etat en RG16F (W = 1 - U, voir engine/reaction.py) rend un pas ~2 fois moins cher aux grilles fines (mesure, Radeon
-# integree : 0,67 -> 0,36 ms a 1280 x 720, 0,30 -> 0,15 ms a 768 x 432). Le plafond monte d'autant : 10 pas par image a 1280 x 720 (le motif fin
-# retrouve sa vitesse, a cout a peu pres egal) ; HALF_STEP_COST = cout relatif d'un pas pour la securite GPU.
-MAX_CELL_STEPS_HALF = 9_500_000
+# integree : 0,67 -> 0,36 ms a 1280 x 720, 0,30 -> 0,15 ms a 768 x 432) ; HALF_STEP_COST = cout relatif d'un pas pour la securite GPU.
+MAX_CELL_STEPS_HALF = 20_000_000
 HALF_STEP_COST = 0.55
 RESIZE_MIN_S = 0.4              # echelle automatisee : au plus un changement de taille de la grille par ce delai
 SEED_COUNT = 40                 # germes de l'etat initial
@@ -84,6 +83,34 @@ def feed_kill(shape: float) -> tuple[float, float]:
     """(F, K) du modele : 0 = taches, 1 = labyrinthe, interpolation lineaire (forme bornee a 0..1)."""
     s = min(max(float(shape), 0.0), 1.0)
     return (SPOTS[0] + (MAZE[0] - SPOTS[0]) * s, SPOTS[1] + (MAZE[1] - SPOTS[1]) * s) if 0.0 < s < 1.0 else (SPOTS if s == 0.0 else MAZE)
+
+
+GAIN_SHAPE = 0.6
+
+
+class Plan(NamedTuple):
+    """Comment la simulation est calculee (#407). Diviser la diffusion par `reduce`^2 donne le meme motif avec `reduce` fois moins de cellules dans
+    chaque sens, et rend stable un pas de temps plus grand : `dt` x `ds` <= 1 (rupture mesuree a 1,1). `gain` : une grille grossiere diffuse un peu moins bien,
+    le motif sortait plus fin (points 11 %, lignes et taches 4 %) ; correction calee par balayage. Points : 1,24 rend l'ecart exact mais les etire (allongement
+    1,15, contre 1,08 sur la grille entiere) ; 1,12 les garde ronds mais 7 % trop serres ; 1,18 : ronds, 3 % de points en plus."""
+    reduce: float               # cellules affichees par cellule simulee
+    dt: float                   # duree maximale d'un pas
+    gain: tuple[float, float] = (1.0, 1.0)     # correction de la diffusion : points (forme 0), lignes et au-dela (forme >= GAIN_SHAPE)
+
+    def ds(self, shape: float) -> float:
+        """Facteur de diffusion a la forme `shape` (0..2)."""
+        k = min(max(float(shape) / GAIN_SHAPE, 0.0), 1.0)
+        return (self.gain[0] + (self.gain[1] - self.gain[0]) * k) / (self.reduce * self.reduce)
+
+
+FULL = Plan(1.0, 1.0)           # calcul d'avant #407 : grille affichee = grille simulee (reference des tests)
+PLAN = Plan(2.0, 3.0, (1.18, 1.08))           # 4 fois moins de cellules, 3 fois moins de pas : lignes de ~7,6 cellules au lieu de 16
+PLAN_DENS = Plan(2.0 ** 0.5, 1.8, (1.08, 1.03))     # densite variable (#160) : elle divise deja la diffusion par 4 au plus dense, il faut garder au moins ~5 cellules par ligne
+
+
+def plan(dens: bool) -> Plan:
+    """Le calcul a employer ; `dens` : une densite variable est choisie."""
+    return PLAN_DENS if dens else PLAN
 
 
 class Mask(NamedTuple):
@@ -348,26 +375,40 @@ def grid_size(scale: float) -> tuple[int, int]:
     return round(BASE_GRID[0] / s), round(BASE_GRID[1] / s)
 
 
-def step_load(scale: float, half: bool = False, speed: float = 1.0) -> float:
-    """Charge GPU de la simulation a 60 images/s rapportee a l'echelle 1 en RG32F (10 pas sur 384 x 216) : 1 a l'echelle 1, ~4 a 0,5, ~5 a 0,3
-    (les pas par image sont plafonnes par MAX_CELL_STEPS). `half` : etat en demi-precision, un pas compte HALF_STEP_COST et le plafond est
-    MAX_CELL_STEPS_HALF (10 pas a 0,3 : un peu plus de charge qu'en RG32F, mais le motif fin va a pleine vitesse). `speed` : vitesse effective
-    du motif (`bg_rd_speed`, seul reglage depuis #339, 1 =10 pas par image a 60 i/s) : les pas suivent la vitesse, plafonnes comme la simulation (#319)."""
+def sim_size(scale: float, plan_: Plan = FULL) -> tuple[int, int]:
+    """Taille de la grille SIMULEE : la grille affichee (`grid_size`) divisee par la reduction du calcul."""
     w, h = grid_size(scale)
-    steps = min(10.0 * max(float(speed), 0.0), max_steps(w * h, half))
-    return steps * w * h * (HALF_STEP_COST if half else 1.0) / (10.0 * BASE_GRID[0] * BASE_GRID[1])
-
-
-def speed_cap(scale: float, half: bool = False) -> float:
-    """Multiplicateur de vitesse maximal que permet la finesse du motif (au-dela, `steps_for` jette l'exces) : pas par image maximaux a 60 i/s
-    rapportes a la vitesse nominale (10 pas par image). x6 a l'echelle 1, x1 a 0,3 en demi-precision (#319)."""
-    w, h = grid_size(scale)
-    return max_steps(w * h, half) * 60.0 / STEPS_PER_S
+    return max(round(w / plan_.reduce), 1), max(round(h / plan_.reduce), 1)
 
 
 def max_steps(cells: int, half: bool = False) -> int:
-    """Pas par image au plus pour une grille de `cells` cellules (au moins 1, au plus MAX_STEPS) ; `half` : etat en demi-precision."""
+    """Pas par image au plus pour une grille simulee de `cells` cellules (au moins 1, au plus MAX_STEPS) ; `half` : etat en demi-precision."""
     return max(1, min(MAX_STEPS, (MAX_CELL_STEPS_HALF if half else MAX_CELL_STEPS) // max(int(cells), 1)))
+
+
+def substeps(dt: float, speed: float, energy: float, size: tuple[int, int], plan_: Plan, half: bool = False) -> tuple[int, float]:
+    """(nombre de pas, duree de chacun) pour cette image. `dt` = duree de l'image, deja multipliee par le master du tempo. La duree s'ajuste : le temps simule
+    est exactement celui demande, sans reste d'une image a l'autre (la vitesse ne saccade pas), sauf au-dela du plafond ou l'exces est jete."""
+    want = max(float(dt), 0.0) * STEPS_PER_S * max(float(speed), 0.0) * (1.0 + max(float(energy), 0.0))
+    if want <= 1e-9:
+        return 0, 0.0
+    n = math.ceil(want / plan_.dt - 1e-9)
+    top = max_steps(size[0] * size[1], half)
+    return (top, plan_.dt) if n > top else (n, want / n)
+
+
+def speed_cap(scale: float, plan_: Plan = PLAN, half: bool = False) -> float:
+    """Vitesse maximale obtenue a 60 images/s (au-dela, `substeps` jette l'exces) : plus de 16 partout, sauf avec la densite variable aux tailles fines (#407)."""
+    w, h = sim_size(scale, plan_)
+    return max_steps(w * h, half) * plan_.dt * 60.0 / STEPS_PER_S
+
+
+def step_load(scale: float, plan_: Plan = PLAN, half: bool = False, speed: float = 1.0) -> float:
+    """Charge GPU de la simulation a 60 images/s, rapportee a celle d'avant #407 a l'echelle 1 (10 pas en 32 bits sur 384 x 216) : suit la grille simulee, la
+    vitesse et le format, plafonnee comme la simulation."""
+    size = sim_size(scale, plan_)
+    n, _dt = substeps(1.0 / 60.0, speed, 0.0, size, plan_, half)
+    return n * (size[0] * size[1] + PASS_CELLS) * (HALF_STEP_COST if half else 1.0) / (10.0 * (BASE_GRID[0] * BASE_GRID[1] + PASS_CELLS))
 
 
 def initial_seeds(seed: int, count: int = SEED_COUNT) -> list[tuple[float, float]]:
@@ -399,15 +440,6 @@ def kick_spawns(kick_index: int, rate: float) -> bool:
 def kick_candidates(bud: bool) -> int:
     """Germes tires par kick : plus de candidats quand ils ne prennent que contre le motif."""
     return BUD_SEEDS if bud else KICK_SEEDS
-
-
-def steps_for(acc: float, dt: float, speed: float, energy: float, cells: int | None = None, half: bool = False) -> tuple[int, float]:
-    """Pas a faire pour cette image et reste de l'accumulateur. `dt` deja multiplie par le master du tempo ; `cells` = taille de la
-    grille (plafonne les pas d'une grille fine, voir MAX_CELL_STEPS ; None = plafond MAX_STEPS seul) ; `half` : etat en demi-precision
-    (plafond MAX_CELL_STEPS_HALF)."""
-    acc += max(dt, 0.0) * STEPS_PER_S * max(speed, 0.0) * (1.0 + max(energy, 0.0))
-    whole = math.floor(acc)
-    return min(whole, MAX_STEPS if cells is None else max_steps(cells, half)), acc - whole
 
 
 # Fluidite (issue #189) : l'image affichee n'est pas l'etat brut de la simulation mais une copie qui le rattrape en douceur (lissage

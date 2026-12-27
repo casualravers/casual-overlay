@@ -745,25 +745,29 @@ def check_gui() -> None:
                               for lb in ("Variety", "Void", "Spawns", "Drift", "Layer thickness", ui_name("fx.symmetry"), "Branches", "Freedom")}
             out["rd_bud_cb"] = any(w.winfo_class() == "Checkbutton" and w.cget("text") == "Only against pattern" for w in _walk(c["rd_box"]))
             # Vitesse du motif (#319) : le curseur existe, la ligne du maximum possible suit la finesse et la symetrie sans changer de largeur
-            notes = [w for w in _walk(c["rd_box"]) if w.winfo_class() == "Label" and str(w.cget("text")).startswith("Max possible")]
+            notes = [w for w in _walk(c["rd_box"]) if w is c["rd_speed_note"]]
             if notes:
                 c["synced"]["bg_rd_scale"].set(1.0)
                 c["synced"]["bg_rd_speed"].set(1.0)
                 c["synced"]["bg_rd_sym"].set("none")
                 root.update_idletasks()
                 t_none, w_none = str(notes[0].cget("text")), notes[0].winfo_reqwidth()
+                c["synced"]["bg_rd_scale"].set(0.3)
+                c["synced"]["bg_rd_speed"].set(16.0)
                 c["synced"]["bg_rd_sym"].set("quad")
                 root.update_idletasks()
-                t_quad, w_quad = str(notes[0].cget("text")), notes[0].winfo_reqwidth()
-                c["synced"]["bg_rd_speed"].set(8.0)
+                t_fast = str(notes[0].cget("text"))
+                c["synced"]["bg_rd_dens"].set("magnet")
                 root.update_idletasks()
                 t_cap, w_cap = str(notes[0].cget("text")), notes[0].winfo_reqwidth()
+                c["synced"]["bg_rd_dens"].set("none")
                 c["synced"]["bg_rd_speed"].set(1.0)
                 c["synced"]["bg_rd_sym"].set("none")
                 c["synced"]["bg_rd_scale"].set(1.5)
                 root.update_idletasks()
-                out["rd_speed_note"] = (len(notes), t_none, t_quad, t_cap, w_none == w_quad == w_cap,
-                                        bool(gg.row_of_label(c["rd_box"], "Pattern speed", panels=False)), params["bg_rd_speed"])
+                slow = [x for w in gg.row_of_label(c["pattern_box"], "Vitesse", panels=False) for x in gg.leaves(w) if x.winfo_class() == "Scale"]
+                out["rd_speed_note"] = (len(notes), t_none, t_fast, t_cap, w_none == w_cap,
+                                        bool(gg.row_of_label(c["rd_box"], "Pattern speed", panels=False)), params["bg_rd_speed"], [str(w.cget("state")) for w in slow])
             # Colonisation instantanee (#321) : curseur a 0 par defaut, ligne d'avancement a largeur fixe sous lui
             c["synced"]["bg_rd_instant"].set(0.6)
             root.update_idletasks()
@@ -2205,9 +2209,9 @@ def check_gui() -> None:
     check(out.get("rd_shown") == {"classic": False, "duo": False, "test": False, "stochastique": False, "labyrinthe": True},
           "palette labyrinthe: ses reglages ne s'affichent que pour elle", str(out.get("rd_shown")))
     gl_ = gp.get("labyrinthe", {})
-    check(all(gl_.get(lb) == on for lb in (ui_name("fx.hue"), "Vitesse", "Reaction a l'audio"))
-          and all(gl_.get(lb) == off for lb in ("Colors 1 / 2", "Gradient angle", "Tile size", "Checker contrast", "Checker rate")),
-          "palette labyrinthe: teinte, vitesse et reaction actives, couleurs du duo, angle et damier grises", str(gl_))
+    check(all(gl_.get(lb) == on for lb in (ui_name("fx.hue"), "Reaction a l'audio"))
+          and all(gl_.get(lb) == off for lb in ("Vitesse", "Colors 1 / 2", "Gradient angle", "Tile size", "Checker contrast", "Checker rate")),
+          "palette labyrinthe: teinte et reaction actives, vitesse des degrades (#407), couleurs du duo, angle et damier grises", str(gl_))
     n_tip, n_shown, _unused, n_ctrl = out.get("rd_tips", (0, 0, [], 0))
     check(n_tip >= 9 and n_shown == n_tip, "palette labyrinthe: chaque ligne a une info-bulle qui s'affiche au survol du libelle", str(out.get("rd_tips")))
     check(n_ctrl >= 9, "palette labyrinthe: les curseurs et choix portent aussi l'info-bulle (survol du controle)", str(out.get("rd_tips")))
@@ -2218,9 +2222,8 @@ def check_gui() -> None:
           "curseur et choix ecrivent les reglages",
           str((out.get("rd_rows"), out.get("rd_mix_written"), out.get("rd_sym_written"), out.get("rd_bud_cb"))))
     sp = out.get("rd_speed_note") or (0, "", "", "", False, False, None)
-    check(sp[0] == 1 and sp[5] is True and "x6.4" in sp[1] and "plafonne" not in sp[1] and "x6.0" in sp[2] and "plafonne" in sp[3] and sp[4] is True and sp[6] == 1.0,
-          "palette labyrinthe: « Vitesse du motif » (#319) : la ligne du maximum possible suit la symetrie (x6,4 en demi-precision, x6,0 sinon), "
-          "dit « plafonne » au-dela, et garde la meme largeur", str(sp))
+    check(sp[0] == 1 and sp[5] is True and sp[1] == "" and sp[2] == "" and sp[3].startswith("Plafonne a x") and sp[4] is True and sp[6] == 1.0 and len(sp[7]) >= 1 and set(sp[7]) == {"disabled"},
+          "palette labyrinthe: Pattern speed (#407) : aucun plafond a la taille la plus fine a x16, meme avec une symetrie ; seule la densite variable en met un, dit sans rien decaler", str(sp))
     ri = out.get("rd_instant") or (False, None, 0)
     check(ri[0] is True and abs(float(ri[1]) - 0.6) < 1e-9 and ri[2] == 2 and gl.DEFAULT_PARAMS["bg_rd_instant"] == 0.0,
           "palette labyrinthe: « Colonisation instantanee » (#321) : le curseur ecrit le reglage (0 par defaut) et la ligne d'avancement a largeur fixe existe", str(ri))
@@ -20031,6 +20034,52 @@ def check_reaction_sim() -> None:
     thin.step(3, 0.6)
     check(thin.size == (1280, 720) and thin.read_v().shape == (720, 1280) and 0.0 < float(thin.read_v().mean()) < 0.6,
           "echelle 0,3 : grille 1280 x 720, simulation vivante", str((thin.size, float(thin.read_v().mean()))))
+    # Grille reduite et grands pas (#407) : meme motif qu'avec la grille entiere, a temps simule egal
+    def reduced(shape, sim_time, plan_, half, scale=1.0, dt=None):
+        r_ = ReactionDiffusion(ctx, vbo, SHADER_DIR)
+        r_.half = half
+        r_.ensure(scale, plan=plan_)
+        r_.reset(0)
+        n_ = round(sim_time / (dt or plan_.dt))
+        for _ in range(n_ // 20):
+            r_.step(20, shape, dt=dt or plan_.dt)
+        return r_
+
+    def look(v):                                     # (part couverte, longueur d'onde en hauteurs d'image, damier)
+        f = np.abs(np.fft.fft2(v - v.mean())) ** 2
+        ky, kx = np.meshgrid(np.fft.fftfreq(v.shape[0]) * v.shape[0], np.fft.fftfreq(v.shape[1]) * v.shape[1] * 9 / 16, indexing="ij")
+        k = np.hypot(kx, ky)
+        saw = np.abs((v * (1 - 2 * (np.indices(v.shape).sum(0) % 2))).mean())
+        return float((v > 0.25).mean()), 1.0 / float((f * k).sum() / f.sum()), float(saw)
+    for name, shape in (("points", 0.0), ("lignes", 1.0), ("taches", 2.0)):
+        c0, w0, _s0 = look(reduced(shape, 6000, rc.FULL, False).read_v())
+        for plan_, label in ((rc.PLAN, "reduite"), (rc.PLAN_DENS, "densite")):
+            for half in (True, False):
+                r_ = reduced(shape, 6000, plan_, half)
+                seen = np.frombuffer(r_.shown(False).read(), dtype=np.float16 if r_.shown(False).dtype == "f2" else np.float32).reshape(r_.full[1], r_.full[0], 2)[:, :, 1].astype(np.float32)
+                c1, w1, s1_ = look(seen)
+                check(abs(c1 - c0) <= 0.03 and abs(w1 / w0 - 1.0) <= 0.05 and s1_ < 0.002 and r_.full == (384, 216),
+                      f"grille {label} ({name}, {'16' if half else '32'} bits): meme part couverte et meme taille de lignes que la grille entiere",
+                      f"couvert {c0:.3f} -> {c1:.3f}, lignes {w0:.4f} -> {w1:.4f}, damier {s1_:.4f}")
+    lively = {}
+    for shape in (0.0, 0.6, 1.0):
+        r_ = reduced(shape, 12000, rc.PLAN, True)
+        m0 = r_.read_v() > 0.25
+        for _ in range(34):
+            r_.step(20, shape, dt=3.0)
+        lively[shape] = int(((r_.read_v() > 0.25) != m0).sum())
+    check(all(n_ > 40 for n_ in lively.values()), "grille reduite en 16 bits: le motif se reorganise encore apres 12000 unites de temps (il ne se fige pas)", str(lively))
+    slow, fast = reduced(1.0, 3000, rc.PLAN, True, dt=1.0), reduced(1.0, 3000, rc.PLAN, True)
+    ca, cb = look(slow.read_v())[0], look(fast.read_v())[0]
+    check(abs(ca - cb) < 0.03, "grille reduite: meme evolution a petits ou a grands pas de temps", f"{ca:.3f} / {cb:.3f}")
+    one = ReactionDiffusion(ctx, vbo, SHADER_DIR)
+    one.ensure(1.0, plan=rc.PLAN)
+    one.write(np.ones((108, 192), np.float32), np.zeros((108, 192), np.float32))
+    one.step(1, 0.6, [(0.25, 0.5)], dt=3.0)
+    for _ in range(5):
+        one.step(20, 0.6, dt=3.0)
+    v = one.read_v()
+    check(v[50:58, 44:52].max() > 0.25 and v[:, 100:].max() < 0.05, "grille reduite: un germe de kick prend et grandit, au bon endroit", f"{v[50:58, 44:52].max():.2f}")
     dead = sim(0.6, 200)
     dead.write(np.ones((216, 384), np.float32), np.zeros((216, 384), np.float32))
     first, second = dead.watch(10.0), dead.watch(12.1)
@@ -20706,10 +20755,11 @@ def check_bg_labyrinthe() -> None:
     quad_r, _iq = run(frames=2, bg_rd_sym="quad")
     check(rh.rd.dtype == "f2" and quad_r.rd.dtype == "f4", "labyrinthe: etat en RG16F sans symetrie, en RG32F avec une symetrie",
           f"{rh.rd.dtype} / {quad_r.rd.dtype}")
+    run(rr=rh, frames=12, bg_rd_scale=0.3)          # la grille ne change de taille qu'une fois par RESIZE_MIN_S
     st0 = rh.rd.steps
     run(rr=rh, frames=1, bg_rd_scale=0.3)
-    check(rh.rd.steps - st0 >= 10 or rh.rd.size[0] * rh.rd.size[1] > 0 and rh.rd.steps - st0 >= 5,
-          "labyrinthe: grille fine en demi-precision, au moins 5 pas par image", str(rh.rd.steps - st0))
+    check(rh.rd.steps - st0 == 10 and rh.rd.size == (640, 360) and rh.rd.full == (1280, 720),
+          "labyrinthe: motif le plus fin (#407), une image de 0,05 s a x1 = 10 pas de duree 3 sur la grille reduite, agrandie a l'affichage", str((rh.rd.steps - st0, rh.rd.size, rh.rd.full)))
     rt, t1 = run(tempo=0.0)
     _rt, t2 = run(rr=rt, frames=20, tempo=0.0)
     check(abs(t2 - t1).max() == 0 and abs(run(rr=r1, frames=20)[1] - a).mean() > 1,
@@ -20802,7 +20852,8 @@ def check_bg_labyrinthe() -> None:
     from engine.reaction import ReactionDiffusion
     from engine.render import SHADER_DIR
     fresh = ReactionDiffusion(ctx, ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes()), SHADER_DIR)
-    fresh.ensure(1.0)
+    fresh.half = True
+    fresh.ensure(1.0, plan=rs.rd.plan)
     fresh.reset(rs.rd.seed)
     check(np.array_equal(rs.rd.read_v(), fresh.read_v()), "labyrinthe: revenir a la palette repart d'un etat seme propre")
     rw, _ = run(frames=20, tempo=0.0)
@@ -21875,32 +21926,35 @@ def check_reaction_pure() -> None:
           "grille: fixe, independante de la fenetre, bornee")
     check(rc.grid_size(0.3) == (1280, 720) and rc.grid_size(0.1) == (1280, 720) and rc.SCALE_MIN == 0.3,
           "grille: l'echelle descend jusqu'a 0,3 (1280 x 720), bornee")
-    n_fine, _ = rc.steps_for(0.0, 0.1, 4.0, 1.0, 1280 * 720)
-    n_mid, _ = rc.steps_for(0.0, 0.1, 4.0, 1.0, 768 * 432)
-    n_base, _ = rc.steps_for(0.0, 0.1, 4.0, 1.0, 384 * 216)
-    check(n_fine == 5 and n_mid == 15 and n_base == 60 and rc.max_steps(10 ** 9) == 1,
-          "pas par image: une grille fine en fait moins (cellules x pas plafonnes), jamais moins de 1", str((n_fine, n_mid, n_base)))
-    check(rc.step_load(1.0) == 1.0 and 3.5 < rc.step_load(0.5) < 4.5 and rc.step_load(0.3) > rc.step_load(0.5) > rc.step_load(1.0)
-          and rc.step_load(0.3) < 6.0, "charge de la simulation: 1 a l'echelle 1, croit en dessous, plafonnee par les pas",
-          str((rc.step_load(1.0), rc.step_load(0.5), rc.step_load(0.3))))
+    # Meme vitesse a toutes les tailles (#407) : grille reduite, diffusion et pas de temps en rapport
+    scales, speeds = (0.3, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0), (0.25, 1.0, 2.5, 8.0, 16.0)
+    pl_, pd = rc.PLAN, rc.PLAN_DENS
+    check(pl_.reduce == 2.0 and pl_.dt == 3.0 and rc.plan(False) == pl_ and rc.plan(True) == pd and 1.0 < pd.reduce < pl_.reduce
+          and all(1.0 <= q.ds(s) * q.reduce ** 2 < 1.3 and q.dt * q.ds(s) <= 1.0 for q in (pl_, pd) for s in (0.0, 0.3, 0.6, 1.0, 2.0)) and rc.FULL.ds(0.4) == 1.0 == rc.FULL.dt,
+          "plan de calcul: diffusion ~ 1 / reduction au carre (meme motif a l'ecran), pas de temps x diffusion <= 1 (stable)", str((pl_, pd)))
+    check(rc.sim_size(0.3, pl_) == (640, 360) and rc.sim_size(1.0, pl_) == (192, 108) and rc.sim_size(0.3, rc.FULL) == rc.grid_size(0.3),
+          "plan de calcul: grille simulee deux fois plus petite que la grille affichee")
+    got = {(s, v, h): rc.substeps(1 / 60, v, 0.0, rc.sim_size(s, pl_), pl_, h) for s in scales for v in speeds for h in (True, False)}
+    check(all(abs(n * d - 10.0 * v) < 1e-9 and 0.0 < d <= pl_.dt + 1e-9 for (s, v, h), (n, d) in got.items()),
+          "vitesse du motif: le temps simule est exactement celui demande, de x0,25 a x16, a toutes les tailles, avec ou sans symetrie",
+          str([k for k, (n, d) in got.items() if abs(n * d - 10.0 * k[1]) > 1e-9][:4]))
+    check(rc.substeps(0.0, 4.0, 1.0, (640, 360), pl_) == (0, 0.0) and rc.substeps(0.1, 0.0, 1.0, (640, 360), pl_) == (0, 0.0)
+          and rc.substeps(1 / 60, 1.0, 0.0, (640, 360), pl_)[0] == 4, "pas par image: tempo ou vitesse a 0 = fige ; quatre pas par image a x1")
+    n, d = rc.substeps(5.0, 16.0, 1.0, (640, 360), pl_, True)
+    check(n == rc.max_steps(640 * 360, True) and d == pl_.dt and n * 640 * 360 <= rc.MAX_CELL_STEPS_HALF and rc.max_steps(10 ** 9) == 1,
+          "pas par image: plafonnes apres un long arret, l'exces est jete", str((n, d)))
+    check(all(rc.speed_cap(s, pl_, h) >= 16.0 for s in scales for h in (True, False)) and all(rc.speed_cap(s, pd, h) >= 4.0 for s in scales for h in (True, False)),
+          "vitesse du motif: x16 possible partout ; avec une densite variable, au moins x4", str({(s, h): round(rc.speed_cap(s, pd, h), 1) for s in (0.3, 0.5) for h in (True, False)}))
+    load = {(s, v): rc.step_load(s, pl_, True, v) for s in (0.3, 1.0) for v in (1.0, 16.0)}
+    check(load[0.3, 1.0] > load[1.0, 1.0] > 0.0 and load[0.3, 16.0] > 8 * load[0.3, 1.0] and rc.step_load(0.3, pl_, False, 4.0) > rc.step_load(0.3, pl_, True, 4.0)
+          and rc.step_load(0.3, pd, True, 16.0) == rc.step_load(0.3, pd, True, 60.0),
+          "charge de la simulation: suit la grille, la vitesse et le format, plafonnee comme elle", str(load))
     s1 = rc.initial_seeds(1)
     check(s1 == rc.initial_seeds(1) and s1 != rc.initial_seeds(2) and len(s1) == 40 and all(0 <= x < 1 and 0 <= y < 1 for x, y in s1),
           "germes initiaux: 40, deterministes, dans le cadre")
     k5 = rc.kick_seeds(5)
     check(len(k5) == 3 and k5 == rc.kick_seeds(5) and k5 != rc.kick_seeds(6) and all(0 <= x < 1 and 0 <= y < 1 for x, y in k5),
           "germes du kick: 3, deterministes, differents d'un kick a l'autre")
-    # Demi-precision (#225) : le pas est ~2 fois moins cher aux grilles fines, le plafond de pas monte (le motif fin retrouve sa vitesse)
-    h_fine = rc.steps_for(0.0, 0.1, 4.0, 1.0, 1280 * 720, half=True)[0]
-    h_mid = rc.steps_for(0.0, 0.1, 4.0, 1.0, 768 * 432, half=True)[0]
-    check(h_fine == 10 and h_mid == 28 and rc.steps_for(0.0, 0.1, 4.0, 1.0, 1280 * 720)[0] == 5 and rc.max_steps(10 ** 9, True) == 1,
-          "demi-precision: 10 pas par image a l'echelle 0,3 (5 en RG32F), 28 a 0,5, jamais moins de 1", str((h_fine, h_mid)))
-    check(rc.steps_for(0.0, 1 / 60, 1.0, 0.0, 384 * 216, half=True)[0] == 10 and rc.steps_for(0.0, 1 / 60, 1.0, 0.0, half=True)[0] == 10,
-          "demi-precision: 10 pas par image a 60 images/s, quelle que soit la grille moyenne")
-    full = {s: rc.step_load(s) for s in (1.0, 0.5, 0.3)}
-    half_ = {s: rc.step_load(s, half=True) for s in (1.0, 0.5, 0.3)}
-    check(full[1.0] == 1.0 and half_[1.0] < full[1.0] and half_[0.5] < 0.6 * full[0.5] and half_[0.3] > half_[0.5] > half_[1.0]
-          and abs(half_[0.3] / full[0.3] - 1.1) < 0.1,
-          "demi-precision: la charge estimee (securite GPU) baisse de moitie a 0,5, et monte un peu a 0,3 (10 pas au lieu de 5)", str((full, half_)))
     check(0.4 < rc.HALF_STEP_COST < 0.7 and rc.MAX_CELL_STEPS_HALF > rc.MAX_CELL_STEPS, "demi-precision: constantes (cout relatif d'un pas, plafond)")
     # Apparitions (#187) : part des kicks qui sement, et nombre de candidats quand ils ne prennent que contre le motif
     ks = range(200)
@@ -21913,25 +21967,6 @@ def check_reaction_pure() -> None:
           "apparitions: valeur hors plage bornee, NaN = 100 %")
     check(rc.kick_candidates(False) == rc.KICK_SEEDS == 3 and rc.kick_candidates(True) == rc.BUD_SEEDS == 4 and 0.0 < rc.BUD_LEVEL < 0.2,
           "apparitions: contre le motif = 4 candidats par kick au lieu de 3 (une partie tombe dans le vide)")
-    n, acc = rc.steps_for(0.0, 1 / 60, 1.0, 0.0)
-    check(n == 10 and abs(acc) < 1e-9 and rc.steps_for(0.5, 0.0, 1.0, 0.0) == (0, 0.5) and rc.steps_for(0.0, 1.0, 0.0, 1.0)[0] == 0,
-          "pas par image: 600 par seconde, reste garde, vitesse 0 = fige", str((n, acc)))
-    n, acc = rc.steps_for(0.0, 0.1, 4.0, 1.0)
-    check(n == 64 and rc.MAX_STEPS == 64 and 0 <= acc < 1, "pas par image: plafonnes a 64 (#319), l'exces est jete", str((n, acc)))
-    # Vitesse du motif (#319, #339 : bg_rd_speed seul) : le plafond de cellules reste le seul frein des grilles fines
-    check(rc.steps_for(0.0, 1 / 60, 4.0, 0.0, 384 * 216)[0] == 40 and rc.steps_for(0.0, 1 / 60, 6.0, 0.0, 384 * 216)[0] == 60
-          and rc.steps_for(0.0, 1 / 60, 6.0, 0.0, 384 * 216, half=True)[0] == 60 and rc.steps_for(0.0, 1 / 60, 8.0, 0.0, 384 * 216, half=True)[0] == 64,
-          "vitesse du motif: 40 pas a x4, plafonnee a 60 en RG32F (budget de cellules) et a 64 en demi-precision", "")
-    check(abs(rc.speed_cap(1.0, half=False) - 6.0) < 1e-9 and abs(rc.speed_cap(1.0, half=True) - 6.4) < 1e-9
-          and abs(rc.speed_cap(0.3, half=True) - 1.0) < 1e-9 and abs(rc.speed_cap(0.3, half=False) - 0.5) < 1e-9
-          and rc.speed_cap(0.5, True) > rc.speed_cap(0.3, True),
-          "vitesse du motif: multiplicateur maximal permis par la finesse (x6 a l'echelle 1, x1 a 0,3 en demi-precision)",
-          str((rc.speed_cap(1.0), rc.speed_cap(1.0, True), rc.speed_cap(0.3, True), rc.speed_cap(0.3))))
-    check(rc.step_load(1.0, speed=1.0) == rc.step_load(1.0) and abs(rc.step_load(1.0, speed=3.0) - 3.0) < 1e-9
-          and abs(rc.step_load(1.0, speed=0.5) - 0.5) < 1e-9 and abs(rc.step_load(1.0, speed=100.0) - 6.0) < 1e-9
-          and rc.step_load(0.3, half=True, speed=5.0) == rc.step_load(0.3, half=True),
-          "vitesse du motif: la charge estimee suit les pas reels (x3 a vitesse 3), plafonnee comme la simulation",
-          str((rc.step_load(1.0, speed=3.0), rc.step_load(1.0, speed=100.0))))
     check(rc.shape_feed_kill(0) == rc.SPOTS and rc.shape_feed_kill(1) == rc.MAZE and rc.shape_feed_kill(2) == rc.BLOB
           and rc.shape_feed_kill(5) == rc.BLOB and rc.shape_feed_kill(-1) == rc.SPOTS
           and all(rc.shape_feed_kill(s) == rc.feed_kill(s) for s in (0.0, 0.25, 0.6, 1.0)),
@@ -24257,13 +24292,13 @@ def check_safeguards() -> None:
           and sf.background_cost(dict(bg_mode="live", bg_palette="labyrinthe"), full) == 0.0,
           "securite GPU: cout du fond labyrinthe compte, nul hors du fond genere")
     # Vitesse du motif (#319) : la securite GPU compte les pas reels (bg_speed x bg_rd_speed), plus 10 pas fixes
-    lab = dict(bg_mode="pattern", bg_palette="labyrinthe")
+    lab = dict(bg_mode="pattern", bg_palette="labyrinthe", bg_rd_scale=0.3)
     spd = gl.params_schema.BY_KEY["bg_rd_speed"]
     check(sf.background_cost(dict(lab, bg_rd_speed=4.0), full) > 2.0 * sf.background_cost(lab, full)
           and sf.background_cost(dict(lab, bg_rd_speed=0.25), full) < sf.background_cost(lab, full)
           and abs(sf.background_cost(dict(lab, bg_speed=2.0, bg_rd_speed=2.0), full) - sf.background_cost(dict(lab, bg_rd_speed=2.0), full)) < 1e-9
           and abs(sf.background_cost(dict(lab, bg_speed=0.0), full) - sf.background_cost(lab, full)) < 1e-9
-          and sf.background_cost(dict(lab, bg_rd_speed=8.0), full) <= sf.background_cost(dict(lab, bg_rd_speed=50.0), full) + 1e-9,
+          and sf.background_cost(dict(lab, bg_rd_speed=16.0), full) <= sf.background_cost(dict(lab, bg_rd_speed=50.0), full) + 1e-9,
           "securite GPU: la vitesse du motif compte (x4 = plus du double), la Vitesse du fond n'y entre plus (un seul reglage, #339), le cout est plafonne comme la simulation")
     # #339 : un seul reglage de vitesse pour le motif. Une scene d'avant (sans bg_rd_speed) garde la vitesse qu'elle avait : celle de bg_speed
     old_lab = gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.5})
@@ -24273,10 +24308,10 @@ def check_safeguards() -> None:
     check(gl.coerce_params({"bg_palette": "labyrinthe", "bg_speed": 0.5, "bg_rd_speed": 2.0})["bg_rd_speed"] == 2.0
           and gl.coerce_params({"bg_palette": "duo", "bg_speed": 0.5})["bg_rd_speed"] == 1.0 and gl.coerce_params({"bg_speed": 0.5})["bg_rd_speed"] == 1.0,
           "vitesse du motif (#339): un reglage deja present est respecte ; hors labyrinthe, rien n'est converti")
-    check(spd.default == 1.0 and spd.lo == 0.25 and spd.hi == 8.0 and spd.scope == "bg"
-          and gl.coerce_params({"bg_rd_speed": 99.0})["bg_rd_speed"] == 8.0 and gl.coerce_params({"bg_rd_speed": -1.0})["bg_rd_speed"] == 0.25
+    check(spd.default == 1.0 and spd.lo == 0.25 and spd.hi == 16.0 and spd.scope == "bg"
+          and gl.coerce_params({"bg_rd_speed": 99.0})["bg_rd_speed"] == 16.0 and gl.coerce_params({"bg_rd_speed": -1.0})["bg_rd_speed"] == 0.25
           and gl.DEFAULT_PARAMS["bg_rd_speed"] == 1.0,
-          "vitesse du motif (#319): reglage du fond, defaut 1, borne 0,25 a 8")
+          "vitesse du motif (#319): reglage du fond, defaut 1, borne 0,25 a 16 (#407)")
     lab0, lab1 = dict(bg_mode="pattern", bg_palette="labyrinthe", bg_rd_mix=0.0), dict(bg_mode="pattern", bg_palette="labyrinthe", bg_rd_mix=0.6)
     small = (640, 360)
     check(abs(sf.background_cost(lab1, small) - sf.background_cost(lab0, small) - sf.BG_RD_ZONE_COST_MS) < 1e-9 and sf.BG_RD_ZONE_COST_MS > 0

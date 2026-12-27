@@ -129,22 +129,30 @@ les basses).
 - **Palette `labyrinthe`** (reaction-diffusion, motif de Turing ; spec et plan : `docs/plans/2026-10-27-fond-labyrinthe-*.md`) : taches qui se
   repoussent (jamais collees) et se soudent en lignes sinueuses, en trois couches colorees decalees (le look du pull montre par l'utilisateur).
   **Simulation Gray-Scott sur le GPU** : `engine/reaction.py` (`ReactionDiffusion`, possedee par le `Renderer`, creee au premier besoin) +
-  `gl_shaders/rd_step.frag` (laplacien 3 x 3, Du 1, Dv 0,5, dt 1) ; logique pure dans `core/reaction.py` (`feed_kill`, `grid_size`, germes,
-  `steps_for`). Etat **RG32F** (repli RG16F) en ping-pong sur une **grille fixe** de 384 x 216 (/ `bg_rd_scale`), bords en boucle, independante de la
+  `gl_shaders/rd_step.frag` (laplacien 3 x 3, Du 1, Dv 0,5, dt 1) ; logique pure dans `core/reaction.py` (`feed_kill`, `grid_size`, `Plan`, `substeps`,
+  germes). Etat **RG32F** (repli RG16F) en ping-pong sur une **grille affichee fixe** de 384 x 216 (/ `bg_rd_scale` ; la grille simulee est plus petite, voir « Grille reduite »), bords en boucle, independante de la
   fenetre ; changer d'echelle recopie l'etat (bilineaire, numpy). **Piege du demi-flottant** : en RG16F un increment `F x (1 - U)` plus petit que le
   demi-ulp pres de 1 est perdu, et le motif se figeait en un point fixe d'arrondi apres ~15 s (vu en revue, test « se reorganise encore apres
   10000 pas ») ; il faussait aussi le reglage des taches. `bg_rd_shape` interpole (F, K) de **taches (0,0367 ; 0,0649)** a **labyrinthe
   (0,0290 ; 0,0570)** (valeurs classiques ; en RG32F : 238 taches regulieres, aucun contact, motif toujours actif). Etat initial : 40 germes (graine fixe), refait a chaque activation de la palette et a chaque nouveau
-  Renderer (ouverture de la projection). Garde-fou : toutes les 2 s, moyenne de V (mipmaps 1 x 1) ; motif eteint = ressemee. Pas par image :
-  600 / s x `bg_rd_speed` (#339) x (1 + basses), plafond 64 (exces jete ; 24 avant #319), `dt` deja multiplie par le tempo (tempo 0 = fige).
-  **Vitesse du motif** (issue #319 ; spec : `docs/plans/2026-12-08-rd-vitesse-319.md`) : `bg_rd_speed` (0,25 a 8, defaut 1, portee `bg`) est le **seul** reglage de vitesse
+  Renderer (ouverture de la projection). Garde-fou : toutes les 2 s, moyenne de V (mipmaps 1 x 1) ; motif eteint = ressemee. Temps simule :
+  600 / s x `bg_rd_speed` (#339) x (1 + basses), `dt` deja multiplie par le tempo (tempo 0 = fige).
+  **Vitesse du motif** (issue #319 ; spec : `docs/plans/2026-12-08-rd-vitesse-319.md`) : `bg_rd_speed` (0,25 a 16 depuis #407, 8 avant ; defaut 1, portee `bg`) est le **seul** reglage de vitesse
   du motif du labyrinthe (#339 : avant, il multipliait la Vitesse du fond `bg_speed`, qui reste celle du defilement des degrades ; le moteur, la securite GPU et la ligne
   du maximum possible ne lisent plus que `bg_rd_speed`). **Migration** : `coerce_params` convertit une scene ou un preset d'avant (palette labyrinthe, `bg_speed`
-  present, pas de `bg_rd_speed`) en posant `bg_rd_speed = bg_speed` (ramene a 0,25..8), la vitesse du motif ne change pas ; un `bg_rd_speed` deja present est
-  respecte (les scenes sauvees entre #319 et #339 avec `bg_speed` different de 1 vont a `bg_rd_speed` seul : non converties, cas rare). Curseur « Vitesse du motif » sous « Taille du motif ». Le frein reel d'une grille fine est le budget de cellules x pas
-  (`max_steps`) : `core.reaction.speed_cap(scale, half)` = multiplicateur maximal permis (x6 a l'echelle 1, x6,4 en demi-precision, x1 a 0,3 en demi-precision), affiche
-  sous le curseur (« Max possible a cette finesse : x6.4 », « (plafonne) » au-dela, largeur fixe). `step_load(scale, half, speed)` suit les pas reels : la securite GPU
-  (`core.safety.background_cost`) compte `bg_rd_speed` (avant, 10 pas fixes). Scenes avec `bg_speed` > 2,4 : un peu plus vite qu'avant (plafond 24 -> 64).
+  present, pas de `bg_rd_speed`) en posant `bg_rd_speed = bg_speed` (ramene a la plage), la vitesse du motif ne change pas ; un `bg_rd_speed` deja present est
+  respecte (les scenes sauvees entre #319 et #339 avec `bg_speed` different de 1 vont a `bg_rd_speed` seul : non converties, cas rare). Curseur « Vitesse du motif » sous « Taille du motif ». La ligne « Vitesse » du fond est grisee pour Coral (comme pour la mire) : elle n'y fait que defiler les degrades.
+  **Grille reduite** (#407 : la vitesse ne depend plus de la taille du motif ; avant, x6 au plus a l'echelle 1 et x1 a 0,3) : `core.reaction.Plan` (`reduce`, `dt`, `gain`).
+  Diviser la diffusion par `reduce`^2 donne le meme motif avec `reduce` fois moins de cellules dans chaque sens, et rend stable un pas de temps plus grand
+  (`dt` x `ds` <= 1 ; rupture mesuree a 1,1). `PLAN` : grille / 2, pas de duree 3, soit ~12 fois moins de calcul ; `PLAN_DENS` (racine de 2, 1,8) quand une densite variable est
+  choisie, car elle divise deja la diffusion par 4 au plus dense. `gain` corrige le motif, qui sort un peu trop fin sur une grille grossiere (depend de la forme, cale par balayage).
+  `substeps` rend (nombre de pas, duree) : la duree s'ajuste, le temps simule est exact a chaque image et il n'y a plus de reste a reporter. **Affichage** : une passe Catmull-Rom par
+  image (`UPSCALE_FRAG`, `ReactionDiffusion.shown`) ramene l'etat a la taille de la grille affichee ; `scene.frag` n'a pas change. **Fidelite** (`check_reaction_sim`, contre la grille
+  entiere `FULL`) : part couverte a 0,03 pres et taille des lignes a 5 % pres, points / lignes / taches, 16 et 32 bits ; en points purs, quelques-uns sont un peu plus ovales. Le motif n'est
+  pas le meme au pixel pres qu'avant. **Plafond** : `MAX_CELL_STEPS` 12,5 millions (32 bits) / `MAX_CELL_STEPS_HALF` 20 millions et `MAX_STEPS` 110 ; `speed_cap` depasse 16 a toutes les
+  tailles, sauf avec la densite variable aux tailles fines (~x7,8 en 16 bits, ~x4,9 en 32 bits a 0,3) : une ligne a hauteur fixe sous le curseur le dit (« Plafonne a xN par la Density map »),
+  vide sinon. La securite GPU (`step_load`, `core.safety.background_cost`) suit la grille simulee et `bg_rd_speed`. **Cout mesure** (Radeon integree, 1080p, taille 0,3, image entiere ; Duo seul
+  2,8 ms) : x1 4,0 ms (6,7 avant, deja plafonne), x4 4,9, x8 6,0, x16 8,0 ; avec symetrie (32 bits) 4,8 / 6,5 / 8,7 / 13,3 ms.
   **Mesures** (banc d'essai jetable, AMD Radeon integre, RG16F, 2 pas) : 0,25 ms a 768 x 432, 0,60 ms a 1280 x 720 (~0,05 / 0,12 / 0,30 ms le pas a 384 x 216 / 768 x 432 /
   1280 x 720) ; fusionner deux pas en une passe est PLUS lent (x0,8), l'arrondi stochastique ne coute rien ; laplacien en 4 lectures bilineaires x1,2 a x1,4 (#322) ; « petit motif
   ET expansion tres rapide » = motif deja forme plante dans les zones nouvelles (#321). Rendu (`scene.frag`,
@@ -226,14 +234,12 @@ les basses).
   une fois sur trois (tires apres les autres reglages). **Non verifie** : ressenti au videoprojecteur avec de la vraie musique.
   **Taille du motif** (`bg_rd_scale`, 0,3 a 2) : automatisable (courbe 0,6 a 1,6, periode 127 s, **coupee par defaut** : chaque changement de
   taille floute un peu le motif). `ReactionDiffusion.ensure(scale, now)` recopie l'etat sur le GPU (passe de recopie bilineaire, ~0,1 ms ; l'ancien
-  numpy coutait ~12 ms) et, avec `now`, ne change la taille de la grille qu'une fois par `RESIZE_MIN_S` (0,4 s). Echelle 0,3 = grille de 1280 x 720 :
-  les pas par image sont plafonnes par cellules x pas (`MAX_CELL_STEPS` 5 millions, mesure a 0,85 ns par cellule et par pas : ~4 ms), donc ~5 pas par
-  image a 0,3 (le motif y evolue deux fois moins vite), 15 a 0,5, 24 a 1. `core.reaction.step_load` entre dans l'estimation de la securite GPU.
+  numpy coutait ~12 ms) et, avec `now`, ne change la taille de la grille qu'une fois par `RESIZE_MIN_S` (0,4 s). Echelle 0,3 = grille affichee de 1280 x 720,
+  simulee en 640 x 360 (voir « Grille reduite », #407). `core.reaction.step_load` entre dans l'estimation de la securite GPU.
   **Demi-precision sans symetrie (#225)** : quand `bg_rd_sym` = `none`, l'etat est en **RG16F** (`ReactionDiffusion.half`, `reset(half=)`, reallocation
   au changement de symetrie) : il y stocke **W = 1 - U** (shader `u_w` : `W' = W + lap(W) + U V^2 - F W`, le chemin RG32F reste identique bit pour bit,
   verifie par empreinte) et le shader arrondit **stochastiquement** (bruit de +-1/2 ulp avant l'ecriture : V varie de ~1e-4 par pas, sous l'ulp 2,4e-4,
-  sans cela le motif se figeait). La Liberte (bruit de V) exige 32 bits : avec une symetrie l'etat reste en RG32F. Plafond `MAX_CELL_STEPS_HALF`
-  (9,5 millions : 10 pas a 0,3, 24 a 0,5) et `HALF_STEP_COST` (0,55) dans `step_load` / securite GPU. Carte (F, K) toujours en RG32F. Mesure (AMD) :
+  sans cela le motif se figeait). La Liberte (bruit de V) exige 32 bits : avec une symetrie l'etat reste en RG32F. Plafond `MAX_CELL_STEPS_HALF` et `HALF_STEP_COST` (0,55) dans `step_load` / securite GPU. Carte (F, K) toujours en RG32F. Mesure (AMD) :
   echelle 0,3 +5,7 -> +5,0 ms avec 2 fois plus de pas ; echelle 0,5 +3,9 -> +2,5 ms. Le motif n'est plus identique au pixel pres (meme nature).
   `check_gl.py` : `check_reaction_pure` (chemin, orbites, file), `check_reaction_sim` (regime taches, chemin vivant), `check_rd_zones`,
   `check_rd_symmetry`, `check_bg_labyrinthe` (tempo 0, relance a la symetrie, rafale, epaisseur).

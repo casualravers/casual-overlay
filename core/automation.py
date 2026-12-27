@@ -181,7 +181,7 @@ AUTOMATION_SPECS: dict[str, tuple] = {
     "bg_zoom": ("Background: zoom", 0.0, 2.0, "sinus", 1049, False),
     "bg_contrast": ("Background: contrast", 0.0, 2.0, "sinus", 1051, False),
     "bg_edge": ("Coral: edge light", 0.0, 2.0, "sinus", 1061, False),
-    "bg_rd_speed": (coral("coral.pattern_speed"), 0.25, 8.0, "sinus", 541, False),
+    "bg_rd_speed": (coral("coral.pattern_speed"), 0.25, 16.0, "sinus", 541, False),
     "bg_rd_smooth": (coral("coral.smoothness"), 0.0, 1.0, "sinus", 557, False),
     "bg_rd_spawn": (coral("coral.spawns"), 0.0, 1.0, "sinus", 563, False),
     # Les cinq masters (#378) : COUPES par defaut, plage = toute la plage du curseur. Ils se reglent dans la fenetre « Master automations » (bouton « Auto... » de l'onglet Masters).

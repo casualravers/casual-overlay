@@ -332,7 +332,7 @@ _p("cell_style", cell_styles.DEFAULT, choices=cell_styles.VALUES, doc="Style des
     _p("bg_sto_erase_width", 0.15, 0.02, 0.5, scope="bg", doc="Palette stochastique : largeur du bord d'effacement (part de la duree du front : 0,02 = net, 0,5 = fondu)."),
     _p("bg_rd_shape", 0.6, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : 0 = taches qui se repoussent, 1 = lignes sinueuses (labyrinthe)."),
     _p("bg_rd_scale", 1.0, 0.3, 2.0, scope="bg", doc="Palette labyrinthe : taille du motif (plus grand = lignes et taches plus epaisses)."),
-    _p("bg_rd_speed", 1.0, 0.25, 8.0, scope="bg", doc="Palette labyrinthe : vitesse du motif (seul reglage de vitesse du motif, la Vitesse du fond n'y entre plus ; le maximum utile depend de la finesse du motif)."),
+    _p("bg_rd_speed", 1.0, 0.25, 16.0, scope="bg", doc="Palette labyrinthe : vitesse du motif (seul reglage de vitesse du motif, la Vitesse du fond n'y entre plus) ; la meme a toutes les tailles de motif (#407)."),
     _p("bg_rd_instant", 0.0, 0.0, 1.0, scope="bg", doc="Palette labyrinthe : colonisation instantanee (#321), 0 = les zones qui s'ouvrent repoussent par diffusion, 1 = elles apparaissent deja formees (motif mur plante)."),
     _p("bg_rd_offset", 0.012, 0.0, 0.05, scope="bg", doc="Palette labyrinthe : ecart entre les trois couches colorees (fraction de la hauteur)."),
     _p("bg_rd_color1", "#ff4a2a", scope="bg", doc="Palette labyrinthe : couleur de la couche 1."),
