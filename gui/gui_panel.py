@@ -1334,6 +1334,10 @@ def install(c):
         if (panel_state.get("view") != view or (drawn is not None and panel_state.get("drawn") != drawn)) and panel_state.get("inner") is not None:
             show_view(rows, settings, current)
 
+    def hold_position() -> None:
+        """La mise en page se fait en plusieurs passes : `on_inner` remet la position de l'ascenseur a chacune pendant ce delai."""
+        panel_state["hold_until"] = time.monotonic() + 0.5
+
     def show_view(rows: list[dict], settings: dict, current: int | None) -> None:
         """Corps du panneau : les lignes des scenes (ordre dans l'ordre / au hasard) ou le Full Randomizer. Les lignes, une fois construites, sont
         CACHEES quand le Full Randomizer est actif (pas detruites : leur destruction coutait ~1,2 s) et re-affichees au retour ; le corps du Full
@@ -1393,6 +1397,7 @@ def install(c):
                     root.after(1, more)
                 else:
                     panel_state["filling"] = False
+                    hold_position()                         # la mise en page de ce dernier lot arrive apres : sans cela l'ascenseur glissait sur une machine lente
             root.after(1, more)
 
     def refresh_scene_panel(force: bool = False) -> None:
@@ -1599,12 +1604,12 @@ def install(c):
                     hbar.pack_forget()
                 cv.xview_moveto(0)
         cv.bind("<Configure>", fit_width)
-        restore = {"until": time.monotonic() + 0.5 if frac else 0.0}
+        hold_position()
 
         def on_inner(_e=None) -> None:
             fit_width()
             cv.configure(scrollregion=cv.bbox("all"))
-            if time.monotonic() < restore["until"] or (frac and panel_state.get("filling")):        # la mise en page se fait en plusieurs passes : on remet la position a chacune
+            if frac and (panel_state.get("filling") or time.monotonic() < panel_state["hold_until"]):
                 cv.yview_moveto(frac)
         inner.bind("<Configure>", on_inner)
         panel_state["cv"] = cv
