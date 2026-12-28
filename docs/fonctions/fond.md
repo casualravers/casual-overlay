@@ -147,7 +147,7 @@ les basses).
   (`dt` x `ds` <= 1 ; rupture mesuree a 1,1). `PLAN` : grille / 2, pas de duree 3, soit ~12 fois moins de calcul ; `PLAN_DENS` (racine de 2, 1,8) quand une densite variable est
   choisie, car elle divise deja la diffusion par 4 au plus dense. `gain` corrige le motif, qui sort un peu trop fin sur une grille grossiere (depend de la forme, cale par balayage).
   `substeps` rend (nombre de pas, duree) : la duree s'ajuste, le temps simule est exact a chaque image et il n'y a plus de reste a reporter. **Affichage** : une passe Catmull-Rom par
-  image (`UPSCALE_FRAG`, `ReactionDiffusion.shown`) ramene l'etat a la taille de la grille affichee ; `scene.frag` n'a pas change. **Fidelite** (`check_reaction_sim`, contre la grille
+  image (`gl_shaders/rd_upscale.frag`, `ReactionDiffusion.shown`) ramene l'etat a la taille de la grille affichee ; `scene.frag` n'a pas change. **Fidelite** (`check_reaction_sim`, contre la grille
   entiere `FULL`) : part couverte a 0,03 pres et taille des lignes a 5 % pres, points / lignes / taches, 16 et 32 bits ; en points purs, quelques-uns sont un peu plus ovales. Le motif n'est
   pas le meme au pixel pres qu'avant. **Plafond** : `MAX_CELL_STEPS` 12,5 millions (32 bits) / `MAX_CELL_STEPS_HALF` 20 millions et `MAX_STEPS` 110 ; `speed_cap` depasse 16 a toutes les
   tailles, sauf avec la densite variable aux tailles fines (~x7,8 en 16 bits, ~x4,9 en 32 bits a 0,3) : une ligne a hauteur fixe sous le curseur le dit (« Plafonne a xN par la Density map »),

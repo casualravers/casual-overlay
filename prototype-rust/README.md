@@ -1,4 +1,4 @@
-# Prototype Rust (#271 ; lots faits : #526, #536)
+# Prototype Rust (#271 ; lots faits : #526, #536, #537)
 
 Une projection en Rust qui affiche de vraies scenes de casual-overlay avec les shaders de l'application (`../gl_shaders/`, lus sur place, ni copies ni modifies).
 Il sert a decider si la reecriture continue. L'application en service reste celle de Python ; la CI ne compile pas ce dossier.
@@ -15,6 +15,7 @@ cargo run --release -- --aide
 cargo test                                  # reglages, scenes, et chaque valeur envoyee aux shaders contre l'application
 cargo run --release -- --verifier           # les images contre celles de l'application
 cargo run --release -- --mesurer            # temps GPU
+cargo run --release -- --coral              # motifs murs de Coral, a comparer ensuite avec : python tools/export_prototype.py --coral (depuis la racine)
 ```
 
 Avec ses propres scenes (fichier seulement lu ; les images des textes de logo vont HORS du depot) :
@@ -30,20 +31,22 @@ cargo run --release -- "$env:USERPROFILE\.audio2wave\scenes.json" --textes "$env
 
 - `reglages.rs` : la table exportee, la validation (meme regle que `params_schema.validate`), une scene -> ses reglages, ce qui manque.
 - `uniforms.rs` : les valeurs envoyees aux shaders, portees de `Renderer.draw`. `logo.rs` : l'image du logo. `rendu.rs` : les passes OpenGL 3.3.
+- `coral.rs` : tous les calculs de Coral, sans carte graphique ; `simulation.rs` : ses passes et son etat garde d'une image a l'autre.
 - `fenetre.rs` : ecran, plein ecran, cadence, clavier. `verifier.rs` : comparaison et mesures. `build.rs` : symboles qui reclament la carte dediee.
 
 ## Ce qui est repris
 
 Fonds Classic, Duo, damier fixe et Noise field (tous les champs, texture Wave), logo image ou texte (place, taille, opacite, contour, bordure), forces des quatre effets de base.
+Coral (#537) : forme, taille, vitesse, couleurs, couches, Variety, Void, symetries, Liberte, masque, densite, Fluidity, Redraw (Wave, Living).
 Halo du logo (#536) : tous les types sauf Oval, styles, couleurs, irregularites ; le calcul de distance garde ses formats et son nombre de passes. Halo coupe : aucune passe de plus (`--verifier` les compte).
 
-**Laisse de cote, et signale** : halo Oval (l'ancien ; la scene s'affiche sans halo), Coral (#537), son et reactions (#538 : ici les entrees audio sont celles du silence), interface (#527), automations, cellules, fonte acide, vague et
+**Laisse de cote, et signale** : halo Oval (l'ancien ; la scene s'affiche sans halo), Instant colonization de Coral, son et reactions (#538 : ici les entrees audio sont celles du silence), interface (#527), automations, cellules, fonte acide, vague et
 remplissage du texte, rotation des textes, effets complementaires, texture Tiling, logo video, fonds video et audio2wave (fond noir). Les vieux noms de reglages que l'application convertit
 (`noise_fx`, `holo_react_*`) ne concernent que le son : ils ne sont pas signales. `holo_legacy` est converti en type Oval ou Contour.
 
 ## Mesures (27/12/2026, poste de dev)
 
-**Image** : ecart moyen au plus 0,0009 sur 255 (2 acceptes) sur les 7 cas sans halo et 0,0021 sur les 18 cas avec halo, a 1280 x 720 apres 90 images, sur les deux cartes. Les references viennent de la puce integree.
+**Image** : ecart moyen au plus 0,0009 sur 255 (2 acceptes) sur les 7 cas sans halo et 0,0021 sur les 18 cas avec halo ; 0,0023 sur les 14 cas de Coral, a 1280 x 720 apres 90 images, sur les deux cartes. Les references viennent de la puce integree.
 
 **Temps GPU** (ms, 1920 x 1080, mediane de 200 images, logo compris). « Complet » : le meme programme que le prototype ; « variantes » : ce que l'application emploie vraiment depuis #522.
 
@@ -70,6 +73,18 @@ integree. Les chiffres de la RX sont a prendre avec prudence : elle baisse sa fr
 
 Sur la puce integree, le halo ajoute donc 3,7 ms (Contour) et 5,8 ms (Arcs), contre 4,3 et 6,3 dans le programme complet de l'application, 4,5 et 6,5 dans ses variantes.
 
+**Coral**, memes conditions (28/12/2026) : Pattern speed x1 et x16, taille 1 et 0,3 (`fin`).
+
+| Cas | Integree : prototype | appli, complet | appli, variantes | RX 5500M : prototype | appli, complet | appli, variantes |
+|---|---|---|---|---|---|---|
+| coral | 5,90 | 6,77 | 3,09 | 1,14 | 3,56 | 2,00 |
+| coral-x16 | 6,58 | 7,43 | 4,18 | 2,32 | 4,81 | 3,02 |
+| coral-fin | 6,48 | 7,10 | 4,02 | 1,33 | 4,15 | 2,38 |
+| coral-fin-x16 | 10,78 | 11,52 | 7,80 | 2,79 | 6,21 | 5,68 |
+
+**Fidelite de Coral** apres 6000 pas depuis les memes germes, a carte egale : motif identique a celui de l'application (ecart moyen de V nul a 5 decimales) en points, lignes et taches, en 16 et en
+32 bits, sur les deux cartes. Le ticket n'en demandait pas tant (part couverte a 0,03 pres, lignes a 5 % pres).
+
 **Demarrage**, du lancement a la fenetre visible, 5 essais : prototype **0,64 s** (0,63 a 0,65) ; application, projection seule sans reglages (`--synthetic`), 1,45 s (1,43 a 1,54). Le tout premier
 lancement d'un programme neuf est plus long, le temps que le pilote compile les shaders : 4,0 s observees une fois, donc au-dela des 3 s visees.
 
@@ -79,9 +94,13 @@ de l'attente de la carte, dont le temps par image varie de 3,6 a 11,6 ms d'un la
 ## Pieges
 
 - Le numero d'un champ de Noise field n'est pas son rang dans la liste : il est exporte.
+- Coral : les tirages au hasard de Python sont exportes (positions et decalages des germes), pas refaits. Un motif eteint repart ici des memes germes ; l'application change alors de graine.
+- Coral en 16 bits : l'arrondi au hasard depend du compteur de pas ; deux essais ne se comparent que s'ils partent du meme compteur.
+- Comparer Coral a une reference de l'AUTRE carte : presque exact sur 90 images, mais 0,73 / 255 apres un changement de taille en cours de motif (0,0007 a carte egale).
+- Session Windows verrouillee : toute fenetre tombe a 4 images/s, l'application aussi. Ne rien mesurer en fenetre dans cet etat.
 - L'application n'a pas de rotation du logo : rien a reprendre. La pulsation au kick est dans le calcul de la place du logo (compare a Python), mais elle attend le son (#538).
 - Le halo est allume par defaut : une scene qui n'en parle pas en a un.
 - Multiplier l'alpha AVANT de reduire un grand logo, sinon ses bords prennent un lisere.
 - L'installeur des outils C++ de Microsoft n'a pas abouti sur le poste (annule deux fois) ; Tauri (#527) les demande officiellement.
 
-**Non verifie** : le videoprojecteur, un deuxieme ecran (un seul etait branche), un autre PC.
+**Non verifie** : la cadence en fenetre de Coral et du halo (session verrouillee pendant les essais), le videoprojecteur, un deuxieme ecran (un seul etait branche), un autre PC.

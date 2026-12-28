@@ -6,8 +6,10 @@ use std::sync::Arc;
 
 use glow::HasContext;
 
+use crate::coral;
 use crate::logo::ImageLogo;
 use crate::reglages::{Table, Valeurs};
+use crate::simulation::Simulation;
 use crate::uniforms::{self, Horloge, Logo, Uniforms};
 
 /// Le champ de Noise field est calcule au quart de la taille de l'image (`STO_FIELD_DOWNSCALE`).
@@ -15,17 +17,17 @@ const REDUCTION_CHAMP: u32 = 4;
 /// Le champ du halo aussi (`HOLO_DOWNSCALE`).
 const REDUCTION_HALO: u32 = 4;
 
-struct Programme {
+pub struct Programme {
     id: glow::Program,
     vao: glow::VertexArray,
     /// nom -> (emplacement, type GLSL)
     uniforms: HashMap<String, (glow::UniformLocation, u32)>,
 }
 
-struct Surface {
-    texture: glow::Texture,
-    fbo: glow::Framebuffer,
-    taille: (u32, u32),
+pub struct Surface {
+    pub texture: glow::Texture,
+    pub fbo: glow::Framebuffer,
+    pub taille: (u32, u32),
 }
 
 pub struct Rendu {
@@ -41,11 +43,12 @@ pub struct Rendu {
     halo_tex: Option<Surface>,
     /// Deux textures en aller-retour : la position du point du logo le plus proche.
     distances: Option<[Surface; 2]>,
+    coral: Simulation,
     noir: glow::Texture,
     logo: glow::Texture,
     logo_info: Option<Logo>,
     pub horloge: Horloge,
-    /// Passes de la derniere image.
+    /// Passes de la derniere image, sans celles de Coral (leur nombre suit la vitesse du motif).
     pub passes: usize,
 }
 
@@ -58,11 +61,10 @@ impl Rendu {
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(coins));
             let sommets: Vec<u8> = [-1f32, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0].iter().flat_map(|x| x.to_ne_bytes()).collect();
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &sommets, glow::STATIC_DRAW);
-            let lire = |nom: &str| std::fs::read_to_string(shaders.join(nom)).map_err(|e| format!("{} : {e}", shaders.join(nom).display()));
-            let vert = lire("quad.vert")?;
-            let programme = |nom: &str| Programme::nouveau(&gl, &vert, &lire(nom)?, coins).map_err(|e| format!("{nom} : {e}"));
+            let programme = |nom: &str| Programme::charger(&gl, shaders, nom, coins);
             let (scene, post, champ) = (programme("scene.frag")?, programme("post.frag")?, programme("sto_field.frag")?);
             let (halo_graines, halo) = (programme("holo_jfa.frag")?, programme("holo.frag")?);
+            let coral = Simulation::nouvelle(&gl, shaders, coins)?;
             let noir = texture(&gl, glow::RGBA8, (1, 1), Some(&[0, 0, 0, 0]))?;
             let logo = texture(&gl, glow::RGBA8, (1, 1), Some(&[0, 0, 0, 0]))?;
             Ok(Rendu {
@@ -77,6 +79,7 @@ impl Rendu {
                 champ_tex: None,
                 halo_tex: None,
                 distances: None,
+                coral,
                 noir,
                 logo,
                 logo_info: None,
@@ -106,6 +109,10 @@ impl Rendu {
         Ok(())
     }
 
+    pub fn essai_coral(&mut self, table: &Table, forme: f64, demi: bool, pas: u32) -> Result<Vec<f32>, String> {
+        self.coral.essai(table, forme, demi, pas)
+    }
+
     pub fn logo(&self) -> Option<Logo> {
         self.logo_info
     }
@@ -116,10 +123,7 @@ impl Rendu {
         }
         let paire = self.distances.take().into_iter().flatten();
         for ancienne in [self.fond.take(), self.couche.take(), self.champ_tex.take(), self.halo_tex.take()].into_iter().flatten().chain(paire) {
-            unsafe {
-                self.gl.delete_framebuffer(ancienne.fbo);
-                self.gl.delete_texture(ancienne.texture);
-            }
+            ancienne.liberer(&self.gl);
         }
         self.fond = Some(Surface::nouvelle(&self.gl, glow::RGBA8, taille)?);
         self.couche = Some(Surface::nouvelle(&self.gl, glow::RGBA8, taille)?);
@@ -142,6 +146,14 @@ impl Rendu {
     pub fn dessiner(&mut self, cible: Option<glow::Framebuffer>, taille: (u32, u32), p: &Valeurs, table: &Table, t: f64) -> Result<(), String> {
         self.surfaces(taille)?;
         self.horloge.avancer(t, p);
+        // Avant tout le reste : ses passes laissent leurs textures sur les unites, la scene relie les siennes ensuite.
+        let motif = if coral::actif(p) {
+            unsafe { self.gl.disable(glow::BLEND) };
+            self.coral.image(p, table, self.horloge.dt, t)?
+        } else {
+            self.coral.arreter();
+            self.noir
+        };
         let (gl, logo) = (&self.gl, self.logo_info);
         let (fond, couche, champ_tex) = (self.fond.as_ref().unwrap(), self.couche.as_ref().unwrap(), self.champ_tex.as_ref().unwrap());
         let (halo_tex, distances) = (self.halo_tex.as_ref().unwrap(), self.distances.as_ref().unwrap());
@@ -156,7 +168,7 @@ impl Rendu {
                 passes += 1;
             }
             // Toutes les textures de la scene d'un coup, juste avant ses passes : aucune unite ne garde celle d'une passe annexe (#330).
-            for (unite, tex) in [(0, self.noir), (1, self.logo), (2, self.noir), (3, self.noir), (5, self.noir), (6, self.noir), (7, champ_tex.texture), (8, self.noir)] {
+            for (unite, tex) in [(0, self.noir), (1, self.logo), (2, self.noir), (3, self.noir), (5, self.noir), (6, motif), (7, champ_tex.texture), (8, self.noir)] {
                 lier(gl, unite, tex);
             }
             self.scene.preparer(gl, &uniforms::scene(p, &self.horloge, logo, taille));
@@ -221,6 +233,15 @@ impl Rendu {
 }
 
 impl Programme {
+    pub fn charger(gl: &glow::Context, shaders: &Path, nom: &str, coins: glow::Buffer) -> Result<Programme, String> {
+        let lire = |nom: &str| std::fs::read_to_string(shaders.join(nom)).map_err(|e| format!("{} : {e}", shaders.join(nom).display()));
+        unsafe { Programme::nouveau(gl, &lire("quad.vert")?, &lire(nom)?, coins) }.map_err(|e| format!("{nom} : {e}"))
+    }
+
+    pub fn id(&self) -> glow::Program {
+        self.id
+    }
+
     unsafe fn nouveau(gl: &glow::Context, vert: &str, frag: &str, coins: glow::Buffer) -> Result<Programme, String> {
         unsafe {
             let id = gl.create_program()?;
@@ -256,7 +277,7 @@ impl Programme {
         }
     }
 
-    unsafe fn preparer(&self, gl: &glow::Context, valeurs: &Uniforms) {
+    pub unsafe fn preparer(&self, gl: &glow::Context, valeurs: &Uniforms) {
         unsafe {
             gl.use_program(Some(self.id));
             valeurs.iter().for_each(|(nom, v)| self.poser(gl, nom, v));
@@ -264,7 +285,7 @@ impl Programme {
     }
 
     /// Un uniform que le compilateur a elimine est ignore (comme `Renderer._set`).
-    unsafe fn poser(&self, gl: &glow::Context, nom: &str, v: &[f32]) {
+    pub unsafe fn poser(&self, gl: &glow::Context, nom: &str, v: &[f32]) {
         let Some((place, genre)) = self.uniforms.get(nom) else { return };
         unsafe {
             match *genre {
@@ -277,13 +298,13 @@ impl Programme {
         }
     }
 
-    unsafe fn unite(&self, gl: &glow::Context, nom: &str, unite: i32) {
+    pub unsafe fn unite(&self, gl: &glow::Context, nom: &str, unite: i32) {
         if let Some((place, _)) = self.uniforms.get(nom) {
             unsafe { gl.uniform_1_i32(Some(place), unite) }
         }
     }
 
-    unsafe fn passe(&self, gl: &glow::Context, cible: Option<glow::Framebuffer>, taille: (u32, u32)) {
+    pub unsafe fn passe(&self, gl: &glow::Context, cible: Option<glow::Framebuffer>, taille: (u32, u32)) {
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, cible);
             gl.viewport(0, 0, taille.0 as i32, taille.1 as i32);
@@ -294,7 +315,14 @@ impl Programme {
 }
 
 impl Surface {
-    fn nouvelle(gl: &glow::Context, format: u32, taille: (u32, u32)) -> Result<Surface, String> {
+    pub fn liberer(self, gl: &glow::Context) {
+        unsafe {
+            gl.delete_framebuffer(self.fbo);
+            gl.delete_texture(self.texture);
+        }
+    }
+
+    pub fn nouvelle(gl: &glow::Context, format: u32, taille: (u32, u32)) -> Result<Surface, String> {
         unsafe {
             let texture = texture(gl, format, taille, None)?;
             let fbo = gl.create_framebuffer()?;
@@ -337,7 +365,7 @@ pub fn lire_pixels(gl: &glow::Context, tampon: Option<glow::Framebuffer>, (l, h)
     img
 }
 
-unsafe fn lier(gl: &glow::Context, unite: u32, tex: glow::Texture) {
+pub unsafe fn lier(gl: &glow::Context, unite: u32, tex: glow::Texture) {
     unsafe {
         gl.active_texture(glow::TEXTURE0 + unite);
         gl.bind_texture(glow::TEXTURE_2D, Some(tex));
@@ -345,7 +373,7 @@ unsafe fn lier(gl: &glow::Context, unite: u32, tex: glow::Texture) {
 }
 
 /// Texture filtree en bilineaire, bords fixes ; laisse la texture liee.
-unsafe fn texture(gl: &glow::Context, format: u32, (l, h): (u32, u32), donnees: Option<&[u8]>) -> Result<glow::Texture, String> {
+pub unsafe fn texture(gl: &glow::Context, format: u32, (l, h): (u32, u32), donnees: Option<&[u8]>) -> Result<glow::Texture, String> {
     unsafe {
         let t = gl.create_texture()?;
         gl.active_texture(glow::TEXTURE0);
@@ -353,6 +381,7 @@ unsafe fn texture(gl: &glow::Context, format: u32, (l, h): (u32, u32), donnees: 
         let (canaux, genre) = match format {
             glow::R16F => (glow::RED, glow::HALF_FLOAT),
             glow::RG16F => (glow::RG, glow::HALF_FLOAT),
+            glow::RG32F => (glow::RG, glow::FLOAT),
             glow::RGBA16F => (glow::RGBA, glow::HALF_FLOAT),
             _ => (glow::RGBA, glow::UNSIGNED_BYTE),
         };

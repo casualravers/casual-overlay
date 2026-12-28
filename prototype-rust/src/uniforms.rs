@@ -26,6 +26,8 @@ pub struct Logo {
 #[derive(Default)]
 pub struct Horloge {
     dernier: Option<f64>,
+    /// Duree de la derniere image (0 a la premiere, 0,1 s au plus).
+    pub dt: f64,
     defilement: f64,
     bascule: f64,
     reelle: f64,
@@ -37,7 +39,7 @@ pub struct Horloge {
 impl Horloge {
     pub fn avancer(&mut self, t: f64, p: &Valeurs) {
         let dt = self.dernier.map_or(0.0, |avant| (t - avant).clamp(0.0, 0.1));
-        self.dernier = Some(t);
+        (self.dernier, self.dt) = (Some(t), dt);
         self.defilement += dt * p.nombre("bg_speed");
         self.bascule += dt * p.nombre("bg_flip");
         self.reelle += dt;
@@ -55,7 +57,7 @@ pub fn noise_field(p: &Valeurs) -> bool {
 
 /// Le fond est-il de ceux que le prototype dessine ? Sinon : noir.
 fn fond_repris(p: &Valeurs) -> bool {
-    p.texte("bg_mode") == "pattern" && p.texte("bg_palette") != "labyrinthe"
+    p.texte("bg_mode") == "pattern"
 }
 
 pub fn couleur(texte: &str, repli: &str) -> [f64; 3] {
@@ -191,6 +193,7 @@ pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) 
             ("damier", "duo") => 1.0,
             ("damier", "fixed") => 2.0,
             ("stochastique", _) => 3.0,
+            ("labyrinthe", _) => 4.0,
             _ => 0.0,
         },
     );
@@ -228,6 +231,17 @@ pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) 
         u.v("u_sto_wave", &[ONDE_REPOS.0, ONDE_REPOS.1, hl.onde, ONDE_REPOS.3]);
     }
     u.v("u_sto_tex", &[onde as u8 as f64, p.nombre("bg_sto_tex_scale").clamp(0.3, 3.0), p.nombre("bg_sto_tex_contrast").clamp(0.0, 1.0), 0.0]);
+    // Coral : ecart et seuils des trois couches, couleurs
+    if crate::coral::actif(p) {
+        let lignes = crate::coral::grille(p.nombre("bg_rd_scale")).1 as f64;
+        u.v("u_rd", &[p.nombre("bg_rd_offset"), 0.5 / lignes, p.nombre("bg_rd_layers") * 0.05, 0.0]);
+        u.v("u_rd_crop", &[0.0, 0.0, 1.0, 1.0]);
+        for (nom, cle, repli) in
+            [("u_rd_c1", "bg_rd_color1", "#ff4a2a"), ("u_rd_c2", "bg_rd_color2", "#2f6bff"), ("u_rd_c3", "bg_rd_color3", "#19d6a5"), ("u_rd_ground", "bg_rd_ground", "#120d14")]
+        {
+            u.v(nom, &couleur_de(cle, repli));
+        }
+    }
     // silence, et interrupteurs des effets non repris
     for nom in ["u_bass", "u_beat", "u_cell", "u_melt", "u_melt_fade", "u_use_pre"] {
         u.n(nom, 0.0);
@@ -373,6 +387,10 @@ fn sans_effet(nom: &str) -> bool {
         "u_init",
         "u_step",
         "u_ola_x",
+        "u_zone",
+        "u_ds",
+        "u_seeds",
+        "u_nseeds",
     ]; // numeros de texture et passe
     unites.contains(&nom) || (coupes.iter().any(|c| nom.starts_with(c)) && !matches!(nom, "u_nz_bg" | "u_nz_logo" | "u_melt_fade"))
 }
@@ -435,7 +453,20 @@ mod tests {
             (0..images).for_each(|i| hl.avancer(i as f64 * pas, &s.valeurs));
             let t = (images - 1) as f64 * pas;
             let (graines, champ_halo) = if halo_allume(&s.valeurs, logo) { halo(&s.valeurs, &hl, logo, taille, (taille.0 / 4, taille.1 / 4)) } else { Default::default() };
+            let mut etape = None;
+            if crate::coral::actif(&s.valeurs) {
+                let (plan, demi) = (crate::coral::Plan::de(&s.valeurs), crate::coral::demi_precision(&s.valeurs));
+                let (mut marche, mut h) = (crate::coral::Marche::default(), Horloge::default());
+                for i in 0..images {
+                    h.avancer(i as f64 * pas, &s.valeurs);
+                    marche.doit_repartir(&s.valeurs, i as f64 * pas);
+                    etape = Some(marche.avancer(h.dt, &s.valeurs, plan.grille(s.valeurs.nombre("bg_rd_scale")), plan, demi));
+                }
+            }
+            let (zones, simulation) = etape.map_or(Default::default(), |e| (e.zones.unwrap_or_default(), e.simulation));
             for (programme, calcule) in [
+                ("zones", zones),
+                ("simulation", simulation),
                 ("graines", graines),
                 ("halo", champ_halo),
                 ("scene", scene(&s.valeurs, &hl, logo, taille)),

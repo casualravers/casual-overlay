@@ -26,17 +26,24 @@ pub fn comparer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Res
     let sorties = export.join("prototype");
     std::fs::create_dir_all(&sorties).map_err(|e| e.to_string())?;
     let mut rates = 0;
-    for s in scenes {
+    // Chaque scene seule, puis plusieurs l'une apres l'autre dans le meme rendu : rien ne doit rester de la precedente.
+    let mut essais: Vec<(&str, Vec<&Scene>)> = scenes.iter().map(|s| (s.nom.as_str(), vec![s])).collect();
+    for (nom, suite) in attendu["suites"].as_object().ok_or("cas.json : enchainements absents")? {
+        let suite = suite.as_array().into_iter().flatten().map(|n| scenes.iter().find(|s| n.as_str() == Some(&s.nom)).ok_or(format!("{nom} : scene {n} absente")));
+        essais.push((nom, suite.collect::<Result<_, _>>()?));
+    }
+    for (nom, enchaine) in essais {
+        let s = *enchaine.last().unwrap();
         let mut r = preparer(gl, s)?;
         let ecran = HorsEcran::nouveau(gl, taille)?;
-        for i in 0..images {
-            r.dessiner(ecran.cible(), taille, &s.valeurs, table, i as f64 * pas)?;
+        for i in 0..images * enchaine.len() as u64 {
+            r.dessiner(ecran.cible(), taille, &enchaine[(i / images) as usize].valeurs, table, i as f64 * pas)?;
         }
         let img = ecran.lire(gl);
-        img.save(sorties.join(format!("{}.png", s.nom))).map_err(|e| e.to_string())?;
-        let reference = image::open(export.join("reference").join(format!("{}.png", s.nom))).map_err(|e| format!("reference de {} : {e}", s.nom))?.to_rgb8();
+        img.save(sorties.join(format!("{}.png", nom))).map_err(|e| e.to_string())?;
+        let reference = image::open(export.join("reference").join(format!("{}.png", nom))).map_err(|e| format!("reference de {} : {e}", nom))?.to_rgb8();
         if reference.dimensions() != img.dimensions() {
-            return Err(format!("reference de {} : taille differente", s.nom));
+            return Err(format!("reference de {} : taille differente", nom));
         }
         let ecarts = || img.as_raw().iter().zip(reference.as_raw()).map(|(a, b)| a.abs_diff(*b));
         let moyen = ecarts().map(f64::from).sum::<f64>() / img.as_raw().len() as f64;
@@ -45,11 +52,11 @@ pub fn comparer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Res
         let halo = if uniforms::halo_allume(&s.valeurs, r.logo()) { 2 + uniforms::pas_halo((taille.0 / 4, taille.1 / 4)).len() } else { 0 };
         let prevues = 2 + uniforms::noise_field(&s.valeurs) as usize + r.logo().is_some() as usize + halo;
         if r.passes != prevues {
-            println!("  {} : {} passes au lieu de {prevues}", s.nom, r.passes);
+            println!("  {} : {} passes au lieu de {prevues}", nom, r.passes);
         }
         let bon = moyen <= ECART_MOYEN && r.passes == prevues;
         rates += !bon as u32;
-        println!("  [{}] {:16} ecart moyen {moyen:.4} / 255, pire {pire}, valeurs a plus de 8 : {:.3} %", if bon { "OK" } else { "ECHEC" }, s.nom, loin * 100.0);
+        println!("  [{}] {:16} ecart moyen {moyen:.4} / 255, pire {pire}, valeurs a plus de 8 : {:.3} %", if bon { "OK" } else { "ECHEC" }, nom, loin * 100.0);
     }
     if rates > 0 { Err(format!("{rates} image(s) trop differentes de l'application (voir {})", sorties.display())) } else { Ok(()) }
 }
@@ -70,6 +77,24 @@ pub fn mesurer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Resu
         utiles.sort_by(f64::total_cmp);
         println!("  {:16} {:6.2} ms", s.nom, utiles[utiles.len() / 2]);
     }
+    Ok(())
+}
+
+/// Motifs murs de Coral pour `tools/export_prototype.py --coral` : 6000 pas depuis les memes germes, trois formes, etat en 16 et en 32 bits.
+pub fn coral(gl: &Arc<glow::Context>, table: &Table) -> Result<(), String> {
+    let sorties = dossier_export().join("coral");
+    std::fs::create_dir_all(&sorties).map_err(|e| e.to_string())?;
+    let mut r = Rendu::nouveau(gl.clone(), &dossier_shaders())?;
+    for (nom, forme) in [("points", 0.0), ("lignes", 1.0), ("taches", 2.0)] {
+        for demi in [true, false] {
+            let v = r.essai_coral(table, forme, demi, 6000)?;
+            let octets: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            std::fs::write(sorties.join(format!("{nom}-{}.f32", if demi { 16 } else { 32 })), octets).map_err(|e| e.to_string())?;
+        }
+    }
+    let carte = unsafe { gl.get_parameter_string(glow::RENDERER) };
+    std::fs::write(sorties.join("carte.txt"), &carte).map_err(|e| e.to_string())?;
+    println!("Motifs ecrits dans {} ({carte}). Suite : python tools/export_prototype.py --coral", sorties.display());
     Ok(())
 }
 
