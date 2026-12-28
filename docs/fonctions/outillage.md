@@ -150,13 +150,14 @@ Deux commandes du depot, dans `.claude/commands/` (suivies par git : presentes d
 
 `prototype-rust/` : une projection en Rust qui lit les shaders de `gl_shaders/` sur place, pour decider si la reecriture continue. Mode d'emploi, mesures et pieges : `prototype-rust/README.md`.
 
-- **`tools/export_prototype.py`** ecrit dans `prototype-rust/export/` (ignore par git) la table des reglages, des scenes fabriquees (fonds, un halo par type : #536, Coral : #537) et, pour chacune, les valeurs envoyees aux shaders et l'image de
+- **`tools/export_prototype.py`** ecrit dans `prototype-rust/export/` (ignore par git) la table des reglages, des scenes fabriquees (fonds, un halo par type : #536, Coral : #537, son fabrique, masters et panique : #538) et, pour chacune, les valeurs envoyees aux shaders et l'image de
   reference. Le prototype compare d'abord les valeurs (`cargo test`), puis l'image (`--verifier`) : un ecart se localise tout de suite. A relancer apres un changement de reglage, de shader ou de
   `Renderer.draw` ; les enchainements (`SUITES`) verifient que rien ne reste de la scene d'avant ; `check_export_prototype` (pur) verifie que l'export suit la table.
 - `--mesure [CAS ...]` : temps GPU de l'application sur les memes cas, programme complet et variantes (#522). `--textes SCENES DOSSIER` : images des textes de logo, refusees dans le depot (textes de l'utilisateur).
 - `--coral` (apres `casual-proto --coral`, meme carte) : part couverte et taille des lignes de Coral apres 6000 pas, points / lignes / taches, 16 et 32 bits.
 - La CI ne compile pas le prototype : apres un changement qui le touche, lancer `cargo test` et `--verifier` a la main.
-- **Outils** : Rust variante GNU, sans les outils C++ de Microsoft (leur installeur a ete annule deux fois sur le poste) ; Tauri (#527) les demande officiellement.
+- **`tools/essai_canal.py`** (#538) : un client sans interface pilote le prototype (120 scenes fabriquees) ; duree des images sous un flot de commandes, delai d'une scene, strobe lache quand le client est tue.
+- **Outils** : Rust variante `gnullvm`, tout vient de rustup, sans les outils C++ de Microsoft ; la variante `gnu` ne compile pas les paquets Windows recents (voir le README du prototype).
 
 ## Hors POC
 

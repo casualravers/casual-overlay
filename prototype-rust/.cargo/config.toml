@@ -1,0 +1,4 @@
+# L'editeur de liens livre avec Rust : pas de clang a installer.
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld"]

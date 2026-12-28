@@ -24,6 +24,8 @@ pub struct Table {
     pub halo_types: Map<String, Value>,
     pub halo_styles: Map<String, Value>,
     pub germes: Germes,
+    /// Ce que la panique pose (`core.controls.PANIC_RESET`).
+    pub panique: Map<String, Value>,
     /// Ancienne palette (classic / duo / test) -> style du damier.
     damier_anciens: Map<String, Value>,
 }
@@ -43,6 +45,10 @@ impl Valeurs {
 
     pub fn liste(&self, cle: &str) -> Vec<f64> {
         self.0.get(cle).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default()
+    }
+
+    pub fn poser(&mut self, cle: &str, valeur: Value) {
+        self.0.insert(cle.into(), valeur);
     }
 
     pub fn allume(&self, cle: &str) -> bool {
@@ -179,7 +185,7 @@ const REPRIS: &[&str] = &[
     "holo_hue",
 ];
 
-/// Reglages sans effet tant que le prototype n'entend rien : le son arrive avec #538.
+/// Reglages du son que le detecteur simple ne suit pas (sources, retards, routage), ou qui ne se voient qu'avec du son : pas signales.
 const SON: &[&str] = &[
     "src_",
     "sens_",
@@ -213,6 +219,7 @@ impl Table {
             halo_types: Map::new(),
             halo_styles: Map::new(),
             germes: Germes::lire(&v["germes"]),
+            panique: v["panique"].as_object().cloned().unwrap_or_default(),
             damier_anciens: Map::new(),
         };
         let textes = |v: &Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };

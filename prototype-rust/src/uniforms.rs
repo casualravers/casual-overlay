@@ -1,18 +1,56 @@
 //! Les valeurs envoyees aux shaders, comme `Renderer.draw` (engine/render.py) les calcule, pour ce que le prototype reprend : fonds Classic, Duo, damier fixe et
-//! Noise field, logo image ou texte, quatre effets de base au repos. Sans son : toutes les entrees audio sont celles du silence (#538 les remplacera).
+//! Noise field, logo image ou texte, quatre effets de base au repos. Le son (`son.rs`) arrive par `Horloge::son` ; chaque ligne de routage
+//! garde sa source par defaut.
 
 use std::collections::BTreeMap;
 
 use crate::reglages::{Table, Valeurs};
+use crate::son::Niveaux;
 
 pub type Uniforms = BTreeMap<&'static str, Vec<f32>>;
 
-/// Temps depuis le dernier kick et depuis le 1er temps de la mesure, quand on n'entend rien (comme l'application).
-const SANS_KICK: f64 = 10.0;
+/// Temps depuis le 1er temps de la mesure, quand on n'entend rien (comme l'application).
 const SANS_MESURE: f64 = 1000.0;
 
-/// Onde interieure de Noise field au repos (`core.stotex.wave_params` dans le silence) : amplitude, frequence, vitesse, demi-epaisseur.
-const ONDE_REPOS: (f64, f64, f64, f64) = (0.0, 0.03, 0.4, 2.0);
+/// Onde interieure de Noise field (`core.stotex.wave_params`) : amplitude, frequence, vitesse, demi-epaisseur.
+fn onde(son: &Niveaux, reaction: f64) -> [f64; 4] {
+    let r = reaction.clamp(0.0, 1.0);
+    let part = |v: f64| v.clamp(0.0, 1.5) / 1.5;
+    [24.0 * r * part(son.basses), 0.03 + 0.07 * part(son.aigus), 0.4 + 3.0 * r * part(son.mediums), 2.0 + 2.5 * r * part(son.kick)]
+}
+
+/// Declencheur du glitch (`core.audio_layers.GlitchTrigger`) : il part a chaque attaque, ses bandes sont retirees a ce moment.
+#[derive(Default)]
+struct Glitch {
+    depuis: Option<f64>,
+    creux: f64,
+    repere: f64,
+    monte: bool,
+    tirage: u32,
+    force: f64,
+}
+
+impl Glitch {
+    fn avancer(&mut self, dt: f64, son: &Niveaux) {
+        let mut attaque = son.depuis < self.depuis.unwrap_or(SANS_MESURE) - 1e-4 && son.kick > 0.06;
+        self.depuis = Some(son.depuis);
+        self.creux = son.aigus.min(self.creux + (son.aigus - self.creux) * (1.0 - (-dt / 0.15).exp()));
+        let elan = son.aigus - self.creux;
+        if self.monte {
+            self.repere = self.repere.max(elan);
+            if elan < self.repere - 0.06 {
+                (self.monte, self.repere) = (false, elan);
+            }
+        } else {
+            self.repere = self.repere.min(elan);
+            if elan > self.repere + 0.12 {
+                (attaque, self.monte, self.repere) = (true, true, elan);
+            }
+        }
+        self.tirage = (self.tirage + attaque as u32) % 997;
+        self.force = ((son.kick.max(0.8 * elan) - 0.06) / 0.94).max(0.0);
+    }
+}
 
 /// Ce que l'on sait du logo une fois sa texture chargee.
 #[derive(Clone, Copy, Debug)]
@@ -34,19 +72,59 @@ pub struct Horloge {
     onde: f64,
     halo: f64,
     halo_onde: f64,
+    /// Ce qu'on entend et la force du strobe, poses avant chaque image.
+    pub son: Niveaux,
+    pub strobe: f64,
+    scintille: f64,
+    glitch: Glitch,
+    /// Kicks deja comptes, et instant du dernier 1er temps de mesure (un kick sur quatre).
+    kicks: Option<u32>,
+    mesure: u32,
+    premier_temps: Option<f64>,
+    /// Tremblement du logo, tire a chaque image.
+    tremble: [f64; 2],
+    alea: u64,
+    /// Ouverture de l'ecart des couches de Coral sur les kicks.
+    pub ecart: f64,
+}
+
+/// Nombre au hasard entre 0 et 1 (splitmix64).
+pub fn hasard(etat: &mut u64) -> f64 {
+    *etat = etat.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *etat;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    (z ^ (z >> 31)) as f64 / u64::MAX as f64
 }
 
 impl Horloge {
     pub fn avancer(&mut self, t: f64, p: &Valeurs) {
         let dt = self.dernier.map_or(0.0, |avant| (t - avant).clamp(0.0, 0.1));
         (self.dernier, self.dt) = (Some(t), dt);
-        self.defilement += dt * p.nombre("bg_speed");
+        let (son, react) = (self.son, p.nombre("bg_react"));
+        let nouveaux = son.nombre.wrapping_sub(self.kicks.unwrap_or(son.nombre.saturating_sub(1)));
+        self.kicks = Some(son.nombre);
+        for _ in 0..nouveaux.min(8) {
+            if self.mesure.is_multiple_of(4) {
+                self.premier_temps = Some(t);
+            }
+            self.mesure = self.mesure.wrapping_add(1);
+        }
+        self.glitch.avancer(dt, &son);
+        self.tremble = [0, 1].map(|_| hasard(&mut self.alea) * 2.0 - 1.0);
+        self.scintille += dt * react * son.aigus * 6.0;
+        if crate::coral::actif(p) && dt > 0.0 {
+            let x = ((son.kick - 0.25) / 0.75).clamp(0.0, 1.0);
+            let but = x * x * (3.0 - 2.0 * x);
+            self.ecart = if but > self.ecart { self.ecart + (but - self.ecart) * (1.0 - (-dt / 0.05).exp()) } else { but.max(self.ecart * (-dt / 0.12).exp()) };
+        }
+        self.defilement += dt * p.nombre("bg_speed") * (1.0 + react * son.basses * 1.5);
         self.bascule += dt * p.nombre("bg_flip");
         self.reelle += dt;
-        self.halo += dt * p.nombre("holo_speed");
+        self.halo += dt * p.nombre("holo_speed") * (1.0 + p.nombre("holo_react") * son.basses * 3.0);
         self.halo_onde += dt * p.nombre("holo_wobble_speed").max(0.0);
         if noise_field(p) && p.texte("bg_sto_tex") == "wave" {
-            self.onde = (self.onde + dt * ONDE_REPOS.2) % 6283.185307;
+            self.onde = (self.onde + dt * onde(&son, react)[2]) % 6283.185307;
         }
     }
 }
@@ -71,7 +149,7 @@ pub fn couleur(texte: &str, repli: &str) -> [f64; 3] {
     [0.37, 0.83, 0.78]
 }
 
-/// (cx, cy, demi-largeur, demi-hauteur) du logo, origine haut gauche : `logo_layout`, sans tremblement. `pulsation` (0,12 = +12 %) ne le fait jamais sortir du cadre.
+/// (cx, cy, demi-largeur, demi-hauteur) du logo, origine haut gauche : `logo_layout`. `pulsation` (0,12 = +12 %) ne le fait jamais sortir du cadre.
 pub fn placer_logo(largeur: f64, hauteur: f64, aspect: f64, echelle: f64, centre: (f64, f64), pulsation: f64, est_texte: bool) -> [f64; 4] {
     let (mut l, mut h);
     if est_texte {
@@ -100,10 +178,26 @@ fn effets(p: &Valeurs) -> (Vec<f64>, Vec<f64>) {
     (fond, logo)
 }
 
-fn rectangle(p: &Valeurs, logo: Option<Logo>, (l, h): (u32, u32)) -> [f64; 4] {
+/// Force de l'effet « logo » (le 5e) : elle dose sa pulsation, son tremblement et son contour.
+fn force_logo(p: &Valeurs) -> f64 {
+    let au = |cle: &str| p.liste(cle).get(4).copied().unwrap_or(0.0);
+    au("fx_on") * au("fx_int") * p.nombre("master")
+}
+
+fn rectangle(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, (l, h): (u32, u32)) -> [f64; 4] {
+    let force = force_logo(p);
+    let ecart = p.nombre("logo_jitter") * hl.son.aigus * force;
     let aspect = logo.map_or(1.0, |x| x.largeur as f64 / x.hauteur as f64);
     let est_texte = logo.is_some_and(|x| x.est_texte);
-    placer_logo(l as f64, h as f64, aspect, p.nombre(if est_texte { "text_scale" } else { "logo_scale" }), (p.nombre("logo_x"), p.nombre("logo_y")), 0.0, est_texte)
+    placer_logo(
+        l as f64,
+        h as f64,
+        aspect,
+        p.nombre(if est_texte { "text_scale" } else { "logo_scale" }),
+        (p.nombre("logo_x") + hl.tremble[0] * ecart, p.nombre("logo_y") + hl.tremble[1] * ecart),
+        p.nombre("logo_pulse") * hl.son.kick * force,
+        est_texte,
+    )
 }
 
 /// Le halo est-il dessine ? Oval (l'ancien halo) n'est pas repris.
@@ -136,7 +230,7 @@ fn taille_logo(rect: &[f64; 4], taille: (u32, u32)) -> (f64, f64) {
 
 /// Les valeurs des deux passes du halo : (`holo_jfa.frag`, `holo.frag`). `champ` = taille du champ de distance ; `u_init` et `u_step` sont poses par le rendu.
 pub fn halo(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32), champ: (u32, u32)) -> (Uniforms, Uniforms) {
-    let rect = rectangle(p, logo, taille);
+    let rect = rectangle(p, hl, logo, taille);
     let (l, h) = taille_logo(&rect, taille);
     let mut g = Sortie(Uniforms::new());
     g.v("u_texel", &[1.0 / champ.0 as f64, 1.0 / champ.1 as f64]);
@@ -167,19 +261,21 @@ impl Sortie {
 pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) -> Uniforms {
     let mut u = Sortie(Uniforms::new());
     let couleur_de = |cle: &str, repli: &str| couleur(p.texte(cle), repli);
-    let (fx_on, fx_int) = (p.liste("fx_on"), p.liste("fx_int"));
-    let force_logo = fx_on.get(4).unwrap_or(&0.0) * fx_int.get(4).unwrap_or(&0.0) * p.nombre("master");
+    let (son, react, overlay) = (hl.son, p.nombre("bg_react").max(0.0), p.nombre("overlay_master"));
+    let kicks = if react > 0.0 { son.nombre as f64 } else { 0.0 };
     let texte = logo.filter(|l| l.est_texte);
 
     u.v("u_res", &[taille.0 as f64, taille.1 as f64]);
     u.n("u_bg_px", 1.0);
     u.v("u_video_crop", &[0.0, 0.0, 1.0, 1.0]);
     // logo
-    u.v("u_logo_rect", &rectangle(p, logo, taille));
+    u.v("u_logo_rect", &rectangle(p, hl, logo, taille));
     u.n("u_logo_on", logo.is_some() as u8 as f64);
     u.n("u_logo_straight", 0.0);
-    u.n("u_logo_opacity", p.nombre("logo_opacity").clamp(0.0, 1.0));
-    u.n("u_glow", (p.nombre("logo_glow") * force_logo).min(3.0));
+    u.n("u_logo_opacity", p.nombre("logo_opacity").clamp(0.0, 1.0) * overlay);
+    u.n("u_glow", (p.nombre("logo_glow") * force_logo(p)).min(3.0) * overlay);
+    u.n("u_bass", son.basses);
+    u.n("u_beat", son.kick);
     u.n("u_glow_radius", p.nombre("logo_glow_radius"));
     u.v("u_glow_color", &couleur_de("logo_glow_color", "#5fd4c8"));
     let (tl, th) = logo.map_or((1.0, 1.0), |l| (l.largeur as f64, l.hauteur as f64));
@@ -200,7 +296,7 @@ pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) 
     u.n("u_bg_frame", (hl.reelle * 30.0).trunc());
     u.v("u_bg_c1", &couleur_de("bg_color1", "#3a1cff"));
     u.v("u_bg_c2", &couleur_de("bg_color2", "#14f0d8"));
-    u.v("u_bg_phase", &[hl.defilement, hl.bascule]);
+    u.v("u_bg_phase", &[hl.defilement, hl.bascule + kicks]);
     u.n("u_bg_tile", p.nombre("bg_tile"));
     u.n("u_bg_checker", p.nombre("bg_checker"));
     u.n("u_bg_react", p.nombre("bg_react").max(0.0));
@@ -213,7 +309,7 @@ pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) 
         "gradient" => 2.0,
         _ => 0.0,
     };
-    u.v("u_sto2", &[champ, p.nombre("bg_sto_invert"), p.nombre("bg_sto_rainbow"), 0.0]);
+    u.v("u_sto2", &[champ, p.nombre("bg_sto_invert"), p.nombre("bg_sto_rainbow"), hl.scintille]);
     u.n("u_sto_soft", p.nombre("bg_sto_soft"));
     u.v("u_sto_tiles", &[p.nombre("bg_sto_tile").round_ties_even().clamp(1.0, 8.0), p.allume("bg_sto_tile_stagger") as u8 as f64]);
     u.n(
@@ -226,15 +322,16 @@ pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) 
     );
     let b = couleur_de("bg_sto_border_color", "#ffffff");
     u.v("u_sto_border", &[b[0], b[1], b[2], p.nombre("bg_sto_border")]);
-    let onde = noise_field(p) && p.texte("bg_sto_tex") == "wave";
-    if onde {
-        u.v("u_sto_wave", &[ONDE_REPOS.0, ONDE_REPOS.1, hl.onde, ONDE_REPOS.3]);
+    let ondule = noise_field(p) && p.texte("bg_sto_tex") == "wave";
+    if ondule {
+        let [amplitude, frequence, _, epaisseur] = onde(&son, react);
+        u.v("u_sto_wave", &[amplitude, frequence, hl.onde, epaisseur]);
     }
-    u.v("u_sto_tex", &[onde as u8 as f64, p.nombre("bg_sto_tex_scale").clamp(0.3, 3.0), p.nombre("bg_sto_tex_contrast").clamp(0.0, 1.0), 0.0]);
+    u.v("u_sto_tex", &[ondule as u8 as f64, p.nombre("bg_sto_tex_scale").clamp(0.3, 3.0), p.nombre("bg_sto_tex_contrast").clamp(0.0, 1.0), 0.0]);
     // Coral : ecart et seuils des trois couches, couleurs
     if crate::coral::actif(p) {
         let lignes = crate::coral::grille(p.nombre("bg_rd_scale")).1 as f64;
-        u.v("u_rd", &[p.nombre("bg_rd_offset"), 0.5 / lignes, p.nombre("bg_rd_layers") * 0.05, 0.0]);
+        u.v("u_rd", &[p.nombre("bg_rd_offset") * (1.0 + 1.5 * react * hl.ecart), 0.5 / lignes, p.nombre("bg_rd_layers") * 0.05, 0.0]);
         u.v("u_rd_crop", &[0.0, 0.0, 1.0, 1.0]);
         for (nom, cle, repli) in
             [("u_rd_c1", "bg_rd_color1", "#ff4a2a"), ("u_rd_c2", "bg_rd_color2", "#2f6bff"), ("u_rd_c3", "bg_rd_color3", "#19d6a5"), ("u_rd_ground", "bg_rd_ground", "#120d14")]
@@ -242,12 +339,13 @@ pub fn scene(p: &Valeurs, hl: &Horloge, logo: Option<Logo>, taille: (u32, u32)) 
             u.v(nom, &couleur_de(cle, repli));
         }
     }
-    // silence, et interrupteurs des effets non repris
-    for nom in ["u_bass", "u_beat", "u_cell", "u_melt", "u_melt_fade", "u_use_pre"] {
+    // reactions du fond ; ni caisse claire ni charley : le detecteur du prototype ne les distingue pas
+    u.v("u_bg_hit", &[react * p.nombre("bg_zoom") * son.kick, 0.0, 0.0]);
+    u.v("u_sto_au", &[react * son.basses, react * son.kick, kicks, 0.0]);
+    // interrupteurs des effets non repris
+    for nom in ["u_cell", "u_melt", "u_melt_fade", "u_use_pre"] {
         u.n(nom, 0.0);
     }
-    u.v("u_bg_hit", &[0.0; 3]);
-    u.v("u_sto_au", &[0.0; 4]);
     u.v("u_fill_k", &[0.0; 4]);
     u.0
 }
@@ -259,7 +357,7 @@ pub fn champ(p: &Valeurs, hl: &Horloge, table: &Table, taille: (u32, u32)) -> Op
         u.v("u_res", &[taille.0 as f64, taille.1 as f64]);
         u.n("u_phase", hl.defilement);
         u.n("u_angle", p.nombre("bg_angle"));
-        u.n("u_kick", 0.0);
+        u.n("u_kick", if p.nombre("bg_react") > 0.0 { hl.son.nombre as f64 } else { 0.0 });
         u.n("u_field", table.champs_noise.get(p.texte("bg_sto_field")).and_then(|n| n.as_f64()).unwrap_or(0.0));
         u.0
     })
@@ -268,7 +366,8 @@ pub fn champ(p: &Valeurs, hl: &Horloge, table: &Table, taille: (u32, u32)) -> Op
 /// Les valeurs de `post.frag` (effets de chaque couche et composition).
 pub fn post(p: &Valeurs, hl: &Horloge, table: &Table, logo: Option<Logo>, taille: (u32, u32), t: f64) -> Uniforms {
     let mut u = Sortie(Uniforms::new());
-    let rect = rectangle(p, logo, taille);
+    let rect = rectangle(p, hl, logo, taille);
+    let (son, overlay) = (hl.son, p.nombre("overlay_master"));
     let lie = p.allume("fx_link");
     let present = logo.is_some() as u8 as f64;
     let (fond, sur_logo) = effets(p);
@@ -283,13 +382,32 @@ pub fn post(p: &Valeurs, hl: &Horloge, table: &Table, logo: Option<Logo>, taille
     u.n("u_time", t);
     u.n("u_ctime", hl.reelle);
     // un vecteur audio par effet (ondulation, onde de choc, glitch, aberration) : basses, aigus, kick, secondes depuis le kick
-    let repos = [0.0, 0.0, 0.0, SANS_KICK, 0.0, 0.0, 0.0, SANS_MESURE, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, SANS_KICK];
-    u.v("u_au_bg", &repos);
-    u.v("u_au_logo", &repos);
-    u.n("u_since_beat", SANS_KICK);
+    let coup = if son.kick > 0.0 { (son.basses + 0.5 * son.kick).min(1.5) } else { son.basses }; // l'ondulation prend un coup a l'attaque
+    let mesure = hl.premier_temps.map_or(SANS_MESURE, |debut| t - debut);
+    let au = [
+        [coup, son.aigus, son.kick, son.depuis],
+        [son.basses, son.aigus, son.kick, mesure],
+        [0.0, 0.0, hl.glitch.force, hl.glitch.tirage as f64],
+        [son.basses, son.aigus, son.kick, son.depuis],
+    ]
+    .concat();
+    u.v("u_au_bg", &au);
+    u.v("u_au_logo", &au);
+    for (nom, v) in [
+        ("u_since_beat", son.depuis),
+        ("u_bass", son.basses),
+        ("u_mid", son.mediums),
+        ("u_high", son.aigus),
+        ("u_rms", son.rms),
+        ("u_beat", son.kick),
+        ("u_dark_beat", son.kick.clamp(0.0, 1.0)),
+        ("u_strobe", hl.strobe),
+    ] {
+        u.n(nom, v);
+    }
     // reglages de salle, a leur valeur neutre : une scene n'y touche pas
     for (nom, v) in [
-        ("u_bg_level", 1.0),
+        ("u_bg_level", p.nombre("bg_master")),
         ("u_camount", p.nombre("comp_amount")),
         ("u_ccx", p.nombre("comp_cx")),
         ("u_ccy", p.nombre("comp_cy")),
@@ -306,18 +424,11 @@ pub fn post(p: &Valeurs, hl: &Horloge, table: &Table, logo: Option<Logo>, taille
         u.n(nom, v);
     }
     for nom in [
-        "u_bass",
-        "u_mid",
-        "u_high",
-        "u_rms",
-        "u_beat",
         "u_flash",
-        "u_strobe",
         "u_foudre",
         "u_hue",
         "u_warmth",
         "u_dark",
-        "u_dark_beat",
         "u_csym",
         "u_csym2",
         "u_cmix",
@@ -337,8 +448,8 @@ pub fn post(p: &Valeurs, hl: &Horloge, table: &Table, logo: Option<Logo>, taille
     let (numero_style, saturation) = table.halo_styles.get(style).map_or((0.0, 0.0), |s| (s[0].as_f64().unwrap_or(0.0), s[1].as_f64().unwrap_or(0.0)));
     let (l, h) = taille_logo(&rect, taille);
     for (nom, v) in [
-        ("u_holo", halo_allume(p, logo) as u8 as f64),
-        ("u_holo_light", p.nombre("holo_intensity")),
+        ("u_holo", halo_allume(p, logo) as u8 as f64 * (1.0 + p.nombre("holo_react") * son.kick * 1.5) * overlay),
+        ("u_holo_light", p.nombre("holo_intensity") * overlay),
         ("u_holo_type", table.halo_types.get(genre).and_then(|n| n.as_f64()).unwrap_or(0.0)),
         ("u_holo_a", p.nombre("holo_a")),
         ("u_holo_b", p.nombre("holo_b")),
@@ -449,18 +560,24 @@ mod tests {
         for (c, s) in cas.iter().zip(&scenes) {
             assert!(s.remarques.is_empty(), "{} : {:?}", s.nom, s.remarques);
             let logo = crate::logo::charger(&s.valeurs, &[export.join("textes")]).unwrap().map(|l| l.info());
+            let valeurs = crate::verifier::valeurs_du_cas(c, s, &table);
+            let entendre = |i: u64| Niveaux::lire(&c["son"][i as usize]);
             let mut hl = Horloge::default();
-            (0..images).for_each(|i| hl.avancer(i as f64 * pas, &s.valeurs));
+            for i in 0..images {
+                hl.son = entendre(i);
+                hl.avancer(i as f64 * pas, &valeurs);
+            }
             let t = (images - 1) as f64 * pas;
-            let (graines, champ_halo) = if halo_allume(&s.valeurs, logo) { halo(&s.valeurs, &hl, logo, taille, (taille.0 / 4, taille.1 / 4)) } else { Default::default() };
+            let (graines, champ_halo) = if halo_allume(&valeurs, logo) { halo(&valeurs, &hl, logo, taille, (taille.0 / 4, taille.1 / 4)) } else { Default::default() };
             let mut etape = None;
-            if crate::coral::actif(&s.valeurs) {
-                let (plan, demi) = (crate::coral::Plan::de(&s.valeurs), crate::coral::demi_precision(&s.valeurs));
+            if crate::coral::actif(&valeurs) {
+                let (plan, demi) = (crate::coral::Plan::de(&valeurs), crate::coral::demi_precision(&valeurs));
                 let (mut marche, mut h) = (crate::coral::Marche::default(), Horloge::default());
                 for i in 0..images {
-                    h.avancer(i as f64 * pas, &s.valeurs);
-                    marche.doit_repartir(&s.valeurs, i as f64 * pas);
-                    etape = Some(marche.avancer(h.dt, &s.valeurs, plan.grille(s.valeurs.nombre("bg_rd_scale")), plan, demi));
+                    h.son = entendre(i);
+                    h.avancer(i as f64 * pas, &valeurs);
+                    marche.doit_repartir(&valeurs, i as f64 * pas, &h.son);
+                    etape = Some(marche.avancer(h.dt, &valeurs, &h.son, plan.grille(valeurs.nombre("bg_rd_scale")), plan, demi));
                 }
             }
             let (zones, simulation) = etape.map_or(Default::default(), |e| (e.zones.unwrap_or_default(), e.simulation));
@@ -469,9 +586,9 @@ mod tests {
                 ("simulation", simulation),
                 ("graines", graines),
                 ("halo", champ_halo),
-                ("scene", scene(&s.valeurs, &hl, logo, taille)),
-                ("post", post(&s.valeurs, &hl, &table, logo, taille, t)),
-                ("champ", champ(&s.valeurs, &hl, &table, taille).unwrap_or_default()),
+                ("scene", scene(&valeurs, &hl, logo, taille)),
+                ("post", post(&valeurs, &hl, &table, logo, taille, t)),
+                ("champ", champ(&valeurs, &hl, &table, taille).unwrap_or_default()),
             ] {
                 for (nom, attendu) in c["uniforms"][programme].as_object().unwrap() {
                     if sans_effet(nom) || nom == "u_ola" {
