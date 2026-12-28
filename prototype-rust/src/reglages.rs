@@ -1,7 +1,7 @@
 //! Reglages et scenes : la table vient de `export/reglages.json` (ecrite par `tools/export_prototype.py`), jamais d'une liste recopiee ici.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -24,6 +24,8 @@ pub struct Table {
     pub halo_types: Map<String, Value>,
     pub halo_styles: Map<String, Value>,
     pub germes: Germes,
+    /// Ce que la panique pose (`core.controls.PANIC_RESET`).
+    pub panique: Map<String, Value>,
     /// Ancienne palette (classic / duo / test) -> style du damier.
     damier_anciens: Map<String, Value>,
 }
@@ -45,6 +47,10 @@ impl Valeurs {
         self.0.get(cle).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default()
     }
 
+    pub fn poser(&mut self, cle: &str, valeur: Value) {
+        self.0.insert(cle.into(), valeur);
+    }
+
     pub fn allume(&self, cle: &str) -> bool {
         self.nombre(cle) >= 0.5
     }
@@ -55,6 +61,8 @@ pub struct Scene {
     pub valeurs: Valeurs,
     /// Ce que le prototype ne sait pas montrer dans cette scene, en clair.
     pub remarques: Vec<String>,
+    /// Capture reduite prise par l'application (JPEG).
+    pub vignette: Option<PathBuf>,
 }
 
 /// Effets non repris : (interrupteur, prefixes de leurs reglages, nom affiche).
@@ -179,7 +187,7 @@ const REPRIS: &[&str] = &[
     "holo_hue",
 ];
 
-/// Reglages sans effet tant que le prototype n'entend rien : le son arrive avec #538.
+/// Reglages du son que le detecteur simple ne suit pas (sources, retards, routage), ou qui ne se voient qu'avec du son : pas signales.
 const SON: &[&str] = &[
     "src_",
     "sens_",
@@ -213,6 +221,7 @@ impl Table {
             halo_types: Map::new(),
             halo_styles: Map::new(),
             germes: Germes::lire(&v["germes"]),
+            panique: v["panique"].as_object().cloned().unwrap_or_default(),
             damier_anciens: Map::new(),
         };
         let textes = |v: &Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
@@ -285,7 +294,7 @@ impl Table {
         }
         valeurs.0.insert("bg_mode".into(), Value::from(source.as_str()));
         self.manques(&valeurs, brute, &mut remarques);
-        Scene { nom, valeurs, remarques }
+        Scene { nom, valeurs, remarques, vignette: None }
     }
 
     fn poser(&self, valeurs: &mut Valeurs, lus: &Map<String, Value>, garde: impl Fn(&str) -> bool, remarques: &mut Vec<String>) {
@@ -367,11 +376,13 @@ pub fn lire_json(chemin: &Path) -> Result<Value, String> {
     serde_json::from_str(texte.trim_start_matches('\u{feff}')).map_err(|e| format!("{} : {e}", chemin.display()))
 }
 
-/// Les scenes d'un fichier de l'application (lecture seule).
+/// Les scenes d'un fichier de l'application (lecture seule). Les vignettes sont dans `previews`, a cote du fichier ; seul leur nom compte, jamais un chemin.
 pub fn lire_scenes(chemin: &Path, table: &Table) -> Result<Vec<Scene>, String> {
     let v = lire_json(chemin)?;
     let liste = v["scenes"].as_array().ok_or_else(|| format!("{} : pas de liste « scenes »", chemin.display()))?;
-    Ok(liste.iter().filter(|s| s.is_object()).map(|s| table.scene(s)).collect())
+    let previews = chemin.parent().unwrap_or(Path::new("")).join("previews");
+    let vignette = |s: &Value| Some(previews.join(Path::new(s["preview"].as_str()?).file_name()?)).filter(|f| f.is_file());
+    Ok(liste.iter().filter(|s| s.is_object()).map(|s| Scene { vignette: vignette(s), ..table.scene(s) }).collect())
 }
 
 #[cfg(test)]

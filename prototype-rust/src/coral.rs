@@ -1,13 +1,14 @@
 //! Fond Coral, partie calcul : plan de la simulation, germes, zones, masque, densite et redessin continu, portes de `core/reaction.py` et de
 //! `Renderer._labyrinth`. Aucun appel graphique ici ; les passes sont dans `simulation.rs`.
-//! « Instant colonization » n'est pas repris. Sans son : ni germes de kick, ni basses (#538).
+//! « Instant colonization » n'est pas repris. Les germes des kicks sont tires au hasard, pas aux memes places.
 
 use std::f64::consts::PI;
 
 use serde_json::Value;
 
 use crate::reglages::Valeurs;
-use crate::uniforms::Uniforms;
+use crate::son::Niveaux;
+use crate::uniforms::{Uniforms, hasard};
 
 const TACHES: [f64; 2] = [0.0367, 0.0649];
 const LIGNES: [f64; 2] = [0.0290, 0.0570];
@@ -145,6 +146,12 @@ impl Symetrie {
     }
 }
 
+/// Une copie d'un germe, decalee par la Liberte.
+fn copie((x, y): (f64, f64), e: [f64; 3], libre: f64, aspect: f64) -> [f64; 3] {
+    let d = DECALAGE_LIBRE * libre;
+    [(x + d * e[0] / aspect).rem_euclid(1.0), (y + d * e[1]).rem_euclid(1.0), RAYON_GERME * (1.0 + 0.3 * libre * e[2])]
+}
+
 /// Tirages au hasard de Python, exportes : ils ne se refont pas a l'identique en Rust.
 #[derive(Clone, Default)]
 pub struct Germes {
@@ -166,13 +173,7 @@ impl Germes {
         let base = ((self.positions.len() as f64 / sym.copies() as f64).round_ties_even() as usize).max(1);
         let libre = libre.clamp(0.0, 1.0);
         let copies = self.positions.iter().take(base).flat_map(|p| sym.orbite(p[0], p[1], aspect));
-        copies
-            .zip(&self.ecarts)
-            .map(|((x, y), e)| {
-                let d = DECALAGE_LIBRE * libre;
-                [(x + d * e[0] / aspect).rem_euclid(1.0), (y + d * e[1]).rem_euclid(1.0), RAYON_GERME * (1.0 + 0.3 * libre * e[2])]
-            })
-            .collect()
+        copies.zip(&self.ecarts).map(|(p, e)| copie(p, [e[0], e[1], e[2]], libre, aspect)).collect()
     }
 }
 
@@ -288,6 +289,8 @@ pub struct Etape {
     pub zones: Option<Uniforms>,
     pub simulation: Uniforms,
     pub living: f64,
+    /// Germes des kicks a poser pendant cette image, quatre par pas.
+    pub germes: Vec<[f64; 3]>,
 }
 
 /// Les temps de derive et le redessin, integres image par image.
@@ -300,6 +303,9 @@ pub struct Marche {
     actif: bool,
     signature: (u32, u32),
     voulue: Option<((u32, u32), f64)>,
+    kicks: u32,
+    attente: Vec<[f64; 3]>,
+    alea: u64,
 }
 
 impl Marche {
@@ -309,7 +315,7 @@ impl Marche {
     }
 
     /// Faut-il repartir des germes a cette image ? Oui a l'activation, et quand la symetrie a change depuis un moment (un curseur en mouvement ne relance pas a chaque cran).
-    pub fn doit_repartir(&mut self, p: &Valeurs, t: f64) -> bool {
+    pub fn doit_repartir(&mut self, p: &Valeurs, t: f64, son: &Niveaux) -> bool {
         let signature = symetrie(p).signature();
         let repart = if !self.actif {
             true
@@ -328,24 +334,28 @@ impl Marche {
         if repart {
             self.redessin.repartir(p.texte("bg_rd_redraw"));
             (self.actif, self.signature, self.voulue) = (true, signature, None);
+            (self.kicks, self.attente) = (son.nombre, Vec::new());
         }
         repart
     }
 
     /// Avance de `dt` secondes. `taille` : grille simulee ; `demi` : etat en 16 bits.
-    pub fn avancer(&mut self, dt: f64, p: &Valeurs, taille: (u32, u32), plan: Plan, demi: bool) -> Etape {
-        let (pas, duree) = pas_par_image(dt, p.nombre("bg_rd_speed"), 0.0, taille, plan, demi);
+    pub fn avancer(&mut self, dt: f64, p: &Valeurs, son: &Niveaux, taille: (u32, u32), plan: Plan, demi: bool) -> Etape {
+        let react = p.nombre("bg_react").max(0.0);
+        let basses = react * son.basses;
+        self.semer_kicks(p, son, react, taille.0 as f64 / taille.1 as f64);
+        let (pas, duree) = pas_par_image(dt, p.nombre("bg_rd_speed"), basses, taille, plan, demi);
         if pas == 0 {
-            return Etape { pas, zones: None, simulation: Uniforms::new(), living: self.redessin.living };
+            return Etape { pas, zones: None, simulation: Uniforms::new(), living: self.redessin.living, germes: Vec::new() };
         }
         self.zones += dt * 0.08 * p.nombre("bg_rd_drift");
         self.masque += dt * 0.05 * p.nombre("bg_rd_mask_drift");
         self.densite += dt * 0.03 * p.nombre("bg_rd_dens_drift");
-        let redessin = self.redessin.avancer(pas as f64 * duree, p.texte("bg_rd_redraw"), p.nombre("bg_rd_redraw_rate"), 0.0);
+        let redessin = self.redessin.avancer(pas as f64 * duree, p.texte("bg_rd_redraw"), p.nombre("bg_rd_redraw_rate"), react * son.kick);
         let sym = symetrie(p);
         let densite = p.texte("bg_rd_dens") != "none" && p.nombre("bg_rd_dens_amount") > 0.0;
         let zonee = p.nombre("bg_rd_mix") > 0.0 || p.nombre("bg_rd_void") > 0.0 || p.texte("bg_rd_mask") != "none" || densite || redessin.actif();
-        let forme = p.nombre("bg_rd_shape").clamp(0.0, 1.0);
+        let forme = (p.nombre("bg_rd_shape") + 0.4 * basses).clamp(0.0, 1.0);
         let mut u = simulation(taille, plan, demi, forme, duree);
         for (nom, v) in [
             ("u_zoned", zonee as u8 as f64),
@@ -357,7 +367,35 @@ impl Marche {
         ] {
             u.insert(nom, vec![v as f32]);
         }
-        Etape { pas, zones: zonee.then(|| self.carte(p, sym, taille, forme, densite, &redessin)), simulation: u, living: redessin.living }
+        let germes = self.attente.drain(..self.attente.len().min(4 * pas as usize)).collect();
+        Etape { pas, zones: zonee.then(|| self.carte(p, sym, taille, forme, densite, &redessin)), simulation: u, living: redessin.living, germes }
+    }
+
+    /// Chaque kick seme quelques germes, repetes selon la symetrie.
+    fn semer_kicks(&mut self, p: &Valeurs, son: &Niveaux, react: f64, aspect: f64) {
+        let nouveaux = son.nombre.wrapping_sub(self.kicks).min(8);
+        self.kicks = son.nombre;
+        if react <= 0.0 {
+            return;
+        }
+        let (sym, living) = (symetrie(p), p.texte("bg_rd_redraw") == "living");
+        let par_kick = if p.allume("bg_rd_bud") { 4 } else { 3 } + if living { (9.0 * react.min(2.0)).round_ties_even() as usize } else { 0 };
+        let libre = if sym.numero == 0 { 0.0 } else { p.nombre("bg_rd_free").clamp(0.0, 1.0) };
+        for _ in 0..nouveaux {
+            if hasard(&mut self.alea) >= p.nombre("bg_rd_spawn") {
+                continue;
+            }
+            for _ in 0..par_kick {
+                let (x, y) = (hasard(&mut self.alea), hasard(&mut self.alea));
+                for place in sym.orbite(x, y, aspect) {
+                    let e = [0; 3].map(|_| hasard(&mut self.alea) * 2.0 - 1.0);
+                    self.attente.push(copie(place, e, libre, aspect));
+                }
+            }
+        }
+        // les plus anciens sont oublies : jamais de file qui s'allonge
+        let garde = if sym.numero == 0 && !living { 4 } else { 32 };
+        self.attente.drain(..self.attente.len().saturating_sub(garde));
     }
 
     /// Les valeurs de `rd_zone.frag`.

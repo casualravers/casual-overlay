@@ -78,7 +78,7 @@ engine/          moteur sans rendu GL (importe core/ et les dependances facultat
 gui/             fenetre de reglages Tk, modules PLATS (importes par leur nom : `audio2wave_gl` ajoute gui/ a `sys.path`) : gl_gui, gui_*, skin, theme, icons, py_modes, gui_colors, gui_gates
 tools/           check_gl.py (`python tools/check_gl.py`), build_portable.py (`python tools/build_portable.py --zip`) ; ils ajoutent la racine du depot a `sys.path`
 docs/            documents de conception (PLAN_POC_GL.md)
-prototype-rust/  prototype de la reecriture en Rust (#271, #526) : projection avec les memes shaders, a juger ; voir son README.md, hors CI
+prototype-rust/  prototype de la reecriture en Rust (#271, #526) : projection avec les memes shaders et ecran de jeu Tauri, a juger ; voir son README.md, hors CI
 lanceur/         casual-gpu.exe : Python sur la carte graphique dediee (#528), avec sa source et son empreinte
 Racine : audio2wave_gl.py (point d'entree), start.bat (lanceur, a garder ici), README.md, CLAUDE.md, requirements-gl.txt. `engine/diagnostics.py` : diagnostic de demarrage.
 sources/audio2wave/  audio2wave (copie interne, modules plats, voir plus haut)

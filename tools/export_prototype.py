@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import random
 import sys
 import time
@@ -30,7 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import audio2wave_gl as gl                          # noqa: E402
-from core import halo_types, holo, params_schema, reaction, scenes, sto_fields  # noqa: E402
+from core import controls, halo_types, holo, params_schema, reaction, scenes, sto_fields  # noqa: E402
 from engine.projection import logo_signature        # noqa: E402
 from engine.render import load_logo, logo_layout, render_text    # noqa: E402
 
@@ -83,7 +84,23 @@ CAS = (
     ("coral-x16", _coral(speed=16.0), {}),
     ("coral-fin", _coral(scale=0.3), {}),
     ("coral-fin-x16", _coral(scale=0.3, speed=16.0), {}),
+    # Son fabrique et reglages de salle (#538, voir EN_PLUS). Sans tremblement ni germes de kick : ils sont tires au hasard.
+    ("son-duo", dict(DUO, bg_react=1.2, bg_zoom=1.5), dict(holo_on=1.0, holo_react=1.0, logo_jitter=0.0, fx_on=[1, 1, 1, 1, 1], logo_pulse=0.3)),
+    ("son-noise", dict(bg_palette="stochastique", bg_sto_tex="wave", bg_react=0.8), dict(logo_jitter=0.0)),
+    ("son-coral", _coral(spawn=0.0, redraw="wave", redraw_rate=2.0, layers=0.5), dict(logo_jitter=0.0)),
+    ("salle-masters", DUO, dict(holo_on=1.0, holo_type="neon", fx_on=[1, 0, 0, 1, 1])),
+    ("salle-panique", DUO, dict(holo_on=1.0, fx_on=[1, 1, 1, 1, 1])),
 )
+
+
+def _son(i: int) -> list[float]:
+    """Son fabrique de l'image `i` : [basses, mediums, aigus, rms, kick, secondes depuis le kick, kicks], un kick toutes les 30 images."""
+    depuis = (i % 30) * PAS + 0.004
+    return [0.5 + 0.4 * math.sin(i * 0.2), 0.4 + 0.3 * math.sin(i * 0.11), 0.35 + 0.3 * math.sin(i * 0.7), 0.5, math.exp(-depuis / 0.12), depuis, i // 30 + 1]
+
+
+EN_PLUS = {**{n: {"son": [_son(i) for i in range(IMAGES)]} for n in ("son-duo", "son-noise", "son-coral")},
+           "salle-masters": {"masters": {"fx_master": 0.6, "bg_master": 0.4, "overlay_master": 0.7}}, "salle-panique": {"panique": True}}
 
 # Scenes affichees l'une apres l'autre sans rien recreer ; seule la derniere image se compare, chacune finit donc sur ce qu'elle verifie.
 SUITES = {
@@ -98,6 +115,15 @@ def _ecarts(graine: int, n: int) -> list:
     """Les tirages de `reaction.colonize` pour cette graine (decalage x, y et rayon de chaque copie d'un germe)."""
     hasard = random.Random(graine)
     return [[hasard.uniform(-1.0, 1.0) for _ in range(3)] for _ in range(n)]
+
+
+def calculs_strobe() -> list:
+    """Le limiteur de l'application sur des demandes a chaque image, avec un trou : ce qu'il accepte."""
+    cas = []
+    for hz, duree, cadence in ((10.0, 8.0, 144.0), (3.0, 2.0, 60.0), (30.0, 1.0, 60.0)):
+        limiteur, instants = controls.StrobeLimiter(), [i / cadence for i in range(int(14 * cadence)) if not 4.0 < i / cadence < 5.5]
+        cas.append({"hz": hz, "duree": duree, "instants": instants, "attendu": [limiteur.allow(t, hz, duree) for t in instants]})
+    return cas
 
 
 def calculs_coral() -> dict:
@@ -130,6 +156,7 @@ def table() -> dict:
     return {"logo_defaut": str(gl.DEFAULT_PARAMS["logo_path"]), "champs_noise": {v: sto_fields.index(v) for v in sto_fields.VALUES},
             "damier_anciens": params_schema.LEGACY_BG_PALETTES,
             "halo_types": {v: halo_types.index(v) for v in halo_types.VALUES}, "halo_styles": {v: [halo_types.style_index(v), halo_types.style_base_sat(v)] for v in halo_types.STYLE_VALUES},
+            "panique": {**{k: v for k, v in controls.PANIC_RESET.items() if k in params_schema.BY_KEY}, "fx_on": [0] * 5, "fxl_on": [0] * 4},
             "germes": {"positions": reaction.initial_seeds(0), "ecarts": _ecarts(0, 64)},
             "reglages": [{"cle": p.key, "defaut": p.default, "min": p.lo, "max": p.hi, "choix": list(p.choices) if p.choices else None, "portee": p.scope} for p in params_schema.TABLE]}
 
@@ -138,7 +165,7 @@ def table_de_calculs() -> dict:
     """Entrees et resultats des fonctions pures reprises en Rust, pour les comparer sans carte graphique."""
     places = [(l, h, a, e, x, y, pulse, texte) for l, h in ((1280, 720), (1920, 1080), (1024, 768)) for a in (0.4, 1.0, 6.0) for e in (0.2, 0.9)
               for x, y in ((0.5, 0.5), (0.1, 0.95)) for pulse in (0.0, 0.12, 0.5) for texte in (False, True)]
-    return {"coral": calculs_coral(), "places": [{"entrees": list(c[:7]), "texte": c[7], "attendu": list(logo_layout(c[0], c[1], c[2], c[3], (c[4], c[5]), c[6], (0.0, 0.0), "height" if c[7] else "box"))} for c in places],
+    return {"strobe": calculs_strobe(), "coral": calculs_coral(), "places": [{"entrees": list(c[:7]), "texte": c[7], "attendu": list(logo_layout(c[0], c[1], c[2], c[3], (c[4], c[5]), c[6], (0.0, 0.0), "height" if c[7] else "box"))} for c in places],
             "portees": [{"entrees": [r, l, h], "attendu": holo.halo_range(r, l, h)} for r in (0.0, 0.3, 1.3, 3.0) for l in (0.0, 0.1, 0.5, 1.7) for h in (0.0, 0.05, 0.4, 0.95)],
             "pas": [{"entrees": [l, h], "attendu": holo.jfa_steps(l, h)} for l, h in ((1, 1), (2, 1), (16, 9), (320, 180), (256, 144), (480, 270), (960, 540))]}
 
@@ -199,7 +226,19 @@ def _nombres(v) -> list[float]:
     return [float(x) for x in v] if isinstance(v, (tuple, list)) else [float(v)]
 
 
-def dessiner(ctx, *suite: dict):
+def en_salle(p: dict, plus: dict) -> dict:
+    """Les masters ou la panique d'un cas, poses comme le fait l'application."""
+    p = {**p, **plus.get("masters", {})}
+    if plus.get("panique"):
+        controls.panic(p)
+    return p
+
+
+def etat_du_son(v: list | None) -> dict:
+    return dict(SILENCE) if v is None else dict(zip(("bass", "mid", "high", "rms", "beat", "since_beat", "beats"), v))
+
+
+def dessiner(ctx, *suite: dict, son: list | None = None):
     """Dessine `IMAGES` images de chaque reglage de `suite`, l'un apres l'autre ; rend (image RGB haut en premier, {programme: {uniform: valeurs}}) de la derniere."""
     r = gl.Renderer(ctx, (64, 36), None)
     poser_logo(r, suite[0])
@@ -220,7 +259,7 @@ def dessiner(ctx, *suite: dict):
     r._set, r._bind_scene_units = note, fige_scene
     for i in range(IMAGES * len(suite)):
         p = suite[i // IMAGES]
-        r.draw(fbo, TAILLE, dict(SILENCE), p, i * PAS)
+        r.draw(fbo, TAILLE, etat_du_son(son[i] if son else None), p, i * PAS)
     for nom in ("u_au_bg", "u_au_logo"):              # tableaux ecrits en octets, hors de `_set`
         if nom in r.post_prog:
             vus["post"][nom] = [float(x) for x in np.array(r.post_prog[nom].value, dtype=float).ravel()]
@@ -242,9 +281,10 @@ def exporter(sortie: Path) -> None:
     ctx = contexte()
     cas = []
     for scene in fabriquees:
-        image, uniforms = dessiner(ctx, valeurs(scene))
+        plus = EN_PLUS.get(scene["name"], {})
+        image, uniforms = dessiner(ctx, en_salle(valeurs(scene), plus), son=plus.get("son"))
         gl.PIL_Image.fromarray(image).save(sortie / "reference" / f"{scene['name']}.png")
-        cas.append({"nom": scene["name"], "uniforms": uniforms})
+        cas.append({"nom": scene["name"], "uniforms": uniforms, **plus})
         print(f"  {scene['name']} : {sum(len(u) for u in uniforms.values())} valeurs")
     par_nom = {s["name"]: valeurs(s) for s in fabriquees}
     for nom, suite in SUITES.items():

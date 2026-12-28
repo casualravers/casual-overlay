@@ -1,5 +1,5 @@
-# Variante GNU : elle se passe des outils C++ de Microsoft.
+# Variante tout LLVM : compile sans les outils C++ de Microsoft. La variante "gnu" ne sait pas fabriquer les bibliotheques d'import des paquets Windows recents (voir README.md).
 [toolchain]
-channel = "stable-x86_64-pc-windows-gnu"
+channel = "stable-x86_64-pc-windows-gnullvm"
 profile = "minimal"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "rust-mingw"]

@@ -8,6 +8,7 @@ use glow::HasContext;
 use crate::coral::{self, Marche, Plan, Symetrie};
 use crate::reglages::{Table, Valeurs};
 use crate::rendu::{Programme, Surface, lier, texture};
+use crate::son::Niveaux;
 use crate::uniforms::Uniforms;
 
 /// Un seul changement de taille de grille par ce delai (secondes).
@@ -76,15 +77,15 @@ impl Simulation {
     }
 
     /// Fait avancer le motif de `dt` secondes et rend la texture que lit `scene.frag`.
-    pub fn image(&mut self, p: &Valeurs, table: &Table, dt: f64, t: f64) -> Result<glow::Texture, String> {
+    pub fn image(&mut self, p: &Valeurs, table: &Table, son: &Niveaux, dt: f64, t: f64) -> Result<glow::Texture, String> {
         let demi = coral::demi_precision(p);
         self.tailler(p.nombre("bg_rd_scale"), Plan::de(p), demi, t)?;
-        if self.marche.doit_repartir(p, t) {
+        if self.marche.doit_repartir(p, t, son) {
             self.semer(table, coral::symetrie(p), p.nombre("bg_rd_free"), demi)?;
         }
         let g = self.grille.as_ref().unwrap();
-        let etape = self.marche.avancer(dt, p, g.taille, self.plan, g.demi);
-        self.avancer(etape.pas, etape.zones.as_ref(), &etape.simulation);
+        let etape = self.marche.avancer(dt, p, son, g.taille, self.plan, g.demi);
+        self.avancer(etape.pas, etape.zones.as_ref(), &etape.simulation, &etape.germes);
         self.surveiller(t, table, p)?;
         let douceur = p.nombre("bg_rd_smooth");
         if douceur > 0.0 {
@@ -138,7 +139,7 @@ impl Simulation {
         Ok(())
     }
 
-    fn avancer(&mut self, pas: u32, zones: Option<&Uniforms>, valeurs: &Uniforms) {
+    fn avancer(&mut self, pas: u32, zones: Option<&Uniforms>, valeurs: &Uniforms, germes: &[[f64; 3]]) {
         if pas == 0 {
             return;
         }
@@ -154,7 +155,17 @@ impl Simulation {
             for (nom, unite) in [("u_state", 0), ("u_zone", 1), ("u_ds", 2)] {
                 self.pas.unite(gl, nom, unite);
             }
+            let mut paquets = germes.chunks(4);
             for _ in 0..pas {
+                let paquet = paquets.next().unwrap_or_default();
+                if !paquet.is_empty() {
+                    let mut v = [0f32; 12];
+                    for (place, [x, y, rayon]) in v.chunks_mut(3).zip(paquet) {
+                        place.copy_from_slice(&[*x as f32, *y as f32, (rayon / self.plan.reduction) as f32]);
+                    }
+                    self.pas.poser(gl, "u_seeds", &v);
+                }
+                self.pas.poser(gl, "u_nseeds", &[paquet.len() as f32]);
                 self.pas.poser(gl, "u_step", &[(self.pas_faits % 4096) as f32]);
                 self.pas_faits = self.pas_faits.wrapping_add(1);
                 lier(gl, 0, g.etat[g.courant].texture);
@@ -235,7 +246,7 @@ impl Simulation {
         self.semer(table, Symetrie::nouvelle("none", 4.0), 0.0, demi)?;
         self.pas_faits = 0; // l'arrondi au hasard en 16 bits en depend
         let u = coral::simulation(self.grille.as_ref().unwrap().taille, self.plan, demi, forme, self.plan.duree);
-        (0..pas / 20).for_each(|_| self.avancer(20, None, &u));
+        (0..pas / 20).for_each(|_| self.avancer(20, None, &u, &[]));
         let (l, h) = coral::grille(1.0);
         self.montrer((l, h), false, 0.0)?;
         let mut octets = vec![0u8; (l * h * 8) as usize];

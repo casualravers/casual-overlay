@@ -16,21 +16,63 @@ use raw_window_handle::HasWindowHandle;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, NamedKey};
 use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, Window, WindowId};
 
-use crate::reglages::{Scene, Table};
+use crate::canal::{self, Canal};
+use crate::chargeur::{Chargeur, Pret};
+use crate::logo::ImageLogo;
+use crate::reglages::{Scene, Table, Valeurs};
 use crate::rendu::{Rendu, lire_pixels};
+use crate::salle::Salle;
+use crate::son::Micro;
 use crate::verifier::{self, Chrono};
-use crate::{Action, Options, dossier_shaders, logo};
+use crate::{Action, Options, dossier_shaders};
+
+/// Projection fermee et plus personne pour la rouvrir : le moteur n'a pas de fenetre, il ne doit pas rester en memoire a l'insu de tous.
+const SEUL_S: Duration = Duration::from_secs(30);
+
+use serde_json::{Value, json};
 
 pub fn ouvrir(options: Options, table: Table, scenes: Vec<Scene>, rang: usize, debut: Instant) -> Result<(), String> {
-    let boucle = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut appli = Appli { options, table, scenes, rang, debut, etat: None, resultat: Ok(()) };
+    let boucle = EventLoop::<()>::with_user_event().build().map_err(|e| e.to_string())?;
+    let proxy = boucle.create_proxy();
+    let chargeur = Chargeur::nouveau(options.textes.clone(), reveil(&proxy));
+    let essai = options.action != Action::Projeter;
+    let canal = (options.canal && !essai).then(|| Canal::ouvrir(&canal::fichier(), scenes.iter().map(|s| s.vignette.clone()).collect(), reveil(&proxy))).transpose()?;
+    let micro = options.micro.clone().filter(|_| !essai).map(Micro::ouvrir);
+    let valeurs = scenes[rang].valeurs.clone();
+    let projette = !options.attente;
+    let mut appli = Appli {
+        options,
+        table,
+        scenes,
+        rang,
+        valeurs,
+        debut,
+        etat: None,
+        resultat: Ok(()),
+        chargeur,
+        canal,
+        micro,
+        salle: Salle::default(),
+        projette,
+        publie: Value::Null,
+        demandee: None,
+        annonce: None,
+    };
     boucle.run_app(&mut appli).map_err(|e| e.to_string())?;
     appli.resultat
+}
+
+/// Reveille la boucle d'evenements, qui dort quand rien n'est projete.
+fn reveil(proxy: &EventLoopProxy<()>) -> impl Fn() + Send + Clone + 'static {
+    let proxy = proxy.clone();
+    move || {
+        let _ = proxy.send_event(());
+    }
 }
 
 struct Appli {
@@ -38,6 +80,18 @@ struct Appli {
     table: Table,
     scenes: Vec<Scene>,
     rang: usize,
+    /// Reglages de la scene, masters et panique compris.
+    valeurs: Valeurs,
+    chargeur: Chargeur,
+    canal: Option<Canal>,
+    micro: Option<Micro>,
+    salle: Salle,
+    projette: bool,
+    publie: Value,
+    /// Scene demandee dont le logo se charge.
+    demandee: Option<usize>,
+    /// Scene posee, a annoncer des que son image est a l'ecran.
+    annonce: Option<usize>,
     debut: Instant,
     etat: Option<Etat>,
     resultat: Result<(), String>,
@@ -54,6 +108,8 @@ struct Etat {
     cadence: Cadence,
     chronos: VecDeque<Chrono>,
     premiere: bool,
+    logo: Option<Arc<ImageLogo>>,
+    ecrans: Vec<MonitorHandle>,
 }
 
 /// Limiteur a la frequence de l'ecran + 2 % : en plein ecran sans bordure, la synchronisation verticale ne tient pas toujours (mesure dans l'application).
@@ -65,20 +121,34 @@ struct Cadence {
     intervalles: Vec<f64>,
     gpu: Vec<f64>,
     depuis: Instant,
+    /// Intervalles depuis la derniere mesure demandee par le canal.
+    mesure: Vec<f64>,
 }
 
 impl Cadence {
     fn nouvelle(hz: f64) -> Cadence {
         let t = Instant::now();
-        Cadence { pas: Duration::from_secs_f64(1.0 / (hz.max(20.0) * 1.02)), prochaine: t, derniere: None, intervalles: Vec::new(), gpu: Vec::new(), depuis: t }
+        Cadence { pas: Duration::from_secs_f64(1.0 / (hz.max(20.0) * 1.02)), prochaine: t, derniere: None, intervalles: Vec::new(), gpu: Vec::new(), depuis: t, mesure: Vec::new() }
     }
 
     fn image(&mut self) {
         let t = Instant::now();
         if let Some(avant) = self.derniere.replace(t) {
-            self.intervalles.push((t - avant).as_secs_f64() * 1000.0);
+            let ms = (t - avant).as_secs_f64() * 1000.0;
+            self.intervalles.push(ms);
+            self.mesure.push(ms);
+            if self.mesure.len() > 200_000 {
+                self.mesure.clear(); // jamais demandee : on ne la garde pas indefiniment
+            }
         }
         self.prochaine = (self.prochaine + self.pas).max(t); // en retard : on repart de maintenant, sans rafale pour rattraper
+    }
+
+    fn mesurer(&mut self) -> Value {
+        let mut v = std::mem::take(&mut self.mesure);
+        v.sort_by(f64::total_cmp);
+        let part = |x: f64| v.get(((v.len() as f64 - 1.0) * x) as usize).copied().unwrap_or(0.0);
+        json!({"type": "mesure", "images": v.len(), "mediane": part(0.5), "p99": part(0.99), "pire": part(1.0), "duree": v.iter().sum::<f64>() / 1000.0})
     }
 
     fn resume(&mut self) -> String {
@@ -128,17 +198,52 @@ impl Etat {
         println!("Carte graphique : {}", unsafe { gl.get_parameter_string(glow::RENDERER) });
         let rendu = Rendu::nouveau(gl.clone(), &dossier_shaders())?;
         let hz = ecran.refresh_rate_millihertz().unwrap_or(60_000) as f64 / 1000.0;
-        Ok(Etat { fenetre, surface, contexte, gl, rendu, ecran, depart: Instant::now(), cadence: Cadence::nouvelle(hz), chronos: VecDeque::new(), premiere: true })
+        Ok(Etat {
+            fenetre,
+            surface,
+            contexte,
+            gl,
+            rendu,
+            ecran,
+            depart: Instant::now(),
+            cadence: Cadence::nouvelle(hz),
+            chronos: VecDeque::new(),
+            premiere: true,
+            logo: None,
+            ecrans: boucle.available_monitors().collect(),
+        })
     }
 
     fn montrer(&mut self, o: &Options) {
-        let _ = self.surface.set_swap_interval(&self.contexte, SwapInterval::Wait(NonZeroU32::MIN));
+        let _ = self.surface.set_swap_interval(&self.contexte, if o.sans_synchro { SwapInterval::DontWait } else { SwapInterval::Wait(NonZeroU32::MIN) });
+        self.cadence.derniere = None; // le temps passe ferme n'est pas une image lente
         if o.plein_ecran {
             self.fenetre.set_fullscreen(Some(Fullscreen::Borderless(Some(self.ecran.clone()))));
         }
         self.curseur();
         self.fenetre.set_visible(true);
         self.fenetre.request_redraw();
+    }
+
+    fn cacher(&mut self) {
+        self.fenetre.set_fullscreen(None);
+        self.fenetre.set_visible(false);
+    }
+
+    /// Passe sur un autre ecran, en gardant le plein ecran.
+    fn changer_ecran(&mut self, rang: usize) {
+        let Some(ecran) = self.ecrans.get(rang).cloned() else { return };
+        let (coin, place, taille) = (ecran.position(), ecran.size(), self.fenetre.outer_size());
+        let plein = self.fenetre.fullscreen().is_some();
+        self.fenetre.set_fullscreen(None);
+        let milieu = |c: i32, p: u32, t: u32| c + (p.saturating_sub(t) / 2) as i32;
+        self.fenetre.set_outer_position(PhysicalPosition::new(milieu(coin.x, place.width, taille.width), milieu(coin.y, place.height, taille.height)));
+        if plein {
+            self.fenetre.set_fullscreen(Some(Fullscreen::Borderless(Some(ecran.clone()))));
+        }
+        self.cadence = Cadence::nouvelle(ecran.refresh_rate_millihertz().unwrap_or(60_000) as f64 / 1000.0);
+        self.ecran = ecran;
+        self.curseur();
     }
 
     fn basculer(&mut self) {
@@ -153,21 +258,28 @@ impl Etat {
         self.fenetre.set_cursor_visible(self.fenetre.fullscreen().is_none() || ici == self.fenetre.primary_monitor());
     }
 
-    fn poser_scene(&mut self, s: &Scene, rang: usize, total: usize, textes: &[std::path::PathBuf]) -> Result<(), String> {
+    fn poser_logo(&mut self, s: &Scene, total: usize, pret: Pret) -> Result<(), String> {
+        let rang = pret.rang;
         println!("Scene {}/{total} : {}", rang + 1, s.nom);
         s.remarques.iter().for_each(|r| println!("    {r}"));
-        let image = logo::charger(&s.valeurs, textes).unwrap_or_else(|e| {
-            println!("    {e}");
-            None
-        });
-        self.rendu.poser_logo(image.as_ref())
+        pret.souci.iter().for_each(|e| println!("    {e}"));
+        // Le meme logo que la scene d'avant : rien a envoyer a la carte graphique.
+        let meme = match (&self.logo, &pret.logo) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if !meme {
+            self.rendu.poser_logo(pret.logo.as_deref())?;
+            self.logo = pret.logo;
+        }
+        Ok(())
     }
 
-    fn dessiner(&mut self, s: &Scene, table: &Table, stats: bool, capture: Option<&std::path::Path>) -> Result<(), String> {
+    fn dessiner(&mut self, p: &Valeurs, table: &Table, t: f64, stats: bool, capture: Option<&std::path::Path>) -> Result<(), String> {
         let taille = self.fenetre.inner_size();
         let (Some(l), Some(h)) = (NonZeroU32::new(taille.width), NonZeroU32::new(taille.height)) else { return Ok(()) }; // fenetre reduite
         let chrono = stats.then(|| Chrono::nouveau(&self.gl)).transpose()?;
-        self.rendu.dessiner(None, (l.get(), h.get()), &s.valeurs, table, self.depart.elapsed().as_secs_f64())?;
+        self.rendu.dessiner(None, (l.get(), h.get()), p, table, t)?;
         if let Some(c) = chrono {
             c.arreter(&self.gl);
             self.chronos.push_back(c);
@@ -199,27 +311,127 @@ impl Appli {
             Action::Coral => return verifier::coral(&etat.gl, &self.table).map(|()| false),
             _ => {}
         }
-        etat.poser_scene(&self.scenes[self.rang], self.rang, self.scenes.len(), &self.options.textes)?;
-        etat.montrer(&self.options);
+        self.chargeur.demander(self.rang, &self.scenes[self.rang].valeurs);
+        let pret = self.chargeur.attendre().ok_or("le fil des logos s'est arrete")?;
+        etat.poser_logo(&self.scenes[self.rang], self.scenes.len(), pret)?;
+        if self.projette {
+            etat.montrer(&self.options);
+        }
         self.etat = Some(etat);
         Ok(true)
     }
 
     fn changer(&mut self, pas: isize) -> Result<(), String> {
         let n = self.scenes.len();
-        self.rang = (self.rang as isize + pas).rem_euclid(n as isize) as usize;
+        let depart = self.demandee.unwrap_or(self.rang);
+        self.demander_scene((depart as isize + pas).rem_euclid(n as isize) as usize);
+        Ok(())
+    }
+
+    fn demander_scene(&mut self, rang: usize) {
+        if let Some(s) = self.scenes.get(rang) {
+            self.demandee = Some(rang);
+            self.chargeur.demander(rang, &s.valeurs);
+        }
+    }
+
+    /// Ce qui est arrive depuis la derniere image : logo pret, demandes du canal. Rend (il faut quitter, le strobe est demande).
+    fn suivre(&mut self) -> Result<(bool, bool), String> {
+        let Some(e) = &mut self.etat else { return Ok((false, false)) };
+        let mut refaire = false;
+        if let Some(pret) = self.chargeur.pret().filter(|p| self.demandee == Some(p.rang)) {
+            (self.rang, self.demandee, self.annonce) = (pret.rang, None, Some(pret.rang));
+            e.poser_logo(&self.scenes[self.rang], self.scenes.len(), pret)?;
+            self.salle.nouvelle_scene();
+            refaire = true;
+        }
+        let (mut quitter, mut strobe) = (false, false);
+        if let Some(canal) = &self.canal {
+            let d = canal.prendre();
+            (quitter, strobe) = (d.quitter, d.strobe || d.appui);
+            if d.panique {
+                self.salle.paniquer();
+            }
+            for (cle, v) in &d.masters {
+                self.salle.regler(&self.table, cle, *v);
+            }
+            refaire |= d.panique || !d.masters.is_empty();
+            if let Some(rang) = d.ecran {
+                e.changer_ecran(rang);
+            }
+            if let Some(voulu) = d.projection.filter(|v| *v != self.projette) {
+                self.projette = voulu;
+                if voulu { e.montrer(&self.options) } else { e.cacher() }
+            }
+            if d.mesure {
+                canal.dire(e.cadence.mesurer());
+            }
+            if let Some(rang) = d.scene {
+                self.demander_scene(rang);
+            }
+        }
+        if refaire {
+            self.valeurs = self.salle.appliquer(&self.scenes[self.rang].valeurs, &self.table);
+        }
+        self.publier(strobe);
+        Ok((quitter, strobe))
+    }
+
+    /// L'etat, avec les champs de la telecommande (`core/remote_state.py`) quand ils existent. `m` : ce qui manque a une scene ; `ecrans`, `ecran` : propres au prototype.
+    fn publier(&mut self, strobe: bool) {
+        let (Some(canal), Some(e)) = (&self.canal, &self.etat) else { return };
+        let msg = self.micro.as_ref().map(|m| m.message()).unwrap_or_default();
+        let principal = e.fenetre.primary_monitor();
+        let vivant = json!([self.rang, self.projette, self.salle.masters(), msg, e.ecrans.iter().position(|x| *x == e.ecran), strobe]);
+        if vivant == self.publie {
+            return;
+        }
+        let ligne = |(i, s): (usize, &Scene)| json!({"i": i, "n": s.nom.chars().take(60).collect::<String>(), "m": s.remarques, "t": s.vignette.is_some()});
+        let ecran = |x: &MonitorHandle| json!({"n": x.name(), "l": x.size().width, "h": x.size().height, "principal": Some(x) == principal.as_ref()});
+        canal.publier(json!({
+            "v": 2,
+            "set": {"name": "", "scenes": self.scenes.iter().enumerate().map(ligne).collect::<Vec<_>>(), "active": self.rang},
+            "masters": vivant[2],
+            "projection": self.projette,
+            "msg": msg,
+            "ecrans": e.ecrans.iter().map(ecran).collect::<Vec<_>>(),
+            "ecran": vivant[4],
+            "strobe": strobe,
+        }));
+        self.publie = vivant;
+    }
+
+    /// Echap ou la croix : quitte, sauf si un autre programme pilote ; alors la projection s'arrete seulement.
+    fn fermer(&mut self, boucle: &ActiveEventLoop) {
         match &mut self.etat {
-            Some(e) => e.poser_scene(&self.scenes[self.rang], self.rang, n, &self.options.textes),
-            None => Ok(()),
+            Some(e) if self.canal.as_ref().is_some_and(|c| c.seul().is_none()) => {
+                self.projette = false;
+                e.cacher();
+                self.publier(false);
+            }
+            _ => self.arreter(boucle, Ok(())),
         }
     }
 
     /// Une image ; vrai quand la duree demandee est passee.
     fn image(&mut self) -> Result<bool, String> {
+        let (quitter, strobe) = self.suivre()?;
+        if quitter {
+            return Ok(true);
+        }
+        if !self.projette {
+            return Ok(false);
+        }
         let Some(e) = &mut self.etat else { return Ok(false) };
+        let t = e.depart.elapsed().as_secs_f64();
+        e.rendu.horloge.son = self.micro.as_mut().map(|m| m.niveaux()).unwrap_or_default();
+        e.rendu.horloge.strobe = self.salle.strobe(t, strobe, &self.valeurs);
         let fini = self.options.duree.is_some_and(|d| e.depart.elapsed().as_secs_f64() >= d);
         let capture = self.options.capture.as_deref().filter(|_| fini);
-        e.dessiner(&self.scenes[self.rang], &self.table, self.options.stats, capture)?;
+        e.dessiner(&self.valeurs, &self.table, t, self.options.stats, capture)?;
+        if let (Some(rang), Some(canal)) = (self.annonce.take(), &self.canal) {
+            canal.dire(json!({"type": "affichee", "index": rang}));
+        }
         if std::mem::take(&mut e.premiere) {
             println!("Premiere image {:.0} ms apres le lancement", self.debut.elapsed().as_secs_f64() * 1000.0);
         }
@@ -241,9 +453,20 @@ impl ApplicationHandler for Appli {
         }
     }
 
+    /// Une demande du canal ou un logo pret. En projection, la prochaine image s'en charge.
+    fn user_event(&mut self, boucle: &ActiveEventLoop, _: ()) {
+        if !self.projette {
+            match self.suivre() {
+                Ok((true, _)) => self.arreter(boucle, Ok(())),
+                Ok(_) => {}
+                Err(e) => self.arreter(boucle, Err(e)),
+            }
+        }
+    }
+
     fn window_event(&mut self, boucle: &ActiveEventLoop, _id: WindowId, evenement: WindowEvent) {
         let suite = match evenement {
-            WindowEvent::CloseRequested => return self.arreter(boucle, Ok(())),
+            WindowEvent::CloseRequested => return self.fermer(boucle),
             WindowEvent::Resized(t) => {
                 if let (Some(e), Some(l), Some(h)) = (&self.etat, NonZeroU32::new(t.width), NonZeroU32::new(t.height)) {
                     e.surface.resize(&e.contexte, l, h);
@@ -251,7 +474,7 @@ impl ApplicationHandler for Appli {
                 Ok(())
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => match event.logical_key.as_ref() {
-                Key::Named(NamedKey::Escape) => return self.arreter(boucle, Ok(())),
+                Key::Named(NamedKey::Escape) => return self.fermer(boucle),
                 Key::Named(NamedKey::ArrowRight) => self.changer(1),
                 Key::Named(NamedKey::ArrowLeft) => self.changer(-1),
                 Key::Character("f" | "F") if !event.repeat => {
@@ -276,7 +499,13 @@ impl ApplicationHandler for Appli {
 
     fn about_to_wait(&mut self, boucle: &ActiveEventLoop) {
         if let Some(e) = &self.etat {
-            if Instant::now() >= e.cadence.prochaine {
+            if !self.projette {
+                match self.canal.as_ref().and_then(Canal::seul) {
+                    Some(d) if d >= SEUL_S => self.arreter(boucle, Ok(())),
+                    Some(d) => boucle.set_control_flow(ControlFlow::WaitUntil(Instant::now() + SEUL_S - d)),
+                    None => boucle.set_control_flow(ControlFlow::Wait),
+                }
+            } else if Instant::now() >= e.cadence.prochaine {
                 e.fenetre.request_redraw();
                 boucle.set_control_flow(ControlFlow::Poll);
             } else {

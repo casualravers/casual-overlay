@@ -4,12 +4,26 @@ use std::sync::Arc;
 
 use glow::HasContext;
 
-use crate::reglages::{Scene, Table, lire_json};
+use crate::reglages::{Scene, Table, Valeurs, lire_json};
 use crate::rendu::{HorsEcran, Rendu};
+use crate::salle::Salle;
+use crate::son::Niveaux;
 use crate::{dossier_export, dossier_shaders, logo, uniforms};
 
 /// Ecart moyen accepte entre les deux images, sur 255 (critere 5 de #526).
 const ECART_MOYEN: f64 = 2.0;
+
+/// Les reglages d'un cas : ceux de la scene, avec les masters ou la panique que l'application a recus aussi.
+pub fn valeurs_du_cas(cas: &serde_json::Value, s: &Scene, table: &Table) -> Valeurs {
+    let mut salle = Salle::default();
+    for (cle, v) in cas["masters"].as_object().into_iter().flatten() {
+        salle.regler(table, cle, v.as_f64().unwrap_or(1.0));
+    }
+    if cas["panique"].as_bool() == Some(true) {
+        salle.paniquer();
+    }
+    salle.appliquer(&s.valeurs, table)
+}
 
 fn preparer(gl: &Arc<glow::Context>, s: &Scene) -> Result<Rendu, String> {
     let mut r = Rendu::nouveau(gl.clone(), &dossier_shaders())?;
@@ -34,10 +48,13 @@ pub fn comparer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Res
     }
     for (nom, enchaine) in essais {
         let s = *enchaine.last().unwrap();
+        let cas = attendu["cas"].as_array().into_iter().flatten().find(|c| c["nom"] == nom).unwrap_or(&serde_json::Value::Null);
+        let valeurs: Vec<Valeurs> = enchaine.iter().map(|s| valeurs_du_cas(cas, s, table)).collect();
         let mut r = preparer(gl, s)?;
         let ecran = HorsEcran::nouveau(gl, taille)?;
         for i in 0..images * enchaine.len() as u64 {
-            r.dessiner(ecran.cible(), taille, &enchaine[(i / images) as usize].valeurs, table, i as f64 * pas)?;
+            r.horloge.son = Niveaux::lire(&cas["son"][i as usize]);
+            r.dessiner(ecran.cible(), taille, &valeurs[(i / images) as usize], table, i as f64 * pas)?;
         }
         let img = ecran.lire(gl);
         img.save(sorties.join(format!("{}.png", nom))).map_err(|e| e.to_string())?;
@@ -49,7 +66,7 @@ pub fn comparer(gl: &Arc<glow::Context>, table: &Table, scenes: &[Scene]) -> Res
         let moyen = ecarts().map(f64::from).sum::<f64>() / img.as_raw().len() as f64;
         let (pire, loin) = (ecarts().max().unwrap_or(0), ecarts().filter(|e| *e > 8).count() as f64 / img.as_raw().len() as f64);
         // Effets coupes = aucune passe de plus : fond et composition, le champ de Noise field, le logo, et le halo (graines, distances, champ).
-        let halo = if uniforms::halo_allume(&s.valeurs, r.logo()) { 2 + uniforms::pas_halo((taille.0 / 4, taille.1 / 4)).len() } else { 0 };
+        let halo = if uniforms::halo_allume(valeurs.last().unwrap(), r.logo()) { 2 + uniforms::pas_halo((taille.0 / 4, taille.1 / 4)).len() } else { 0 };
         let prevues = 2 + uniforms::noise_field(&s.valeurs) as usize + r.logo().is_some() as usize + halo;
         if r.passes != prevues {
             println!("  {} : {} passes au lieu de {prevues}", nom, r.passes);

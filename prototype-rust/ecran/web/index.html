@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Casual Overlay - Play</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <span id="lien" class="lien" title="Vert : le moteur repond. Rouge : il est ferme."></span>
+  <div class="cell titre"><small>CASUAL OVERLAY</small><b>PLAY</b></div>
+  <div class="cell message"><small>ENGINE</small><b id="message">STARTING</b></div>
+  <div class="cell"><small>SCREEN</small><select id="ecran" title="Ecran de la projection"></select></div>
+  <button id="projeter" title="Ouvre ou ferme la fenetre de projection. Fermer cet ecran-ci ne l'arrete pas."><span>&#9654; PROJECT</span></button>
+</header>
+
+<main>
+  <section id="scenes" aria-label="Scenes"></section>
+
+  <aside>
+    <div class="duo">
+      <figure id="active"><figcaption>ON AIR</figcaption><div class="vignette"></div><b></b></figure>
+      <button id="suivante" title="Passe a la scene suivante"><small>NEXT &#9654;</small><div class="vignette"></div><b></b></button>
+    </div>
+    <p id="manque" title="Ce que le prototype ne sait pas encore montrer dans cette scene"></p>
+
+    <div class="masters">
+      <label title="Intensite de tous les effets (100 % = comme la scene). Double-clic : 100 %"><span>EFFECTS</span><output></output><input type="range" id="fx_master" min="0" max="2" step="0.01" value="1"></label>
+      <label title="Luminosite du fond (0 % = fond noir). Double-clic : 100 %"><span>BACKGROUND</span><output></output><input type="range" id="bg_master" min="0" max="1" step="0.01" value="1"></label>
+      <label title="Presence du logo, du texte et du halo (0 % = invisible). Double-clic : 100 %"><span>OVERLAY</span><output></output><input type="range" id="overlay_master" min="0" max="1" step="0.01" value="1"></label>
+    </div>
+
+    <button id="strobe" title="Eclairs tant que le bouton est tenu : 10 par seconde au plus, avec une pause forcee"><span>STROBE</span><small>HOLD</small></button>
+    <button id="panique" title="Coupe les effets, le halo et le strobe, et remet les masters a 100 %, jusqu'a la scene suivante"><span>PANIC</span><small>UNTIL NEXT SCENE</small></button>
+  </aside>
+</main>
+
+<div id="absent" hidden><b>ENGINE STOPPED</b><button id="demarrer" title="Relance la projection avec les memes scenes">START ENGINE</button></div>
+<script src="app.js"></script>
+</body>
+</html>

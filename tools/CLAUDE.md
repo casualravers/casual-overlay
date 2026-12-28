@@ -12,4 +12,6 @@ Avant de modifier un outil, lis sa fiche :
 - `make_halo_icons.py` (vignettes de la liste « Type » du halo holographique, #353) : [docs/fonctions/logo.md](../docs/fonctions/logo.md)
 - `make_foudre_icons.py` (vignettes de la liste « Style » de la foudre, #399) : [docs/fonctions/strobe-foudre.md](../docs/fonctions/strobe-foudre.md)
 - `export_prototype.py` (reglages, scenes fabriquees et images de reference pour `prototype-rust/`, #526) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
+- `essai_canal.py` (pilotage du prototype Rust par un client sans interface, #538) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
+- `essai_ecran.py` (ecran de jeu du prototype Rust pilote par de vrais clics, #527) : [docs/fonctions/outillage.md](../docs/fonctions/outillage.md)
 - `make_logo_chargement.py` : [docs/fonctions/scenes-vj.md](../docs/fonctions/scenes-vj.md)

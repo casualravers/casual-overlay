@@ -1,0 +1,14 @@
+[package]
+name = "casual-ecran"
+version = "0.1.0"
+edition = "2024"
+description = "Ecran de jeu du prototype : une page web qui pilote la projection par le canal local (#527)"
+publish = false
+
+[dependencies]
+serde_json = "1"
+# Sans « common-controls-v6 » : cette option demande un compilateur de ressources Windows (rc.exe ou windres), que Rust ne livre pas.
+tauri = { version = "2", default-features = false, features = ["wry", "custom-protocol"] }
+
+[build-dependencies]
+tauri-build = { version = "2", default-features = false }

@@ -1,0 +1,12 @@
+{
+  "productName": "casual-ecran",
+  "version": "0.1.0",
+  "identifier": "com.casualravers.overlay.prototype",
+  "build": { "frontendDist": "web" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": false, "icon": ["../../asset/casual-overlay.ico"] }
+}

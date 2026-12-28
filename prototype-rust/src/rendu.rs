@@ -149,7 +149,7 @@ impl Rendu {
         // Avant tout le reste : ses passes laissent leurs textures sur les unites, la scene relie les siennes ensuite.
         let motif = if coral::actif(p) {
             unsafe { self.gl.disable(glow::BLEND) };
-            self.coral.image(p, table, self.horloge.dt, t)?
+            self.coral.image(p, table, &self.horloge.son, self.horloge.dt, t)?
         } else {
             self.coral.arreter();
             self.noir

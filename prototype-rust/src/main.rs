@@ -1,11 +1,15 @@
 //! Prototype de casual-overlay en Rust (#526) : une projection qui affiche de vraies scenes avec les shaders de l'application actuelle.
 
+mod canal;
+mod chargeur;
 mod coral;
 mod fenetre;
 mod logo;
 mod reglages;
 mod rendu;
+mod salle;
 mod simulation;
+mod son;
 mod uniforms;
 mod verifier;
 
@@ -35,6 +39,11 @@ const AIDE: &str = "casual-proto [SCENES.json] [options]
   --taille LxH          taille de la fenetre (defaut 1280x720)
   --duree S             quitte apres S secondes
   --capture FICHIER.png sauve la derniere image a la sortie
+  --micro NOM|RANG      le visuel reagit a cette entree (« defaut » : celle de Windows ; sans cette option : silence)
+  --liste-micros        liste les entrees, puis quitte
+  --canal               se laisse piloter par un autre programme (canal local, voir README.md)
+  --attente             avec --canal : n'ouvre pas la projection tout de suite
+  --sans-synchro        n'attend pas l'ecran (pour mesurer)
   --stats               images par seconde, pire intervalle et temps GPU toutes les 5 s
   --verifier            compare les scenes de test a l'application, image par image
   --mesurer             temps GPU de chaque scene de test (1920x1080)
@@ -52,6 +61,10 @@ pub struct Options {
     pub duree: Option<f64>,
     pub capture: Option<PathBuf>,
     pub stats: bool,
+    pub micro: Option<String>,
+    pub canal: bool,
+    pub attente: bool,
+    pub sans_synchro: bool,
     pub action: Action,
 }
 
@@ -62,6 +75,7 @@ pub enum Action {
     Verifier,
     Mesurer,
     Coral,
+    ListerMicros,
 }
 
 pub fn dossier_export() -> PathBuf {
@@ -83,6 +97,10 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         duree: None,
         capture: None,
         stats: false,
+        micro: None,
+        canal: false,
+        attente: false,
+        sans_synchro: false,
         action: Action::Projeter,
     };
     while let Some(a) = args.next() {
@@ -103,6 +121,11 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--capture" => o.capture = Some(valeur()?.into()),
             "--plein-ecran" => o.plein_ecran = true,
             "--stats" => o.stats = true,
+            "--micro" => o.micro = Some(valeur()?),
+            "--liste-micros" => o.action = Action::ListerMicros,
+            "--canal" => o.canal = true,
+            "--attente" => o.attente = true,
+            "--sans-synchro" => o.sans_synchro = true,
             "--liste" => o.action = Action::Lister,
             "--verifier" => o.action = Action::Verifier,
             "--mesurer" => o.action = Action::Mesurer,
@@ -110,6 +133,9 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             _ if a.starts_with('-') => return Err(format!("option inconnue : {a}\n\n{AIDE}")),
             _ => o.scenes = Some(a.into()),
         }
+    }
+    if o.attente && !o.canal {
+        return Err("--attente demande --canal : rien d'autre ne pourrait ouvrir la projection".into());
     }
     Ok(o)
 }
@@ -121,6 +147,10 @@ fn lancer(debut: Instant) -> Result<(), String> {
         return Ok(());
     }
     let o = options(args.into_iter())?;
+    if o.action == Action::ListerMicros {
+        son::entrees().iter().enumerate().for_each(|(i, e)| println!("{i}  {e}"));
+        return Ok(());
+    }
     let table = Table::lire(&dossier_export().join("reglages.json"))?;
     let essai = matches!(o.action, Action::Verifier | Action::Mesurer | Action::Coral);
     let fichier = o.scenes.clone().filter(|_| !essai).unwrap_or_else(|| dossier_export().join("scenes.json"));
@@ -169,7 +199,7 @@ mod tests {
     fn ligne_de_commande() {
         let o = lire("scenes.json --scene 3 --ecran 1 --plein-ecran --taille 1920x1080").unwrap();
         assert_eq!((o.scenes, o.scene.as_deref(), o.ecran, o.plein_ecran, o.taille), (Some("scenes.json".into()), Some("3"), Some(1), true, (1920, 1080)));
-        for faux in ["--taille 12", "--taille 0x0", "--ecran", "--ecran deux", "--inconnue"] {
+        for faux in ["--taille 12", "--taille 0x0", "--ecran", "--ecran deux", "--inconnue", "--attente"] {
             assert!(lire(faux).is_err(), "{faux}");
         }
     }
