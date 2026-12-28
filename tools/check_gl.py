@@ -7869,6 +7869,14 @@ def check_export_prototype() -> None:
     ecarts = {k: (v, p_.get(k)) for k, v in t["panique"].items() if p_.get(k) != v}
     check(not ecarts and t["panique"]["holo_on"] == 0.0 and set(ex.EN_PLUS) <= {c[0] for c in ex.CAS}, "export: la panique exportee est celle de l'application, cas avec son et masters valides (#538)", str(ecarts))
     biblio = essai_canal.bibliotheque()
+    import re
+    proto = Path(__file__).resolve().parent.parent / "prototype-rust"
+    page, script, canal = ((proto / f).read_text(encoding="utf-8") for f in ("ecran/web/index.html", "ecran/web/app.js", "src/canal.rs"))
+    ids = set(re.findall(r'\$\("([^"]+)"\)', script)) | set(re.findall(r'"([a-z]+_master)"', script))
+    absents = sorted(i for i in ids if f'id="{i}"' not in page)
+    commandes = set(re.findall(r'cmd\("([a-z]+)"', script))
+    inconnues = sorted(c for c in commandes if f'"{c}" =>' not in canal and f'== "{c}"' not in canal)
+    check(len(ids) > 12 and not absents and len(commandes) >= 7 and not inconnues, "ecran du prototype: chaque element et chaque commande de la page existe (#527)", f"{absents} {inconnues}")
     check(len(biblio) == 120 and len({s["name"] for s in biblio}) == 120 and all(ex.valeurs(s)["bg_color1"] == s["fond"]["bg_color1"] for s in biblio), "essai du canal: 120 scenes fabriquees, toutes differentes et valides")
     old = sys.argv
     try:

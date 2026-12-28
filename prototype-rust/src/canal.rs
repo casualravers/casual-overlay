@@ -1,8 +1,8 @@
 //! Le canal local par lequel un autre programme pilote la projection : TCP sur 127.0.0.1, une ligne de JSON par message, jeton exige d'abord.
 //!
 //! Client -> moteur : `{"jeton": "..."}`, puis `scene` {index}, `master` {key, value}, `strobe` {down}, `panic`, `ecran` {index}, `projection` {on}, `mesure`,
-//! `quitter`, sous la forme `{"cmd": "scene", "index": 3}`. Moteur -> client : `etat` (a chaque changement, 5 fois par seconde au plus), `affichee` (une scene est a
-//! l'ecran), `mesure`, `erreur`. Un strobe tenu doit etre redit au moins toutes les 0,8 s : un client tue ou fige ne laisse jamais un strobe allume.
+//! `vignette` {index}, `quitter`, sous la forme `{"cmd": "scene", "index": 3}`. Moteur -> client : `etat` (a chaque changement, 5 fois par seconde au plus), `affichee` (une scene est a
+//! l'ecran), `vignette` (JPEG en base64, ou rien), `mesure`, `erreur`. Un strobe tenu doit etre redit au moins toutes les 0,6 s : un client tue ou fige ne laisse jamais un strobe allume.
 
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
@@ -12,12 +12,14 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{Value, json};
 
 const LIGNE_MAX: usize = 4096;
 const CLIENTS_MAX: usize = 4;
+const VIGNETTE_MAX: u64 = 1_000_000;
 const JETON_S: Duration = Duration::from_secs(2);
-const STROBE_S: Duration = Duration::from_millis(800);
+const STROBE_S: Duration = Duration::from_millis(600);
 const ENTRE_ETATS: Duration = Duration::from_millis(200);
 
 /// Les demandes pas encore lues par le dessin. Seule la derniere valeur compte : un curseur en mouvement ne fait pas de file.
@@ -41,6 +43,9 @@ struct Partage {
     /// Clients qui tiennent le strobe.
     tenu: Vec<u64>,
     clients: Vec<(u64, Sender<Value>)>,
+    /// Depuis quand plus personne ne pilote.
+    seul: Option<Instant>,
+    vignettes: Vec<Option<PathBuf>>,
     etat: Value,
     /// Le dessin a deja ete reveille et n'a pas encore lu les demandes : un flot de commandes ne le reveille qu'une fois.
     reveille: bool,
@@ -66,13 +71,13 @@ pub fn fichier() -> PathBuf {
 
 impl Canal {
     /// `reveil` est appele quand une demande arrive (le dessin peut dormir, projection arretee).
-    pub fn ouvrir(fichier: &Path, reveil: impl Fn() + Send + Clone + 'static) -> Result<Canal, String> {
+    pub fn ouvrir(fichier: &Path, vignettes: Vec<Option<PathBuf>>, reveil: impl Fn() + Send + Clone + 'static) -> Result<Canal, String> {
         let ecoute = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| format!("canal local : {e}"))?;
         let port = ecoute.local_addr().map_err(|e| e.to_string())?.port();
         let mut octets = [0u8; 32];
         getrandom::fill(&mut octets).map_err(|e| e.to_string())?;
         let jeton: String = octets.iter().map(|o| format!("{o:02x}")).collect();
-        let partage: Arc<Mutex<Partage>> = Default::default();
+        let partage = Arc::new(Mutex::new(Partage { vignettes, seul: Some(Instant::now()), ..Default::default() }));
         std::fs::create_dir_all(fichier.parent().ok_or("canal : dossier")?).map_err(|e| e.to_string())?;
         let texte = json!({"port": port, "jeton": jeton, "pid": std::process::id()}).to_string();
         std::fs::write(fichier, texte).map_err(|e| format!("{} : {e}", fichier.display()))?;
@@ -92,6 +97,11 @@ impl Canal {
         let strobe = !p.tenu.is_empty();
         p.reveille = false;
         Demandes { strobe, ..std::mem::take(&mut p.demandes) }
+    }
+
+    /// Depuis combien de temps plus personne ne pilote ; `None` s'il y a quelqu'un.
+    pub fn seul(&self) -> Option<Duration> {
+        self.partage.lock().unwrap().seul.map(|t| t.elapsed())
     }
 
     /// Publie l'etat ; les clients ne recoivent que les changements.
@@ -144,6 +154,7 @@ fn servir(flux: TcpStream, numero: u64, jeton: &str, partage: &Arc<Mutex<Partage
             return;
         }
         p.clients.push((numero, envoi.clone()));
+        p.seul = None;
     }
     let p = partage.clone();
     std::thread::spawn(move || ecrire(ecriture, &reception, &p));
@@ -151,6 +162,12 @@ fn servir(flux: TcpStream, numero: u64, jeton: &str, partage: &Arc<Mutex<Partage
     let lacher = |partage: &Mutex<Partage>| partage.lock().unwrap().tenu.retain(|n| *n != numero);
     loop {
         match lignes.suivante() {
+            Ok(Some(message)) if message["cmd"] == "vignette" => {
+                // lue ici, dans le fil de ce client : le dessin n'en sait rien
+                let index = message["index"].as_u64().unwrap_or(u64::MAX) as usize;
+                let fichier = partage.lock().unwrap().vignettes.get(index).cloned().flatten();
+                let _ = envoi.send(json!({"type": "vignette", "index": index, "data": fichier.and_then(|f| lire_vignette(&f))}));
+            }
             Ok(Some(message)) => {
                 let mut p = partage.lock().unwrap();
                 match demander(&mut p.demandes, &message) {
@@ -180,8 +197,20 @@ fn servir(flux: TcpStream, numero: u64, jeton: &str, partage: &Arc<Mutex<Partage
         }
     }
     lacher(partage);
-    partage.lock().unwrap().clients.retain(|(n, _)| *n != numero);
+    {
+        let mut p = partage.lock().unwrap();
+        p.clients.retain(|(n, _)| *n != numero);
+        if p.clients.is_empty() {
+            p.seul = Some(Instant::now());
+        }
+    }
     prevenir(partage, reveil);
+}
+
+fn lire_vignette(fichier: &Path) -> Option<String> {
+    let court = std::fs::metadata(fichier).is_ok_and(|m| m.len() <= VIGNETTE_MAX);
+    let octets = court.then(|| std::fs::read(fichier).ok()).flatten().filter(|o| o.starts_with(&[0xFF, 0xD8]))?;
+    Some(base64::engine::general_purpose::STANDARD.encode(octets))
 }
 
 /// Range une demande ; `Ok(Some(enfonce))` pour le strobe, que l'appelant associe a son client.
@@ -276,7 +305,7 @@ mod tests {
 
     fn ouvrir(nom: &str) -> (Canal, u16, String) {
         let f = std::env::temp_dir().join(format!("casual-proto-essai-{}", std::process::id())).join(nom);
-        let c = Canal::ouvrir(&f, || {}).unwrap();
+        let c = Canal::ouvrir(&f, vec![Some(f.with_extension("jpg")), Some(f.clone())], || {}).unwrap();
         let v = crate::reglages::lire_json(&f).unwrap();
         (c, v["port"].as_u64().unwrap() as u16, v["jeton"].as_str().unwrap().into())
     }
@@ -326,6 +355,23 @@ mod tests {
         assert_eq!((recus.iter().filter(|t| *t == "erreur").count(), recus.iter().filter(|t| *t == "etat").count()), (2, 1), "{recus:?}");
         writeln!(s, "{}", json!({"cmd": "panic"})).unwrap();
         attendre("panique", || c.prendre().panique);
+    }
+
+    #[test]
+    fn vignettes_et_plus_personne() {
+        let (c, port, jeton) = ouvrir("vignettes.json");
+        std::fs::write(c.fichier.with_extension("jpg"), [0xFF, 0xD8, 1]).unwrap();
+        assert!(c.seul().is_some(), "personne encore");
+        let mut s = client(port, &jeton);
+        for index in [0, 1, 99] {
+            writeln!(s, "{}", json!({"cmd": "vignette", "index": index})).unwrap();
+        }
+        let mut r = BufReader::new(s.try_clone().unwrap()).lines().map(|l| serde_json::from_str::<Value>(&l.unwrap()).unwrap());
+        assert_eq!(r.next().unwrap(), json!({"type": "vignette", "index": 0, "data": "/9gB"}));
+        assert!((0..2).all(|_| r.next().unwrap()["data"].is_null()), "pas un JPEG, puis hors de la liste : rien");
+        assert!(c.seul().is_none());
+        drop((s, r));
+        attendre("plus personne", || c.seul().is_some());
     }
 
     #[test]

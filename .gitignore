@@ -7,3 +7,4 @@ sources/audio2wave/bin/
 .claude/settings.local.json
 prototype-rust/target/
 prototype-rust/export/
+prototype-rust/ecran/gen/

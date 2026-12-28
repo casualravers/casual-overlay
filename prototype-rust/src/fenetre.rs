@@ -30,6 +30,10 @@ use crate::salle::Salle;
 use crate::son::Micro;
 use crate::verifier::{self, Chrono};
 use crate::{Action, Options, dossier_shaders};
+
+/// Projection fermee et plus personne pour la rouvrir : le moteur n'a pas de fenetre, il ne doit pas rester en memoire a l'insu de tous.
+const SEUL_S: Duration = Duration::from_secs(30);
+
 use serde_json::{Value, json};
 
 pub fn ouvrir(options: Options, table: Table, scenes: Vec<Scene>, rang: usize, debut: Instant) -> Result<(), String> {
@@ -37,7 +41,7 @@ pub fn ouvrir(options: Options, table: Table, scenes: Vec<Scene>, rang: usize, d
     let proxy = boucle.create_proxy();
     let chargeur = Chargeur::nouveau(options.textes.clone(), reveil(&proxy));
     let essai = options.action != Action::Projeter;
-    let canal = (options.canal && !essai).then(|| Canal::ouvrir(&canal::fichier(), reveil(&proxy))).transpose()?;
+    let canal = (options.canal && !essai).then(|| Canal::ouvrir(&canal::fichier(), scenes.iter().map(|s| s.vignette.clone()).collect(), reveil(&proxy))).transpose()?;
     let micro = options.micro.clone().filter(|_| !essai).map(Micro::ouvrir);
     let valeurs = scenes[rang].valeurs.clone();
     let projette = !options.attente;
@@ -382,7 +386,7 @@ impl Appli {
         if vivant == self.publie {
             return;
         }
-        let ligne = |(i, s): (usize, &Scene)| json!({"i": i, "n": s.nom.chars().take(60).collect::<String>(), "m": s.remarques});
+        let ligne = |(i, s): (usize, &Scene)| json!({"i": i, "n": s.nom.chars().take(60).collect::<String>(), "m": s.remarques, "t": s.vignette.is_some()});
         let ecran = |x: &MonitorHandle| json!({"n": x.name(), "l": x.size().width, "h": x.size().height, "principal": Some(x) == principal.as_ref()});
         canal.publier(json!({
             "v": 2,
@@ -400,7 +404,7 @@ impl Appli {
     /// Echap ou la croix : quitte, sauf si un autre programme pilote ; alors la projection s'arrete seulement.
     fn fermer(&mut self, boucle: &ActiveEventLoop) {
         match &mut self.etat {
-            Some(e) if self.canal.is_some() => {
+            Some(e) if self.canal.as_ref().is_some_and(|c| c.seul().is_none()) => {
                 self.projette = false;
                 e.cacher();
                 self.publier(false);
@@ -496,7 +500,11 @@ impl ApplicationHandler for Appli {
     fn about_to_wait(&mut self, boucle: &ActiveEventLoop) {
         if let Some(e) = &self.etat {
             if !self.projette {
-                boucle.set_control_flow(ControlFlow::Wait);
+                match self.canal.as_ref().and_then(Canal::seul) {
+                    Some(d) if d >= SEUL_S => self.arreter(boucle, Ok(())),
+                    Some(d) => boucle.set_control_flow(ControlFlow::WaitUntil(Instant::now() + SEUL_S - d)),
+                    None => boucle.set_control_flow(ControlFlow::Wait),
+                }
             } else if Instant::now() >= e.cadence.prochaine {
                 e.fenetre.request_redraw();
                 boucle.set_control_flow(ControlFlow::Poll);
