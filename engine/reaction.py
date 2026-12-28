@@ -23,32 +23,6 @@ class PlantArgs(NamedTuple):
     offset: tuple
 
 
-# Agrandissement Catmull-Rom (9 lectures bilineaires) : passe par les valeurs de la grille, donc les seuils de couleur ne bougent pas ; un simple bilineaire montrait
-# les cellules (7 a 8 par ligne) sur le bord des formes.
-UPSCALE_FRAG = """#version 330
-uniform sampler2D u_src;
-uniform vec2 u_size;
-uniform float u_gain;
-in vec2 v_uv;
-out vec4 o;
-void main() {
-    vec2 p = v_uv * u_size;
-    vec2 c = floor(p - 0.5) + 0.5;
-    vec2 f = p - c;
-    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    vec2 w3 = f * f * (-0.5 + 0.5 * f);
-    vec2 w = w1 + w2;
-    vec2 a = (c - 1.0) / u_size, b = (c + w2 / w) / u_size, d = (c + 2.0) / u_size;
-    vec2 s = (texture(u_src, vec2(a.x, a.y)).rg * w0.x + texture(u_src, vec2(b.x, a.y)).rg * w.x + texture(u_src, vec2(d.x, a.y)).rg * w3.x) * w0.y
-           + (texture(u_src, vec2(a.x, b.y)).rg * w0.x + texture(u_src, vec2(b.x, b.y)).rg * w.x + texture(u_src, vec2(d.x, b.y)).rg * w3.x) * w.y
-           + (texture(u_src, vec2(a.x, d.y)).rg * w0.x + texture(u_src, vec2(b.x, d.y)).rg * w.x + texture(u_src, vec2(d.x, d.y)).rg * w3.x) * w3.y;
-    o = vec4(s.r, s.g * u_gain, 0.0, 1.0);
-}
-"""
-
-
 class ReactionDiffusion:
     def __init__(self, ctx, vbo, shader_dir: Path):
         self.ctx = ctx
@@ -59,12 +33,10 @@ class ReactionDiffusion:
         zfrag = (shader_dir / "rd_zone.frag").read_text(encoding="utf-8")
         self.zone_prog = make_program(ctx, vert, zfrag)
         self.zone_vao = ctx.vertex_array(self.zone_prog, [(vbo, "2f", "in_pos")])
-        copy_frag = ("#version 330\nuniform sampler2D u_src;\nin vec2 v_uv;\nout vec4 o;\n"
-                     "void main() { o = texture(u_src, v_uv); }\n")      # recopie bilineaire (changement de taille de la grille)
+        copy_frag = (shader_dir / "rd_copy.frag").read_text(encoding="utf-8")      # recopie bilineaire (changement de taille de la grille)
         self.copy_prog = make_program(ctx, vert, copy_frag)
         self.copy_vao = ctx.vertex_array(self.copy_prog, [(vbo, "2f", "in_pos")])
-        smooth_frag = ("#version 330\nuniform sampler2D u_state;\nuniform sampler2D u_shown;\nuniform float u_alpha;\nin vec2 v_uv;\nout vec4 o;\n"
-                       "void main() { vec2 s = texture(u_state, v_uv).rg; vec2 d = texture(u_shown, v_uv).rg; o = vec4(mix(d, s, u_alpha), 0.0, 1.0); }\n")
+        smooth_frag = (shader_dir / "rd_smooth.frag").read_text(encoding="utf-8")
         self.smooth_prog = make_program(ctx, vert, smooth_frag)   # affichage lisse (issue #189) : rattrape l'etat
         self.smooth_vao = ctx.vertex_array(self.smooth_prog, [(vbo, "2f", "in_pos")])
         self._vbo, self._shader_dir = vbo, shader_dir
@@ -110,7 +82,9 @@ class ReactionDiffusion:
         if self.size == self.full:
             return src
         if self.up_prog is None:
-            self.up_prog = make_program(self.ctx, (self._shader_dir / "quad.vert").read_text(encoding="utf-8"), UPSCALE_FRAG)
+            # Catmull-Rom (9 lectures bilineaires) : passe par les valeurs de la grille, donc les seuils de couleur ne bougent pas ; un simple bilineaire
+            # montrait les cellules (7 a 8 par ligne) sur le bord des formes.
+            self.up_prog = make_program(self.ctx, *((self._shader_dir / f).read_text(encoding="utf-8") for f in ("quad.vert", "rd_upscale.frag")))
             self.up_vao = self.ctx.vertex_array(self.up_prog, [(self._vbo, "2f", "in_pos")])
         if self.up_tex is None or self.up_tex.size != self.full:
             if self.up_tex is not None:

@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use crate::coral::Germes;
+
 pub struct Reglage {
     pub defaut: Value,
     min: Option<f64>,
@@ -18,6 +20,10 @@ pub struct Table {
     par_cle: HashMap<String, Reglage>,
     /// Champ de Noise field -> son numero dans le shader.
     pub champs_noise: Map<String, Value>,
+    /// Type de halo -> son numero ; style -> [numero, saturation de base].
+    pub halo_types: Map<String, Value>,
+    pub halo_styles: Map<String, Value>,
+    pub germes: Germes,
     /// Ancienne palette (classic / duo / test) -> style du damier.
     damier_anciens: Map<String, Value>,
 }
@@ -53,7 +59,6 @@ pub struct Scene {
 
 /// Effets non repris : (interrupteur, prefixes de leurs reglages, nom affiche).
 const EFFETS_ABSENTS: &[(&str, &[&str], &str)] = &[
-    ("holo_on", &["holo_"], "halo (#536)"),
     ("cell_on", &["cell_"], "cellules"),
     ("melt_on", &["melt_"], "fonte acide"),
     ("text_ola_on", &["text_ola_"], "vague de lettres"),
@@ -122,20 +127,98 @@ const REPRIS: &[&str] = &[
     "bg_sto_tex",
     "bg_sto_tex_scale",
     "bg_sto_tex_contrast",
+    "bg_rd_shape",
+    "bg_rd_scale",
+    "bg_rd_speed",
+    "bg_rd_redraw",
+    "bg_rd_redraw_rate",
+    "bg_rd_redraw_angle",
+    "bg_rd_offset",
+    "bg_rd_color1",
+    "bg_rd_color2",
+    "bg_rd_color3",
+    "bg_rd_ground",
+    "bg_rd_mix",
+    "bg_rd_drift",
+    "bg_rd_smooth",
+    "bg_rd_void",
+    "bg_rd_dens",
+    "bg_rd_dens_amount",
+    "bg_rd_dens_reach",
+    "bg_rd_dens_count",
+    "bg_rd_dens_drift",
+    "bg_rd_layers",
+    "bg_rd_sym",
+    "bg_rd_branches",
+    "bg_rd_free",
+    "bg_rd_mask",
+    "bg_rd_mask_count",
+    "bg_rd_mask_size",
+    "bg_rd_mask_angle",
+    "bg_rd_mask_soft",
+    "bg_rd_mask_invert",
+    "bg_rd_mask_drift",
+    "holo_on",
+    "holo_type",
+    "holo_style",
+    "holo_a",
+    "holo_b",
+    "holo_intensity",
+    "holo_reach",
+    "holo_warp",
+    "holo_dust",
+    "holo_speed",
+    "holo_wobble",
+    "holo_wobble_speed",
+    "holo_levels",
+    "holo_edge",
+    "holo_outline",
+    "holo_sat",
+    "holo_spread",
+    "holo_fill",
+    "holo_hue",
 ];
 
 /// Reglages sans effet tant que le prototype n'entend rien : le son arrive avec #538.
-const SON: &[&str] = &["src_", "sens_", "lag_", "smooth_", "rt_", "rg_", "rn_", "noise_", "logo_pulse", "logo_jitter", "bg_zoom", "bg_contrast", "bg_edge", "xfx_react"];
+const SON: &[&str] = &[
+    "src_",
+    "sens_",
+    "lag_",
+    "smooth_",
+    "rt_",
+    "rg_",
+    "rn_",
+    "noise_",
+    "logo_pulse",
+    "logo_jitter",
+    "bg_zoom",
+    "bg_contrast",
+    "bg_edge",
+    "xfx_react",
+    "holo_react",
+    "bg_rd_spawn",
+    "bg_rd_bud",
+];
 
-/// Vieux noms que l'application convertit et qui ne touchent que le son ou le halo : rien ne manque a l'image du prototype, on ne les signale pas.
-const ANCIENS: &[&str] = &["noise_fx", "holo_legacy", "holo_react_"];
+/// Vieux noms que l'application convertit et qui ne touchent que le son : rien ne manque a l'image du prototype, on ne les signale pas.
+const ANCIENS: &[&str] = &["noise_fx", "holo_react_"];
 
 impl Table {
     pub fn lire(chemin: &Path) -> Result<Table, String> {
         let v = lire_json(chemin).map_err(|e| format!("{e}\nLance d'abord : python tools/export_prototype.py"))?;
-        let mut table = Table { ordre: Vec::new(), par_cle: HashMap::new(), champs_noise: Map::new(), damier_anciens: Map::new() };
+        let mut table = Table {
+            ordre: Vec::new(),
+            par_cle: HashMap::new(),
+            champs_noise: Map::new(),
+            halo_types: Map::new(),
+            halo_styles: Map::new(),
+            germes: Germes::lire(&v["germes"]),
+            damier_anciens: Map::new(),
+        };
         let textes = |v: &Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
         table.champs_noise = v["champs_noise"].as_object().cloned().unwrap_or_default();
+        table.halo_types = v["halo_types"].as_object().cloned().unwrap_or_default();
+        table.halo_styles = v["halo_styles"].as_object().cloned().unwrap_or_default();
         table.damier_anciens = v["damier_anciens"].as_object().cloned().unwrap_or_default();
         for r in v["reglages"].as_array().ok_or("reglages.json : la liste « reglages » manque")? {
             let cle = r["cle"].as_str().ok_or("reglages.json : un reglage sans cle")?.to_string();
@@ -184,7 +267,12 @@ impl Table {
         let nom = brute["name"].as_str().unwrap_or("(sans nom)").to_string();
         let source = brute["bg"].as_str().unwrap_or("live").to_string();
         if let Some(overlay) = brute["overlay"].as_object() {
-            self.poser(&mut valeurs, overlay, |portee| portee == "look", &mut remarques);
+            let mut overlay = overlay.clone();
+            // Ancienne case « Halo d'origine » : 1 -> Oval, 0 -> Contour, sauf si le type est deja ecrit.
+            if let Some(ancien) = overlay.remove("holo_legacy") {
+                overlay.entry("holo_type").or_insert(Value::from(if ancien.as_f64().is_some_and(|x| x >= 0.5) { "oval" } else { "contour" }));
+            }
+            self.poser(&mut valeurs, &overlay, |portee| portee == "look", &mut remarques);
         }
         if let (true, Some(fond)) = (source != "live", brute["fond"].as_object()) {
             let mut fond = fond.clone();
@@ -225,11 +313,14 @@ impl Table {
 
     fn manques(&self, p: &Valeurs, brute: &Value, remarques: &mut Vec<String>) {
         match (p.texte("bg_mode"), p.texte("bg_palette")) {
-            ("pattern", "labyrinthe") => remarques.push("fond Coral (#537) : fond noir".into()),
+            ("pattern", "labyrinthe") if p.nombre("bg_rd_instant") > 0.0 => remarques.push("Instant colonization : ignoree".into()),
             ("pattern", "stochastique") if p.texte("bg_sto_tex") == "tiling" => remarques.push("texture Tiling : points pleins".into()),
             ("pattern", _) => {}
             ("video", _) => remarques.push("fond video : fond noir".into()),
             _ => remarques.push(format!("fond audio2wave ({}) : fond noir", brute["mode"].as_str().unwrap_or("live"))),
+        }
+        if p.allume("holo_on") && p.texte("holo_type") == "oval" {
+            remarques.push("halo Oval : pas de halo".into());
         }
         if p.texte("logo_source") == "video" {
             remarques.push("logo video : pas de logo".into());
@@ -265,6 +356,10 @@ fn egales(a: &Value, b: &Value) -> bool {
         (Some(x), Some(y)) => (x - y).abs() < 1e-9,
         _ => a == b,
     }
+}
+
+pub fn nombres(v: &Value) -> Vec<f64> {
+    v.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default()
 }
 
 pub fn lire_json(chemin: &Path) -> Result<Value, String> {
@@ -312,10 +407,10 @@ mod tests {
     fn ce_qui_manque_est_dit_sans_arret() {
         let t = table();
         let s = t.scene(
-            &json!({"name": "b", "bg": "pattern", "fond": {"bg_palette": "labyrinthe"}, "overlay": {"cell_on": 1.0, "futur": 3, "logo_x": "gauche", "logo_source": "video"}}),
+            &json!({"name": "b", "bg": "pattern", "fond": {"bg_palette": "labyrinthe", "bg_rd_instant": 0.5}, "overlay": {"cell_on": 1.0, "futur": 3, "logo_x": "gauche", "logo_source": "video", "holo_legacy": 1}}),
         );
         let tout = s.remarques.join(" | ");
-        for mot in ["Coral", "cellules", "halo", "futur", "logo_x", "logo video"] {
+        for mot in ["Instant colonization", "cellules", "halo Oval", "futur", "logo_x", "logo video"] {
             assert!(tout.contains(mot), "{mot} absent de : {tout}");
         }
         assert!(t.scene(&json!({"bg": "live", "mode": "snap"})).remarques.iter().any(|r| r.contains("snap")));

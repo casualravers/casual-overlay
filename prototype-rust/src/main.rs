@@ -1,9 +1,11 @@
 //! Prototype de casual-overlay en Rust (#526) : une projection qui affiche de vraies scenes avec les shaders de l'application actuelle.
 
+mod coral;
 mod fenetre;
 mod logo;
 mod reglages;
 mod rendu;
+mod simulation;
 mod uniforms;
 mod verifier;
 
@@ -36,6 +38,7 @@ const AIDE: &str = "casual-proto [SCENES.json] [options]
   --stats               images par seconde, pire intervalle et temps GPU toutes les 5 s
   --verifier            compare les scenes de test a l'application, image par image
   --mesurer             temps GPU de chaque scene de test (1920x1080)
+  --coral               ecrit les motifs de Coral a comparer avec tools/export_prototype.py --coral
 Touches : Echap quitte, F plein ecran, fleches gauche et droite changent de scene.";
 
 /// Ce que la ligne de commande demande.
@@ -58,6 +61,7 @@ pub enum Action {
     Lister,
     Verifier,
     Mesurer,
+    Coral,
 }
 
 pub fn dossier_export() -> PathBuf {
@@ -102,6 +106,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--liste" => o.action = Action::Lister,
             "--verifier" => o.action = Action::Verifier,
             "--mesurer" => o.action = Action::Mesurer,
+            "--coral" => o.action = Action::Coral,
             _ if a.starts_with('-') => return Err(format!("option inconnue : {a}\n\n{AIDE}")),
             _ => o.scenes = Some(a.into()),
         }
@@ -117,7 +122,7 @@ fn lancer(debut: Instant) -> Result<(), String> {
     }
     let o = options(args.into_iter())?;
     let table = Table::lire(&dossier_export().join("reglages.json"))?;
-    let essai = matches!(o.action, Action::Verifier | Action::Mesurer);
+    let essai = matches!(o.action, Action::Verifier | Action::Mesurer | Action::Coral);
     let fichier = o.scenes.clone().filter(|_| !essai).unwrap_or_else(|| dossier_export().join("scenes.json"));
     let scenes = lire_scenes(&fichier, &table)?;
     if scenes.is_empty() {

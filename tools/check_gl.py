@@ -7847,8 +7847,21 @@ def check_export_prototype() -> None:
     for nom, fond, overlay in ex.CAS:
         v = ex.valeurs(ex.scene_fabriquee(nom, fond, overlay))
         perdus += [(nom, k, v[k]) for k, x in {**fond, **overlay}.items() if v[k] != (fixes.get(x, x) if k == "bg_palette" else x)]
-        perdus += [(nom, "halo")] if v["holo_on"] != 0.0 else []
-    check(not perdus, "export: chaque reglage d'un cas fabrique est accepte par l'application, halo coupe", str(perdus))
+        perdus += [(nom, "halo")] if v["holo_on"] != overlay.get("holo_on", 0.0) else []
+    check(not perdus, "export: chaque reglage d'un cas fabrique est accepte par l'application, halo coupe sauf demande", str(perdus))
+    from core import halo_types
+    vus = {o.get("holo_type") for _n, _f, o in ex.CAS if o.get("holo_on")}
+    check(vus >= set(halo_types.VALUES) - {halo_types.LEGACY_VALUE} and set(t["halo_types"]) == set(halo_types.VALUES), "export: un cas par type de halo, sauf Oval (#536)", str(sorted(set(halo_types.VALUES) - vus)))
+    from core import reaction as rc
+    coraux = [f for _n, f, _o in ex.CAS if f.get("bg_palette") == "labyrinthe"]
+    pris = {k: {f.get(k) for f in coraux} for k in ("bg_rd_redraw", "bg_rd_dens", "bg_rd_sym", "bg_rd_mask")}
+    check(pris["bg_rd_redraw"] >= {"wave", "living"} and pris["bg_rd_dens"] >= {"magnet", "zones"} and pris["bg_rd_sym"] >= {"mirror_lr", "quad", "rot"} and pris["bg_rd_mask"] >= {"circles", "noise"}
+          and all(s in {c[0] for c in ex.CAS} for suite in ex.SUITES.values() for s in suite), "export: Coral couvert (redessin, densite, symetrie, masque) et enchainements valides (#537)", str(pris))
+    g = t["germes"]                                    # germes refaits a partir des tirages exportes : les memes que `colonize`
+    refaits = [((x + rc.FREE_JITTER * 0.6 * e[0] / 1.5) % 1.0, (y + rc.FREE_JITTER * 0.6 * e[1]) % 1.0)
+               for (x, y), e in zip([o for p_ in g["positions"][:rc.base_seed_count("rot", 7)] for o in rc._orbit(*p_, "rot", 7, 1.5)], g["ecarts"])]
+    vrais = rc.colonize(rc.initial_seeds(0, rc.base_seed_count("rot", 7)), "rot", 7, 0.6, 1.5, 0)
+    check(len(refaits) == len(vrais) and all(abs(a[0] - b[0]) + abs(a[1] - b[1]) < 1e-9 for a, b in zip(refaits, vrais)), "export: germes de Coral et leurs tirages, les memes que l'application")
     old = sys.argv
     try:
         sys.argv = ["export_prototype.py", "--textes", "absent.json", str(ROOT / "prototype-rust" / "export")]

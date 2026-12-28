@@ -196,6 +196,7 @@ impl Appli {
         match self.options.action {
             Action::Verifier => return verifier::comparer(&etat.gl, &self.table, &self.scenes).map(|()| false),
             Action::Mesurer => return verifier::mesurer(&etat.gl, &self.table, &self.scenes).map(|()| false),
+            Action::Coral => return verifier::coral(&etat.gl, &self.table).map(|()| false),
             _ => {}
         }
         etat.poser_scene(&self.scenes[self.rang], self.rang, self.scenes.len(), &self.options.textes)?;
